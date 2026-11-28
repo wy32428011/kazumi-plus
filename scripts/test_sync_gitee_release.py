@@ -22,6 +22,7 @@ import sync_gitee_release as sgr  # noqa: E402
 
 class MockGiteeState:
     def __init__(self, expected_token: str) -> None:
+        self.lock = threading.Lock()
         self.expected_token = expected_token
         self.next_release_id = 100
         self.next_file_id = 500
@@ -30,6 +31,8 @@ class MockGiteeState:
         self.requests: list[tuple[str, str, dict[str, object] | None]] = []
         self.force_500_with_token = False
         self.reject_non_tag_commitish = False
+        self.upload_status_sequence: list[int] = []
+        self.upload_attempts = 0
 
 
 def make_handler(state: MockGiteeState):
@@ -61,32 +64,33 @@ def make_handler(state: MockGiteeState):
             parsed = urllib.parse.urlparse(self.path)
             parts = [p for p in parsed.path.split("/") if p]
 
-            if state.force_500_with_token:
-                self._send_json(
-                    500,
-                    {"message": f"Internal error token={state.expected_token}"},
-                )
-                return
+            with state.lock:
+                if state.force_500_with_token:
+                    self._send_json(
+                        500,
+                        {"message": f"Internal error token={state.expected_token}"},
+                    )
+                    return
 
-            # /api/v5/repos/{owner}/{repo}/releases/tags/{tag}
-            if len(parts) == 8 and parts[5] == "releases" and parts[6] == "tags":
-                tag = urllib.parse.unquote(parts[7])
-                for rel in state.releases.values():
-                    if rel.get("tag_name") == tag:
-                        self._send_json(200, rel)
-                        return
-                self._send_json(404, {"message": "Not Found"})
-                return
+                # /api/v5/repos/{owner}/{repo}/releases/tags/{tag}
+                if len(parts) == 8 and parts[5] == "releases" and parts[6] == "tags":
+                    tag = urllib.parse.unquote(parts[7])
+                    for rel in state.releases.values():
+                        if rel.get("tag_name") == tag:
+                            self._send_json(200, dict(rel))
+                            return
+                    self._send_json(404, {"message": "Not Found"})
+                    return
 
-            # /api/v5/repos/{owner}/{repo}/releases/{id}/attach_files
-            if len(parts) == 8 and parts[5] == "releases" and parts[7] == "attach_files":
-                rel_id = int(parts[6])
-                items = [
-                    {"id": att["id"], "name": att["name"], "size": att["size"]}
-                    for att in state.attachments.get(rel_id, [])
-                ]
-                self._send_json(200, items)
-                return
+                # /api/v5/repos/{owner}/{repo}/releases/{id}/attach_files
+                if len(parts) == 8 and parts[5] == "releases" and parts[7] == "attach_files":
+                    rel_id = int(parts[6])
+                    items = [
+                        {"id": att["id"], "name": att["name"], "size": att["size"]}
+                        for att in state.attachments.get(rel_id, [])
+                    ]
+                    self._send_json(200, items)
+                    return
 
             self._send_json(404, {"message": "Unknown GET path"})
 
@@ -101,25 +105,26 @@ def make_handler(state: MockGiteeState):
                     self._send_json(401, {"message": "Unauthorized"})
                     return
                 payload = json.loads(raw.decode("utf-8"))
-                state.requests.append(("POST", parsed.path, payload))
-                if (
-                    state.reject_non_tag_commitish
-                    and payload.get("target_commitish") != payload.get("tag_name")
-                ):
-                    self._send_json(404, {"message": "Not Found commitish"})
-                    return
-                rel_id = state.next_release_id
-                state.next_release_id += 1
-                record = {
-                    "id": rel_id,
-                    "tag_name": payload["tag_name"],
-                    "name": payload["name"],
-                    "body": payload["body"],
-                    "target_commitish": payload["target_commitish"],
-                    "prerelease": payload["prerelease"],
-                }
-                state.releases[rel_id] = record
-                state.attachments.setdefault(rel_id, [])
+                with state.lock:
+                    state.requests.append(("POST", parsed.path, payload))
+                    if (
+                        state.reject_non_tag_commitish
+                        and payload.get("target_commitish") != payload.get("tag_name")
+                    ):
+                        self._send_json(404, {"message": "Not Found commitish"})
+                        return
+                    rel_id = state.next_release_id
+                    state.next_release_id += 1
+                    record = {
+                        "id": rel_id,
+                        "tag_name": payload["tag_name"],
+                        "name": payload["name"],
+                        "body": payload["body"],
+                        "target_commitish": payload["target_commitish"],
+                        "prerelease": payload["prerelease"],
+                    }
+                    state.releases[rel_id] = record
+                    state.attachments.setdefault(rel_id, [])
                 self._send_json(201, record)
                 return
 
@@ -153,18 +158,43 @@ def make_handler(state: MockGiteeState):
                     self._send_json(400, {"message": "Missing access_token or file"})
                     return
 
-                file_id = state.next_file_id
-                state.next_file_id += 1
-                att = {
-                    "id": file_id,
-                    "name": uploaded_name,
-                    "size": len(uploaded_bytes),
-                    "content": uploaded_bytes,
-                }
-                state.attachments.setdefault(rel_id, []).append(att)
-                state.requests.append(
-                    ("POST_FILE", parsed.path, {"name": uploaded_name, "size": len(uploaded_bytes)})
-                )
+                with state.lock:
+                    state.upload_attempts += 1
+                    forced_status = (
+                        state.upload_status_sequence.pop(0)
+                        if state.upload_status_sequence
+                        else None
+                    )
+                    if forced_status is not None and forced_status >= 400:
+                        state.requests.append(
+                            (
+                                "POST_FILE_ERR",
+                                parsed.path,
+                                {"name": uploaded_name, "status": forced_status},
+                            )
+                        )
+                        self._send_json(
+                            forced_status,
+                            {"message": f"Forced error {forced_status} token={state.expected_token}"},
+                        )
+                        return
+
+                    file_id = state.next_file_id
+                    state.next_file_id += 1
+                    att = {
+                        "id": file_id,
+                        "name": uploaded_name,
+                        "size": len(uploaded_bytes),
+                        "content": uploaded_bytes,
+                    }
+                    state.attachments.setdefault(rel_id, []).append(att)
+                    state.requests.append(
+                        (
+                            "POST_FILE",
+                            parsed.path,
+                            {"name": uploaded_name, "size": len(uploaded_bytes)},
+                        )
+                    )
                 self._send_json(201, {"id": file_id, "name": uploaded_name})
                 return
 
@@ -180,22 +210,24 @@ def make_handler(state: MockGiteeState):
             if len(parts) == 7 and parts[5] == "releases":
                 rel_id = int(parts[6])
                 payload = json.loads(raw.decode("utf-8"))
-                state.requests.append(("PATCH", parsed.path, payload))
-                if rel_id not in state.releases:
-                    self._send_json(404, {"message": "Not Found"})
-                    return
-                if not payload.get("tag_name"):
-                    self._send_json(400, {"message": "tag_name is missing"})
-                    return
-                state.releases[rel_id].update(
-                    {
-                        "tag_name": payload["tag_name"],
-                        "name": payload["name"],
-                        "body": payload["body"],
-                        "prerelease": payload["prerelease"],
-                    }
-                )
-                self._send_json(200, state.releases[rel_id])
+                with state.lock:
+                    state.requests.append(("PATCH", parsed.path, payload))
+                    if rel_id not in state.releases:
+                        self._send_json(404, {"message": "Not Found"})
+                        return
+                    if not payload.get("tag_name"):
+                        self._send_json(400, {"message": "tag_name is missing"})
+                        return
+                    state.releases[rel_id].update(
+                        {
+                            "tag_name": payload["tag_name"],
+                            "name": payload["name"],
+                            "body": payload["body"],
+                            "prerelease": payload["prerelease"],
+                        }
+                    )
+                    updated = dict(state.releases[rel_id])
+                self._send_json(200, updated)
                 return
 
             self._send_json(404, {"message": "Unknown PATCH path"})
@@ -209,11 +241,12 @@ def make_handler(state: MockGiteeState):
             if len(parts) == 9 and parts[5] == "releases" and parts[7] == "attach_files":
                 rel_id = int(parts[6])
                 file_id = int(parts[8])
-                state.requests.append(("DELETE", parsed.path, {"file_id": file_id}))
-                current = state.attachments.get(rel_id, [])
-                state.attachments[rel_id] = [
-                    att for att in current if att["id"] != file_id
-                ]
+                with state.lock:
+                    state.requests.append(("DELETE", parsed.path, {"file_id": file_id}))
+                    current = state.attachments.get(rel_id, [])
+                    state.attachments[rel_id] = [
+                        att for att in current if att["id"] != file_id
+                    ]
                 self.send_response(204)
                 self.end_headers()
                 return
@@ -385,6 +418,159 @@ class SyncGiteeReleaseTest(unittest.TestCase):
             "0123456789abcdef0123456789abcdef01234567",
         )
         self.assertEqual(post_reqs[1][2]["target_commitish"], "v0.2.5")
+
+    def test_upload_retries_on_transient_502_and_succeeds(self) -> None:
+        self.state.upload_status_sequence = [502, 201]
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / "assets"
+            assets.mkdir()
+            (assets / "SHA256SUMS.txt").write_bytes(b"ok\n")
+
+            with (
+                mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}, clear=False),
+                mock.patch.object(sgr.time, "sleep") as sleep_mock,
+            ):
+                result = sgr.sync_release(
+                    owner="ZoomEnterprise",
+                    repo="kazumi-plus",
+                    tag="v0.2.5",
+                    title="Kazumi Plus v0.2.5",
+                    notes_file=None,
+                    body="Release notes",
+                    target_commitish="v0.2.5",
+                    prerelease=False,
+                    assets_dir=assets,
+                    api_base=self.api_base,
+                )
+
+        self.assertEqual(self.state.upload_attempts, 2)
+        sleep_mock.assert_called_once_with(5)
+        self.assertEqual(result.uploaded_files, ["SHA256SUMS.txt"])
+
+    def test_upload_fails_fast_on_413_without_retrying(self) -> None:
+        self.state.upload_status_sequence = [413]
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / "assets"
+            assets.mkdir()
+            (assets / "too-big.dmg").write_bytes(b"huge")
+
+            with (
+                mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}, clear=False),
+                mock.patch.object(sgr.time, "sleep") as sleep_mock,
+            ):
+                with self.assertRaises(sgr.GiteeApiError) as ctx:
+                    sgr.sync_release(
+                        owner="ZoomEnterprise",
+                        repo="kazumi-plus",
+                        tag="v0.2.5",
+                        title="Kazumi Plus v0.2.5",
+                        notes_file=None,
+                        body="Release notes",
+                        target_commitish="v0.2.5",
+                        prerelease=False,
+                        assets_dir=assets,
+                        api_base=self.api_base,
+                    )
+
+        self.assertEqual(ctx.exception.status_code, 413)
+        self.assertNotIn(self.token, str(ctx.exception))
+        self.assertEqual(self.state.upload_attempts, 1)
+        sleep_mock.assert_not_called()
+
+    def test_skip_existing_same_size_and_canary_order(self) -> None:
+        self.state.releases[20] = {
+            "id": 20,
+            "tag_name": "v0.2.5",
+            "name": "Kazumi Plus v0.2.5",
+            "body": "Notes",
+            "target_commitish": "v0.2.5",
+            "prerelease": False,
+        }
+        self.state.attachments[20] = [
+            {"id": 910, "name": "medium.apk", "size": 200, "content": b"m" * 200},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / "assets"
+            assets.mkdir()
+            (assets / "tiny.txt").write_bytes(b"t" * 5)
+            (assets / "medium.apk").write_bytes(b"m" * 200)
+            (assets / "large.dmg").write_bytes(b"l" * 500)
+
+            with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}, clear=False):
+                result = sgr.sync_release(
+                    owner="ZoomEnterprise",
+                    repo="kazumi-plus",
+                    tag="v0.2.5",
+                    title="Kazumi Plus v0.2.5",
+                    notes_file=None,
+                    body="Notes",
+                    target_commitish="v0.2.5",
+                    prerelease=False,
+                    assets_dir=assets,
+                    api_base=self.api_base,
+                    max_workers=2,
+                    skip_existing_same_size=True,
+                )
+
+        self.assertEqual(result.uploaded_files, ["large.dmg", "medium.apk", "tiny.txt"])
+        post_files = [r[2]["name"] for r in self.state.requests if r[0] == "POST_FILE"]
+        self.assertEqual(post_files[0], "tiny.txt")
+        self.assertEqual(set(post_files), {"tiny.txt", "large.dmg"})
+        self.assertEqual([r for r in self.state.requests if r[0] == "DELETE"], [])
+
+    def test_check_missing_assets_file_exit_codes(self) -> None:
+        self.state.releases[30] = {
+            "id": 30,
+            "tag_name": "v0.2.5",
+            "name": "Kazumi Plus v0.2.5",
+            "body": "Notes",
+            "target_commitish": "v0.2.5",
+            "prerelease": False,
+        }
+        self.state.attachments[30] = [
+            {"id": 920, "name": "SHA256SUMS.txt", "size": 10, "content": b"1234567890"},
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp) / "expected.txt"
+            expected.write_text("SHA256SUMS.txt\nKazumi-Plus-v0.2.5-macos.dmg\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}, clear=False):
+                rc_missing = sgr.main(
+                    [
+                        "--owner",
+                        "ZoomEnterprise",
+                        "--repo",
+                        "kazumi-plus",
+                        "--tag",
+                        "v0.2.5",
+                        "--check-missing-assets-file",
+                        str(expected),
+                        "--api-base",
+                        self.api_base,
+                    ]
+                )
+                self.assertEqual(rc_missing, 2)
+
+                self.state.attachments[30].append(
+                    {"id": 921, "name": "Kazumi-Plus-v0.2.5-macos.dmg", "size": 20, "content": b"x" * 20}
+                )
+                rc_ok = sgr.main(
+                    [
+                        "--owner",
+                        "ZoomEnterprise",
+                        "--repo",
+                        "kazumi-plus",
+                        "--tag",
+                        "v0.2.5",
+                        "--check-missing-assets-file",
+                        str(expected),
+                        "--api-base",
+                        self.api_base,
+                    ]
+                )
+                self.assertEqual(rc_ok, 0)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ on:
         required: false
         default: true
       sync_release_tag:
-        description: 可选：补同步 GitHub 上已存在的指定 Release 标签（例如 v0.2.4）
+        description: 可选：补同步 GitHub 上已存在的指定 Release 标签（例如 v0.2.5）
         type: string
         required: false
         default: ''
@@ -87,12 +87,146 @@ jobs:
             git push --force "$gitee_url" 'refs/tags/*:refs/tags/*'
           fi
 
+  sync-latest-release-if-missing:
+    needs: [sync-code]
+    if: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Inspect latest GitHub Release
+        id: gh_latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY" == 'Predidit/Kazumi' ]]; then
+            echo 'Gitee sync workflow cannot run against the upstream repository.' >&2
+            exit 1
+          fi
+          if [[ -z "${GITEE_TOKEN:-}" ]]; then
+            echo 'Missing GITEE_TOKEN secret. Configure GITEE_TOKEN with Gitee personal access token (projects scope).' >&2
+            exit 1
+          fi
+
+          if ! meta_json="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,name,body,isDraft,isPrerelease,assets 2>/dev/null)"; then
+            echo "has_assets=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          python3 - "$meta_json" <<'PY' > latest-meta.env
+          import json, sys
+          from pathlib import Path
+
+          meta = json.loads(sys.argv[1])
+          assets = [a.get("name") for a in (meta.get("assets") or []) if a.get("name")]
+          if meta.get("isDraft") or not assets:
+              print("has_assets=false")
+              raise SystemExit(0)
+
+          Path("expected-assets.txt").write_text("\n".join(assets) + "\n", encoding="utf-8")
+          Path("release-notes.md").write_text(meta.get("body") or "", encoding="utf-8")
+          tag = meta.get("tagName") or ""
+          title = (meta.get("name") or f"Kazumi Plus {tag}").replace("\r", " ").replace("\n", " ").strip()
+          prerelease = "true" if meta.get("isPrerelease") else "false"
+          print("has_assets=true")
+          print(f"tag={tag}")
+          print(f"title={title}")
+          print(f"is_prerelease={prerelease}")
+          PY
+          cat latest-meta.env >> "$GITHUB_OUTPUT"
+
+      - name: Check missing assets on Gitee
+        id: gitee_check
+        if: ${{ steps.gh_latest.outputs.has_assets == 'true' }}
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ steps.gh_latest.outputs.tag }}
+        run: |
+          set +e
+          python3 -u scripts/sync_gitee_release.py \
+            --owner "$GITEE_OWNER" \
+            --repo "$GITEE_REPO" \
+            --tag "$RELEASE_TAG" \
+            --check-missing-assets-file expected-assets.txt
+          rc=$?
+          set -e
+          if [[ "$rc" -eq 0 ]]; then
+            echo "needs_sync=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$rc" -eq 2 ]]; then
+            echo "needs_sync=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$rc"
+          fi
+
+      - name: Backfill missing Release assets to Gitee
+        if: ${{ steps.gh_latest.outputs.has_assets == 'true' && steps.gitee_check.outputs.needs_sync == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ steps.gh_latest.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.gh_latest.outputs.title }}
+          IS_PRERELEASE: ${{ steps.gh_latest.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          git rev-parse --verify "refs/tags/${RELEASE_TAG}" >/dev/null
+
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"' EXIT
+          cat <<'EOF' > "$askpass"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' 'oauth2' ;;
+            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$askpass"
+
+          gitee_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_ASKPASS="$askpass"
+          git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+
+          mkdir -p release-assets
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          ls -lh release-assets
+
+          target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
+          python3 -u scripts/sync_gitee_release.py \
+            --owner "$GITEE_OWNER" \
+            --repo "$GITEE_REPO" \
+            --tag "$RELEASE_TAG" \
+            --title "${RELEASE_TITLE:-Kazumi Plus $RELEASE_TAG}" \
+            --notes-file release-notes.md \
+            --target-commitish "$target_sha" \
+            --prerelease "$IS_PRERELEASE" \
+            --max-workers 3 \
+            --skip-existing-same-size \
+            --assets-dir release-assets
+          {
+            echo "### Gitee Release 自动补全完成"
+            echo "- Tag: \`$RELEASE_TAG\`"
+            echo "- URL: https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/tag/${RELEASE_TAG}"
+            echo "- 同步附件:"
+            ls -1 release-assets | sed 's/^/  - /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   sync-existing-release:
     needs: [sync-code]
     if: >-
       ${{ always() && github.event_name == 'workflow_dispatch' && inputs.sync_release_tag != '' && !cancelled() && (needs.sync-code.result == 'success' || needs.sync-code.result == 'skipped') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout repository and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,7 +305,7 @@ jobs:
         run: |
           set -euo pipefail
           target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
-          python3 scripts/sync_gitee_release.py \
+          python3 -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --tag "$RELEASE_TAG" \
@@ -179,6 +313,8 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
+            --max-workers 3 \
+            --skip-existing-same-size \
             --assets-dir release-assets
           {
             echo "### Gitee Release 补同步完成"

@@ -460,7 +460,7 @@ jobs:
     needs: [validate, publish-release]
     if: ${{ needs.validate.outputs.is_draft != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -529,7 +529,7 @@ jobs:
           set -euo pipefail
           target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
           git show "refs/tags/${RELEASE_TAG}:${NOTES_PATH}" > release-notes.md
-          python3 scripts/sync_gitee_release.py \
+          python3 -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --tag "$RELEASE_TAG" \
@@ -537,6 +537,7 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
+            --max-workers 3 \
             --assets-dir release-assets
           {
             echo "### Gitee Release 同步完成"
