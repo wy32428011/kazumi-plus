@@ -20,6 +20,9 @@ import urllib.request
 DEFAULT_API_BASE = "https://gitee.com/api/v5"
 USER_AGENT = "kazumi-plus-gitee-sync/1.0"
 MIB_100 = 100 * 1024 * 1024
+DEFAULT_MAX_TIME = 1800
+DEFAULT_SPEED_LIMIT = 2048
+DEFAULT_SPEED_TIME = 120
 UPLOAD_RETRY_DELAYS = (5, 10)
 NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 413, 422})
 
@@ -223,30 +226,56 @@ def delete_attachment(
     api_request("DELETE", url, token)
 
 
-def _parse_upload_metrics(stdout: str, token: str, asset_name: str) -> tuple[str, int, str]:
+def _format_transfer_progress(
+    metrics_raw: str,
+    total_bytes: int,
+) -> tuple[int | None, str]:
+    parts = [part.strip() for part in metrics_raw.split("\t")]
+    status_raw = parts[0] if parts else ""
+    status_code = int(status_raw) if status_raw.isdigit() else None
+
+    if len(parts) >= 4:
+        try:
+            uploaded_bytes = int(float(parts[1]))
+            speed_kbps = float(parts[2]) / 1024.0
+            elapsed_s = float(parts[3])
+            pct = (uploaded_bytes / total_bytes * 100.0) if total_bytes > 0 else 100.0
+            return (
+                status_code,
+                f"uploaded {uploaded_bytes}/{total_bytes} bytes ({pct:.1f}%), "
+                f"{elapsed_s:.1f}s @ {speed_kbps:.1f} KB/s",
+            )
+        except ValueError:
+            return status_code, ""
+
+    if len(parts) >= 3:
+        try:
+            speed_kbps = float(parts[1]) / 1024.0
+            elapsed_s = float(parts[2])
+            return status_code, f"{elapsed_s:.1f}s @ {speed_kbps:.1f} KB/s"
+        except ValueError:
+            return status_code, ""
+
+    return status_code, ""
+
+
+def _parse_upload_metrics(
+    stdout: str,
+    token: str,
+    asset_name: str,
+    total_bytes: int = 0,
+) -> tuple[str, int, str]:
     lines = stdout.rstrip("\r\n").rsplit("\n", 1)
     if len(lines) == 2:
         resp_body, metrics_raw = lines[0], lines[1].strip()
     else:
         resp_body, metrics_raw = "", lines[0].strip() if lines else ""
 
-    parts = metrics_raw.split("\t")
-    status_raw = parts[0].strip() if parts else ""
-    if not status_raw.isdigit():
+    status_code, metrics_summary = _format_transfer_progress(metrics_raw, total_bytes)
+    if status_code is None:
         raise RuntimeError(
             f"Unable to parse HTTP status uploading {asset_name}: {sanitize_text(stdout, token)}"
         )
-
-    status_code = int(status_raw)
-    if len(parts) >= 3:
-        try:
-            speed_kbps = float(parts[1]) / 1024.0
-            elapsed_s = float(parts[2])
-            metrics_summary = f"{elapsed_s:.1f}s @ {speed_kbps:.1f} KB/s"
-        except ValueError:
-            metrics_summary = ""
-    else:
-        metrics_summary = ""
     return resp_body, status_code, metrics_summary
 
 
@@ -256,12 +285,16 @@ def upload_single_attachment(
     upload_url: str,
     asset_path: Path,
     token: str,
+    max_time: int = DEFAULT_MAX_TIME,
+    speed_limit: int = DEFAULT_SPEED_LIMIT,
+    speed_time: int = DEFAULT_SPEED_TIME,
 ) -> None:
     escaped = _escape_curl_config(token)
     curl_config = (
         f'header = "Authorization: token {escaped}"\n'
         f'form = "access_token={escaped}"\n'
     )
+    total_bytes = asset_path.stat().st_size
     cmd = [
         curl_bin,
         "--http1.1",
@@ -270,11 +303,11 @@ def upload_single_attachment(
         "--connect-timeout",
         "30",
         "--speed-limit",
-        "10240",
+        str(speed_limit),
         "--speed-time",
-        "60",
+        str(speed_time),
         "--max-time",
-        "600",
+        str(max_time),
         "-X",
         "POST",
         "-H",
@@ -284,7 +317,7 @@ def upload_single_attachment(
         "-F",
         f"file=@{asset_path};filename={asset_path.name}",
         "-w",
-        "\n%{http_code}\t%{speed_upload}\t%{time_total}",
+        "\n%{http_code}\t%{size_upload}\t%{speed_upload}\t%{time_total}",
         upload_url,
     ]
 
@@ -303,14 +336,18 @@ def upload_single_attachment(
         stderr = proc.stderr or ""
 
         if proc.returncode != 0:
+            lines = stdout.rstrip("\r\n").rsplit("\n", 1)
+            metrics_raw = lines[-1].strip() if lines else ""
+            _, progress_summary = _format_transfer_progress(metrics_raw, total_bytes)
             detail = sanitize_text(stderr.strip() or stdout.strip(), token)
+            progress_note = f" [{progress_summary}]" if progress_summary else ""
             err: Exception = RuntimeError(
-                f"curl failed uploading {asset_path.name} (exit {proc.returncode}): {detail}"
+                f"curl failed uploading {asset_path.name} (exit {proc.returncode}){progress_note}: {detail}"
             )
             retryable = True
         else:
             resp_body, status_code, metrics_summary = _parse_upload_metrics(
-                stdout, token, asset_path.name
+                stdout, token, asset_path.name, total_bytes
             )
             if 200 <= status_code < 300:
                 suffix = f" ({metrics_summary})" if metrics_summary else ""
@@ -350,6 +387,7 @@ def sync_assets(
     curl_bin: str,
     max_workers: int = 3,
     skip_existing_same_size: bool = False,
+    max_time: int = DEFAULT_MAX_TIME,
 ) -> list[str]:
     if not assets_dir.is_dir():
         raise FileNotFoundError(f"Assets directory not found: {assets_dir}")
@@ -429,6 +467,7 @@ def sync_assets(
             upload_url=upload_url,
             asset_path=asset_path,
             token=token,
+            max_time=max_time,
         )
         return asset_path.name
 
@@ -519,6 +558,7 @@ def sync_release(
     curl_bin: str = "curl",
     max_workers: int = 3,
     skip_existing_same_size: bool = False,
+    max_time: int = DEFAULT_MAX_TIME,
 ) -> SyncResult:
     token = os.environ.get(token_env, "").strip()
     if not token:
@@ -553,6 +593,7 @@ def sync_release(
             curl_bin=curl_bin,
             max_workers=max_workers,
             skip_existing_same_size=skip_existing_same_size,
+            max_time=max_time,
         )
 
     release_url = f"https://gitee.com/{owner}/{repo}/releases/tag/{tag}"
@@ -609,6 +650,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=3,
         help="Maximum parallel asset uploads after the initial canary file (default: 3).",
+    )
+    parser.add_argument(
+        "--max-time",
+        type=int,
+        default=DEFAULT_MAX_TIME,
+        help=f"Maximum seconds allowed per curl upload attempt (default: {DEFAULT_MAX_TIME}).",
     )
     parser.add_argument(
         "--skip-existing-same-size",
@@ -703,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
             curl_bin=args.curl_bin,
             max_workers=args.max_workers,
             skip_existing_same_size=args.skip_existing_same_size,
+            max_time=args.max_time,
         )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr, flush=True)

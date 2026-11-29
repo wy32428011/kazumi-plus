@@ -460,7 +460,7 @@ jobs:
     needs: [validate, publish-release]
     if: ${{ needs.validate.outputs.is_draft != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
@@ -538,6 +538,7 @@ jobs:
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
             --max-workers 3 \
+            --max-time 1800 \
             --assets-dir release-assets
           {
             echo "### Gitee Release 同步完成"

@@ -572,6 +572,45 @@ class SyncGiteeReleaseTest(unittest.TestCase):
                 )
                 self.assertEqual(rc_ok, 0)
 
+    def test_parse_upload_metrics_and_failure_progress_diagnostic(self) -> None:
+        body, status, summary = sgr._parse_upload_metrics(
+            '{"ok":true}\n201\t1024\t51200\t2.500',
+            self.token,
+            "sample.bin",
+            total_bytes=1024,
+        )
+        self.assertEqual(body, '{"ok":true}')
+        self.assertEqual(status, 201)
+        self.assertIn("uploaded 1024/1024 bytes (100.0%)", summary)
+        self.assertIn("2.5s @ 50.0 KB/s", summary)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            asset = Path(tmp) / "big.apk"
+            asset.write_bytes(b"x" * 2097152)
+
+            fake_proc = mock.Mock(
+                returncode=28,
+                stdout="\n000\t1048576\t1747.6\t600.0",
+                stderr=f"curl: (28) Operation timed out token={self.token}",
+            )
+            with (
+                mock.patch.object(sgr.subprocess, "run", return_value=fake_proc),
+                mock.patch.object(sgr.time, "sleep"),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    sgr.upload_single_attachment(
+                        curl_bin="curl",
+                        upload_url="http://127.0.0.1/upload",
+                        asset_path=asset,
+                        token=self.token,
+                    )
+
+        msg = str(ctx.exception)
+        self.assertIn("uploaded 1048576/2097152 bytes (50.0%)", msg)
+        self.assertIn("600.0s", msg)
+        self.assertNotIn(self.token, msg)
+        self.assertIn("***", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
