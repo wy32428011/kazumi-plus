@@ -20,7 +20,7 @@ import urllib.request
 DEFAULT_API_BASE = "https://gitee.com/api/v5"
 USER_AGENT = "kazumi-plus-gitee-sync/1.0"
 MIB_100 = 100 * 1024 * 1024
-DEFAULT_MAX_TIME = 1800
+DEFAULT_MAX_TIME = 2400
 DEFAULT_SPEED_LIMIT = 2048
 DEFAULT_SPEED_TIME = 120
 UPLOAD_RETRY_DELAYS = (5, 10)
@@ -385,7 +385,7 @@ def sync_assets(
     assets_dir: Path,
     token: str,
     curl_bin: str,
-    max_workers: int = 3,
+    max_workers: int = 6,
     skip_existing_same_size: bool = False,
     max_time: int = DEFAULT_MAX_TIME,
 ) -> list[str]:
@@ -556,7 +556,7 @@ def sync_release(
     token_env: str = "GITEE_TOKEN",
     api_base: str = DEFAULT_API_BASE,
     curl_bin: str = "curl",
-    max_workers: int = 3,
+    max_workers: int = 6,
     skip_existing_same_size: bool = False,
     max_time: int = DEFAULT_MAX_TIME,
 ) -> SyncResult:
@@ -648,8 +648,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-workers",
         type=int,
-        default=3,
-        help="Maximum parallel asset uploads after the initial canary file (default: 3).",
+        default=6,
+        help="Maximum parallel asset uploads after the initial canary file (default: 6).",
     )
     parser.add_argument(
         "--max-time",

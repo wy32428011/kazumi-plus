@@ -210,8 +210,8 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
-            --max-workers 3 \
-            --max-time 1800 \
+            --max-workers 6 \
+            --max-time 2400 \
             --skip-existing-same-size \
             --assets-dir release-assets
           {
@@ -314,8 +314,8 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
-            --max-workers 3 \
-            --max-time 1800 \
+            --max-workers 6 \
+            --max-time 2400 \
             --skip-existing-same-size \
             --assets-dir release-assets
           {
