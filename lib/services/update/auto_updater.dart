@@ -166,6 +166,20 @@ typedef UpdateTextFetcher = Future<String> Function(
   Map<String, dynamic> headers,
 });
 
+/// 根据更新源域名构造合适的请求头（仅 GitHub API 附带 GitHub 专用头）。
+Map<String, dynamic> buildReleaseApiHeaders(String updateUrl) {
+  final host = Uri.tryParse(updateUrl.trim())?.host.toLowerCase() ?? '';
+  if (host == 'api.github.com') {
+    return const {
+      'Accept': 'application/vnd.github+json, application/json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+  }
+  return const {
+    'Accept': 'application/json',
+  };
+}
+
 class AutoUpdater {
   static final AutoUpdater _instance = AutoUpdater._internal();
 
@@ -194,11 +208,6 @@ class AutoUpdater {
   final List<InstallationType> Function()? _installationTypesDetector;
 
   final DownloadHttpClient _downloadClient = DownloadHttpClient.instance;
-
-  static const Map<String, dynamic> _releaseApiHeaders = {
-    'Accept': 'application/vnd.github+json, application/json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
 
   String get _effectiveUpdateUrl {
     final raw = _updateUrlOverride ?? ApiEndpoints.latestApp;
@@ -251,12 +260,24 @@ class AutoUpdater {
           assets,
         );
 
+        final rawHtmlUrl = (data['html_url'] as String?)?.trim() ?? '';
+        final releaseNotesUrl = rawHtmlUrl.isNotEmpty
+            ? rawHtmlUrl
+            : ApiEndpoints.deriveReleasePageUrl(
+                updateUrl,
+                tagName: remoteVersion,
+              );
+        final rawPublishedAt = (data['published_at'] as String?)?.trim() ?? '';
+        final publishedAt = rawPublishedAt.isNotEmpty
+            ? rawPublishedAt
+            : (data['created_at'] as String?)?.trim() ?? '';
+
         return UpdateInfo(
           version: remoteVersion,
           description: (data['body'] as String?) ?? '发现新版本',
           downloadUrl: '',
-          releaseNotes: (data['html_url'] as String?) ?? '',
-          publishedAt: (data['published_at'] as String?) ?? '',
+          releaseNotes: releaseNotesUrl,
+          publishedAt: publishedAt,
           installationType: availableTypes.first,
           availableInstallationTypes: availableTypes,
           assets: assets,
@@ -273,7 +294,7 @@ class AutoUpdater {
   Future<Map<String, dynamic>> _latestRelease(String updateUrl) async {
     final raw = await _fetchPlainText(
       updateUrl,
-      headers: _releaseApiHeaders,
+      headers: buildReleaseApiHeaders(updateUrl),
     );
     final data = json.decode(raw);
     if (data is! Map) {
@@ -282,7 +303,7 @@ class AutoUpdater {
     return Map<String, dynamic>.from(data);
   }
 
-  /// 优先使用 GitHub Asset 自带的 `digest`，缺失时从同 Release 的 `SHA256SUMS.txt` 解析。
+  /// 优先使用 Asset 自带的 `digest`；Gitee 等无 `digest` 的源从同 Release 的 `SHA256SUMS.txt` 回退解析。
   Future<String> resolveExpectedHash(
     List<dynamic> assets,
     Map<String, dynamic> asset,

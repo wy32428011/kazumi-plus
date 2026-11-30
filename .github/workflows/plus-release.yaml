@@ -31,7 +31,9 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.47.7'
   FLUTTER_FRAMEWORK_REVISION: abaf9c523780a608bd46686fd5e53740a07077f8
-  KAZUMI_PLUS_UPDATE_URL: https://api.github.com/repos/${{ github.repository }}/releases/latest
+  GITEE_OWNER: ${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}
+  GITEE_REPO: ${{ vars.GITEE_REPO || 'kazumi-plus' }}
+  KAZUMI_PLUS_UPDATE_URL: https://gitee.com/api/v5/repos/${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}/${{ vars.GITEE_REPO || 'kazumi-plus' }}/releases/latest
 
 jobs:
   validate:
@@ -463,9 +465,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-    env:
-      GITEE_OWNER: ${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}
-      GITEE_REPO: ${{ vars.GITEE_REPO || 'kazumi-plus' }}
     steps:
       - name: Checkout workflow scripts and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

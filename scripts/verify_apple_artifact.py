@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 import zipfile
 
 
-DEFAULT_PLUS_UPDATE_URL = "https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest"
+DEFAULT_PLUS_UPDATE_URL = "https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest"
 
 
 def is_upstream_kazumi_url(url: str) -> bool:
@@ -40,9 +40,9 @@ def is_upstream_kazumi_url(url: str) -> bool:
     return False
 
 
-def extract_github_slug(remote_url: str) -> str | None:
+def extract_gitee_slug(remote_url: str) -> str | None:
     match = re.match(
-        r"^(?:https?://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$",
+        r"^(?:https?://(?:www\.)?gitee\.com/|ssh://git@gitee\.com/|git@gitee\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$",
         remote_url.strip(),
     )
     if not match:
@@ -61,7 +61,7 @@ def resolve_update_url(project: Path, explicit_url: str = "") -> str:
         )
         if remotes_proc.returncode == 0:
             remotes = [line.strip() for line in remotes_proc.stdout.splitlines() if line.strip()]
-            ordered = (["plus"] if "plus" in remotes else []) + [r for r in remotes if r != "plus"]
+            ordered = (["gitee"] if "gitee" in remotes else []) + [r for r in remotes if r != "gitee"]
             for remote_name in ordered:
                 url_proc = subprocess.run(
                     ["git", "-C", str(project), "remote", "get-url", remote_name],
@@ -71,10 +71,10 @@ def resolve_update_url(project: Path, explicit_url: str = "") -> str:
                 )
                 if url_proc.returncode != 0:
                     continue
-                slug = extract_github_slug(url_proc.stdout.strip())
-                if not slug or slug.lower() == "predidit/kazumi":
+                slug = extract_gitee_slug(url_proc.stdout.strip())
+                if not slug:
                     continue
-                candidate = f"https://api.github.com/repos/{slug}/releases/latest"
+                candidate = f"https://gitee.com/api/v5/repos/{slug}/releases/latest"
                 break
         if not candidate:
             candidate = DEFAULT_PLUS_UPDATE_URL

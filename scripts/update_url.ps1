@@ -1,7 +1,7 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 Set-StrictMode -Version Latest
 
-$script:KazumiPlusDefaultUpdateUrl = 'https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest'
+$script:KazumiPlusDefaultUpdateUrl = 'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest'
 
 function Test-UpstreamKazumiUpdateUrl([string]$Url) {
     if ([string]::IsNullOrWhiteSpace($Url)) {
@@ -23,12 +23,12 @@ function Test-UpstreamKazumiUpdateUrl([string]$Url) {
     return $false
 }
 
-function Get-GitHubRepoSlugFromRemoteUrl([string]$RemoteUrl) {
+function Get-GiteeRepoSlugFromRemoteUrl([string]$RemoteUrl) {
     if ([string]::IsNullOrWhiteSpace($RemoteUrl)) {
         return $null
     }
     $trimmed = $RemoteUrl.Trim()
-    if ($trimmed -match '^(?:https?://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$') {
+    if ($trimmed -match '^(?:https?://(?:www\.)?gitee\.com/|ssh://git@gitee\.com/|git@gitee\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$') {
         return "$($Matches[1])/$($Matches[2])"
     }
     return $null
@@ -52,23 +52,20 @@ function Resolve-KazumiPlusUpdateUrl {
         $remotes = @(& git -C $ProjectRoot remote 2>$null)
         if ($LASTEXITCODE -eq 0 -and $remotes.Count -gt 0) {
             $orderedRemotes = @()
-            if ($remotes -contains 'plus') {
-                $orderedRemotes += 'plus'
+            if ($remotes -contains 'gitee') {
+                $orderedRemotes += 'gitee'
             }
-            $orderedRemotes += @($remotes | Where-Object { $_ -ne 'plus' })
+            $orderedRemotes += @($remotes | Where-Object { $_ -ne 'gitee' })
             foreach ($remoteName in $orderedRemotes) {
                 $remoteUrl = (& git -C $ProjectRoot remote get-url $remoteName 2>$null)
                 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($remoteUrl)) {
                     continue
                 }
-                $slug = Get-GitHubRepoSlugFromRemoteUrl ($remoteUrl | Select-Object -First 1)
+                $slug = Get-GiteeRepoSlugFromRemoteUrl ($remoteUrl | Select-Object -First 1)
                 if ([string]::IsNullOrWhiteSpace($slug)) {
                     continue
                 }
-                if ($slug.Equals('Predidit/Kazumi', [StringComparison]::OrdinalIgnoreCase)) {
-                    continue
-                }
-                $candidate = "https://api.github.com/repos/$slug/releases/latest"
+                $candidate = "https://gitee.com/api/v5/repos/$slug/releases/latest"
                 break
             }
         }

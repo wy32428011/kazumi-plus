@@ -24,13 +24,13 @@ class ApiEndpoints {
   static const String pluginShopMirror =
       'https://raw.gitcode.com/gh_mirrors/ka/KazumiRules/raw/main/';
 
-  /// Kazumi Plus 独立版默认发布更新源（与上游 Predidit/Kazumi 隔离）。
+  /// Kazumi Plus 独立版默认发布更新源（默认指向 Gitee 发行版接口，与上游 Predidit/Kazumi 隔离）。
   static const String defaultPlusUpdateUrl =
-      'https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest';
+      'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest';
 
   /// 在线升级
   ///
-  /// 默认指向 Kazumi Plus 独立发布仓库；发布者或分支构建可通过
+  /// 默认指向 Kazumi Plus 独立 Gitee 发行版接口；发布者或分支构建可通过
   /// `--dart-define=KAZUMI_PLUS_UPDATE_URL=...` 覆盖为自定义独立渠道，
   /// 或传入空字符串显式关闭应用内更新检测。
   static const String latestApp = String.fromEnvironment(
@@ -88,18 +88,31 @@ class ApiEndpoints {
     return trimmed;
   }
 
-  /// 将 GitHub Releases API 地址转换为对应的网页发布页地址。
-  static String deriveReleasePageUrl(String updateUrl) {
+  /// 将 Gitee / GitHub Releases API 地址转换为对应的网页发布页地址。
+  static String deriveReleasePageUrl(String updateUrl, {String? tagName}) {
     final normalized = resolveUpdateUrl(updateUrl);
     if (normalized.isEmpty) return '';
     final uri = Uri.parse(normalized);
-    if (uri.host.toLowerCase() == 'api.github.com') {
+    final host = uri.host.toLowerCase();
+    final trimmedTag = tagName?.trim() ?? '';
+    final tagSuffix =
+        trimmedTag.isNotEmpty ? '/tag/${Uri.encodeComponent(trimmedTag)}' : '';
+    if (host == 'gitee.com' || host == 'www.gitee.com') {
+      final match = RegExp(
+        r'^/api/v5/repos/([^/]+)/([^/]+)/releases(?:/.*)?$',
+        caseSensitive: false,
+      ).firstMatch(uri.path);
+      if (match != null) {
+        return 'https://gitee.com/${match.group(1)}/${match.group(2)}/releases$tagSuffix';
+      }
+    }
+    if (host == 'api.github.com') {
       final match = RegExp(
         r'^/repos/([^/]+)/([^/]+)/releases(?:/.*)?$',
         caseSensitive: false,
       ).firstMatch(uri.path);
       if (match != null) {
-        return 'https://github.com/${match.group(1)}/${match.group(2)}/releases';
+        return 'https://github.com/${match.group(1)}/${match.group(2)}/releases$tagSuffix';
       }
     }
     return normalized;

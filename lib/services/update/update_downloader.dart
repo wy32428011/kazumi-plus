@@ -63,6 +63,21 @@ List<UpdateDownloadSource> getAvailableUpdateDownloadSources(
   return sources;
 }
 
+/// 根据附件主下载地址域名返回适合界面展示的下载源名称。
+String getUpdateDownloadSourceLabel(
+  UpdateDownloadSource source,
+  Map<String, dynamic>? asset,
+) {
+  if (source == UpdateDownloadSource.github) {
+    final url = getUpdateDownloadUrlFromAsset(asset, source);
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    if (host == 'gitee.com' || host.endsWith('.gitee.com')) {
+      return 'Gitee';
+    }
+  }
+  return source.label;
+}
+
 class UpdateIntegrityException implements Exception {
   const UpdateIntegrityException(this.expected, this.actual);
 

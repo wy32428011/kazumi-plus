@@ -146,7 +146,7 @@ void main() {
     });
   });
 
-  group('getAvailableUpdateDownloadSources', () {
+  group('getAvailableUpdateDownloadSources and labels', () {
     test('defaults to GitHub when mirror_download_url is absent', () {
       final githubOnlyAsset = <String, dynamic>{
         'name': 'Kazumi-Plus-v0.2.0-windows-x64-setup.exe',
@@ -155,6 +155,32 @@ void main() {
       expect(
         getAvailableUpdateDownloadSources(githubOnlyAsset),
         equals([UpdateDownloadSource.github]),
+      );
+      expect(
+        getUpdateDownloadSourceLabel(
+          UpdateDownloadSource.github,
+          githubOnlyAsset,
+        ),
+        equals('GitHub'),
+      );
+    });
+
+    test('labels Gitee primary download URL as Gitee', () {
+      final giteeAsset = <String, dynamic>{
+        'name': 'Kazumi-Plus-v0.3.0-windows-x64-setup.exe',
+        'browser_download_url':
+            'https://gitee.com/ZoomEnterprise/kazumi-plus/releases/download/v0.3.0/Kazumi-Plus-v0.3.0-windows-x64-setup.exe',
+      };
+      expect(
+        getAvailableUpdateDownloadSources(giteeAsset),
+        equals([UpdateDownloadSource.github]),
+      );
+      expect(
+        getUpdateDownloadSourceLabel(
+          UpdateDownloadSource.github,
+          giteeAsset,
+        ),
+        equals('Gitee'),
       );
     });
 
@@ -168,12 +194,26 @@ void main() {
         getAvailableUpdateDownloadSources(dualAsset),
         equals([UpdateDownloadSource.mirror, UpdateDownloadSource.github]),
       );
+      expect(
+        getUpdateDownloadSourceLabel(UpdateDownloadSource.mirror, dualAsset),
+        equals('镜像'),
+      );
+      expect(
+        getUpdateDownloadSourceLabel(UpdateDownloadSource.github, dualAsset),
+        equals('GitHub'),
+      );
     });
   });
 
   group('ApiEndpoints update channel configuration', () {
-    test('defaults to independent Kazumi Plus release API', () {
+    test('defaults to independent Gitee Kazumi Plus release API', () {
       expect(ApiEndpoints.isUpdateConfigured, isTrue);
+      expect(
+        ApiEndpoints.defaultPlusUpdateUrl,
+        equals(
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+        ),
+      );
       expect(
         ApiEndpoints.effectiveLatestApp,
         equals(ApiEndpoints.defaultPlusUpdateUrl),
@@ -184,7 +224,7 @@ void main() {
       );
       expect(
         ApiEndpoints.releasePageUrl,
-        equals('https://github.com/wy32428011/kazumi-plus/releases'),
+        equals('https://gitee.com/ZoomEnterprise/kazumi-plus/releases'),
       );
     });
 
@@ -210,6 +250,14 @@ void main() {
       );
       expect(
         ApiEndpoints.resolveUpdateUrl(
+          '  https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest  ',
+        ),
+        equals(
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+        ),
+      );
+      expect(
+        ApiEndpoints.resolveUpdateUrl(
           '  https://api.github.com/repos/custom-owner/kazumi-plus/releases/latest  ',
         ),
         equals(
@@ -218,12 +266,32 @@ void main() {
       );
     });
 
-    test('deriveReleasePageUrl converts GitHub API endpoint to web releases URL', () {
+    test('deriveReleasePageUrl converts Gitee and GitHub API endpoints to web URLs', () {
+      expect(
+        ApiEndpoints.deriveReleasePageUrl(
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+        ),
+        equals('https://gitee.com/ZoomEnterprise/kazumi-plus/releases'),
+      );
+      expect(
+        ApiEndpoints.deriveReleasePageUrl(
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+          tagName: 'v0.2.5',
+        ),
+        equals('https://gitee.com/ZoomEnterprise/kazumi-plus/releases/tag/v0.2.5'),
+      );
       expect(
         ApiEndpoints.deriveReleasePageUrl(
           'https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest',
         ),
         equals('https://github.com/wy32428011/kazumi-plus/releases'),
+      );
+      expect(
+        ApiEndpoints.deriveReleasePageUrl(
+          'https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest',
+          tagName: 'v0.2.5',
+        ),
+        equals('https://github.com/wy32428011/kazumi-plus/releases/tag/v0.2.5'),
       );
       expect(
         ApiEndpoints.deriveReleasePageUrl('https://updates.example.com/latest.json'),
@@ -336,6 +404,114 @@ short-hash  invalid.zip
   });
 
   group('AutoUpdater.checkForUpdates', () {
+    test('detects newer Gitee release, derives release page and resolves SHA256SUMS', () async {
+      const validSha =
+          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      String? requestedUrl;
+      Map<String, dynamic>? requestedHeaders;
+      final fetchedUrls = <String>[];
+      final updater = AutoUpdater.forTesting(
+        updateUrl:
+            'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+        currentVersion: '0.2.5',
+        installationTypesDetector: () => const [
+          InstallationType.windowsExe,
+          InstallationType.windowsPortable,
+        ],
+        textFetcher: (url, {headers = const {}}) async {
+          fetchedUrls.add(url);
+          if (url.endsWith('/SHA256SUMS.txt')) {
+            return '$validSha  Kazumi-Plus-v0.3.0-windows-x64-setup.exe\n';
+          }
+          requestedUrl = url;
+          requestedHeaders = headers;
+          return json.encode({
+            'tag_name': 'v0.3.0',
+            'body': 'Gitee 新版本说明',
+            'created_at': '2026-11-30T08:00:00+08:00',
+            'assets': [
+              {
+                'name': 'SHA256SUMS.txt',
+                'browser_download_url':
+                    'https://gitee.com/ZoomEnterprise/kazumi-plus/releases/download/v0.3.0/SHA256SUMS.txt',
+              },
+              {
+                'name': 'Kazumi-Plus-v0.3.0-windows-x64-setup.exe',
+                'browser_download_url':
+                    'https://gitee.com/ZoomEnterprise/kazumi-plus/releases/download/v0.3.0/Kazumi-Plus-v0.3.0-windows-x64-setup.exe',
+              },
+              {
+                'name': 'Kazumi-Plus-v0.3.0-windows-x64.zip',
+                'browser_download_url':
+                    'https://gitee.com/ZoomEnterprise/kazumi-plus/releases/download/v0.3.0/Kazumi-Plus-v0.3.0-windows-x64.zip',
+              },
+              {
+                'name': 'v0.3.0.zip',
+                'browser_download_url':
+                    'https://gitee.com/ZoomEnterprise/kazumi-plus/archive/refs/tags/v0.3.0.zip',
+              },
+              {
+                'name': 'v0.3.0.tar.gz',
+                'browser_download_url':
+                    'https://gitee.com/ZoomEnterprise/kazumi-plus/archive/refs/tags/v0.3.0.tar.gz',
+              },
+            ],
+          });
+        },
+      );
+
+      final info = await updater.checkForUpdates();
+      expect(
+        requestedUrl,
+        equals(
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+        ),
+      );
+      expect(requestedHeaders, equals({'Accept': 'application/json'}));
+      expect(requestedHeaders?.containsKey('X-GitHub-Api-Version'), isFalse);
+      expect(info, isNotNull);
+      expect(info!.version, equals('v0.3.0'));
+      expect(info.description, equals('Gitee 新版本说明'));
+      expect(
+        info.releaseNotes,
+        equals('https://gitee.com/ZoomEnterprise/kazumi-plus/releases/tag/v0.3.0'),
+      );
+      expect(info.publishedAt, equals('2026-11-30T08:00:00+08:00'));
+      expect(
+        info.recommendedInstallationType,
+        equals(InstallationType.windowsExe),
+      );
+      expect(
+        info.availableInstallationTypes,
+        equals([
+          InstallationType.windowsExe,
+          InstallationType.windowsPortable,
+        ]),
+      );
+
+      final exeAsset =
+          getUpdateAssetForType(info.assets, InstallationType.windowsExe);
+      final zipAsset =
+          getUpdateAssetForType(info.assets, InstallationType.windowsPortable);
+      expect(exeAsset?['name'], 'Kazumi-Plus-v0.3.0-windows-x64-setup.exe');
+      expect(zipAsset?['name'], 'Kazumi-Plus-v0.3.0-windows-x64.zip');
+      expect(
+        await updater.resolveExpectedHash(
+          info.assets,
+          exeAsset!,
+          UpdateDownloadSource.github,
+        ),
+        equals(validSha),
+      );
+      expect(
+        fetchedUrls,
+        equals([
+          'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest',
+          'https://gitee.com/ZoomEnterprise/kazumi-plus/releases/download/v0.3.0/SHA256SUMS.txt',
+        ]),
+      );
+    });
+
     test('detects newer GitHub release and sends GitHub API headers', () async {
       String? requestedUrl;
       Map<String, dynamic>? requestedHeaders;

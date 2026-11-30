@@ -246,6 +246,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
 
   Widget _buildDownloadOptions(List<UpdateDownloadSource> availableSources) {
     final types = widget.updateInfo.availableInstallationTypes;
+    final currentAsset = getUpdateAssetForType(widget.updateInfo.assets, _type);
     return SettingsSection(
       margin: EdgeInsets.zero,
       tiles: [
@@ -255,7 +256,8 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
             title: const Text('下载源'),
             value: _source,
             options: {
-              for (final source in availableSources) source: source.label,
+              for (final source in availableSources)
+                source: getUpdateDownloadSourceLabel(source, currentAsset),
             },
             onChanged: (source) => setState(() => _source = source),
           ),
