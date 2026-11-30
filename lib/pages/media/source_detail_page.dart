@@ -106,16 +106,6 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     _cluster = _applyPinAndRank(seed);
     _activeMedia = _pickInitialMedia(_cluster, widget.media);
 
-    // 若已命中 VodPayloadCache，先立即填充内存快照，实现零等待首帧
-    final cached = _payloadCache.get(_activeMedia.ref);
-    if (cached != null) {
-      _detail = cached.detail;
-      if (cached.playlist != null && cached.playlist!.roads.isNotEmpty) {
-        _playlist = cached.playlist;
-        _loading = false;
-      }
-    }
-
     unawaited(_loadActiveDetail());
     unawaited(_enrichInBackground());
   }
@@ -206,50 +196,31 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     }
   }
 
-  Future<void> _loadActiveDetail({bool forceRefresh = false}) async {
+  Future<void> _loadActiveDetail({
+    bool forceRefresh = false,
+    Set<String>? tried,
+  }) async {
     _cancel?.cancel();
     final token = _cancel = CancelToken();
     final generation = ++_generation;
 
+    final attempted = (tried ?? <String>{})..add(_activeMedia.ref.key);
     final provider = _activeProvider;
     if (provider == null) {
       setState(() {
         _loading = false;
+        _playlist = null;
         _error = '原保存片源已停用或移除。正在自动搜索可用替代片源，原有片单与观看进度已完整保留。';
       });
       return;
     }
 
-    // 检查是否已在 VodPayloadCache 中有完整详情+播放列表（MacCMS 3→1 零额外请求）
-    if (!forceRefresh) {
-      final cached = _payloadCache.get(_activeMedia.ref);
-      if (cached?.detail != null &&
-          cached?.playlist != null &&
-          cached!.playlist!.roads.isNotEmpty) {
-        final detail = cached.detail!;
-        final history = _library.latestHistoryForCluster(_cluster);
-        MediaSeason? season;
-        for (final item in detail.seasons) {
-          if (item.id == (_season?.id ?? history?.seasonId)) season = item;
-        }
-        season ??= detail.seasons.isEmpty ? null : detail.seasons.first;
-        if (mounted && generation == _generation) {
-          setState(() {
-            _detail = detail;
-            _season = season;
-            _error = null;
-            _loading = false;
-          });
-          _setPlaylist(cached.playlist!);
-        }
-        return;
-      }
-    }
-
+    // 由当前规则校验作品编号、分类和缓存归属，再复用详情与线路。
+    if (forceRefresh) _payloadCache.invalidate(_activeMedia.ref);
     setState(() {
       _loading = true;
       _error = null;
-      if (forceRefresh) _playlist = null;
+      _playlist = null;
     });
 
     try {
@@ -282,14 +253,14 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
         return;
       }
       // 当前优选源失败时，若簇内还有其他健康备选源，自动尝试切到下一个备选源
-      final fallback = _nextAvailableAlternative(_activeMedia.ref.key);
+      final fallback = _nextAvailableAlternative(attempted);
       if (fallback != null && !forceRefresh) {
         setState(() {
           _activeMedia = fallback.summary;
-          _detail = fallback.detail;
-          _playlist = fallback.playlist;
+          _detail = null;
+          _playlist = null;
         });
-        unawaited(_loadActiveDetail());
+        unawaited(_loadActiveDetail(tried: attempted));
         return;
       }
       setState(() => _error = '无法获取当前片源资料或播放列表，可尝试切换其他片源或重试。');
@@ -300,9 +271,9 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     }
   }
 
-  MediaCandidate? _nextAvailableAlternative(String excludeRefKey) {
+  MediaCandidate? _nextAvailableAlternative(Set<String> attempted) {
     for (final c in _cluster.candidates) {
-      if (c.refKey == excludeRefKey) continue;
+      if (attempted.contains(c.refKey)) continue;
       if (_catalog.providerById(c.ruleId) == null) continue;
       if (!c.isAutoEligible) continue;
       return c;
@@ -379,8 +350,8 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     setState(() {
       _cluster = _applyPinAndRank(_cluster);
       _activeMedia = candidate.summary;
-      _detail = candidate.detail;
-      _playlist = candidate.playlist;
+      _detail = null;
+      _playlist = null;
       _season = null;
       _roadIndex = 0;
       _episodeSegment = 0;
@@ -430,6 +401,14 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
         final ep = road.episodes.indexWhere((e) => e.id == history.episodeId);
         if (ep >= 0) return (r, ep, null);
       }
+    }
+
+    if (_displayMedia.ref.kind == MediaKind.sports) {
+      final match = playlist.matchStableEpisode(
+        history.episodeId,
+        seasonId: history.seasonId,
+      );
+      return match == null ? null : (match.$1, match.$2, history.positionMs);
     }
 
     // 2. 跨源无损续播（例如原源已停用，自动切到健康替代源）：按电影首项或集数标题数字匹配，并显式带入 initialResumeMs
@@ -697,7 +676,10 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
   DownloadTarget? _downloadTarget() {
     final playlist = _playlist;
     final provider = _activeProvider;
-    if (playlist == null || provider == null) return null;
+    if (playlist == null || provider == null ||
+        !DownloadTarget.supportsSource(_displayMedia.ref.kind)) {
+      return null;
+    }
     final season = playlist.season ?? _season;
     return DownloadTarget(
       recordId: DownloadTarget.sourceRecordId(
@@ -896,9 +878,10 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
 
     final primaryLabel = resume != null && history != null
         ? '继续观看 · ${history.episodeTitle} (${_duration(history.positionMs)})'
-        : _displayMedia.ref.kind == MediaKind.movie
-        ? '智能播放'
-        : '智能播放 · 第 1 集';
+        : switch (_displayMedia.ref.kind) {
+            MediaKind.movie || MediaKind.sports => '智能播放',
+            MediaKind.tv || MediaKind.anime => '智能播放 · 第 1 集',
+          };
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1237,7 +1220,9 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     final isMovie = _displayMedia.ref.kind == MediaKind.movie;
 
     // 电影单版本：隐藏多余的“第 1 集”选集框，仅保留线路/离线缓存快捷栏
-    if (isMovie && road.episodes.length <= 1 && roads.length <= 1) {
+    final sportsFeature = _displayMedia.ref.kind == MediaKind.sports &&
+        road.episodes.length == 1 && road.episodes.first.id == 'feature';
+    if (roads.length <= 1 && ((isMovie && road.episodes.length <= 1) || sportsFeature)) {
       if (!canDownload) return const SizedBox.shrink();
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

@@ -103,6 +103,14 @@ abstract class _PluginsController with Store {
     'kazumi-plus.iqiyi': 'assets/plugins/iqiyi.json',
     'kazumi-plus.zy360': 'assets/plugins/zy360.json',
     'kazumi-plus.4kav': 'assets/plugins/4kav.json',
+    'kazumi-plus.modu-sports': 'assets/plugins/modu-sports.json',
+    'kazumi-plus.zy360-sports': 'assets/plugins/zy360-sports.json',
+  };
+
+  // 精选目录有独立的启停/删除决定。首次提供时先尊重同站原规则的选择。
+  static const _presetOrigins = {
+    'kazumi-plus.modu-sports': 'kazumi-plus.modu',
+    'kazumi-plus.zy360-sports': 'kazumi-plus.zy360',
   };
 
   @observable
@@ -164,7 +172,15 @@ abstract class _PluginsController with Store {
         final alreadyInstalled = pluginList.any(
           (plugin) => pluginIdentityKey(plugin) == pluginIdentityKey(preset),
         );
-        if (!alreadyInstalled) {
+        final originId = _presetOrigins[entry.key];
+        final origin = originId == null
+            ? null
+            : pluginList.where((p) => p.ruleId == originId).firstOrNull;
+        // 原站被删除时仅记为已处理，不以精选名义重新安装；停用或换站则默认关闭精选。
+        if (!alreadyInstalled && (originId == null || origin != null)) {
+          if (origin != null) {
+            preset.enabled = origin.enabled && origin.baseUrl == preset.baseUrl;
+          }
           // 同名自定义规则不覆盖，仅为新预置选择不冲突的显示名称。
           final originalName = preset.name;
           var suffix = 1;
@@ -174,11 +190,10 @@ abstract class _PluginsController with Store {
           )) {
             preset.name = '$originalName（Plus ${suffix++}）';
           }
+          // 逐项保存成功后才记入处理集合，失败项下次启动仍可重试。
+          await _mutateAndPersistNow(() => _replacePlugin(preset),
+              errorMessage: 'Plugin: 预置影视来源「${preset.name}」保存失败');
         }
-        // 逐项保存成功后才记入处理集合，失败项下次启动仍可重试。
-        await _mutateAndPersistNow(() {
-          if (!alreadyInstalled) _replacePlugin(preset);
-        }, errorMessage: 'Plugin: 预置影视来源「${preset.name}」保存失败');
         final nextRuleIds = {...processedRuleIds, preset.ruleId};
         await _writePlusSeedRuleIds(marker, nextRuleIds);
         processedRuleIds.add(preset.ruleId);

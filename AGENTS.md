@@ -4,10 +4,10 @@
 
 ## 项目概览
 
-Kazumi Plus（`0.1.0+1`）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影** 三个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
+Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育** 四个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
 
 - **动漫**：保留 Bangumi 目录/搜索/详情、原有 XPath/API 规则、弹幕、SyncPlay、下载与 WebDAV 同步。
-- **电视剧 / 电影**：由影视规则（`plusSchemaVersion: 1`）同时提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，独立维护本地片单、历史、续播与下载。
+- **电视剧 / 电影 / 体育**：由影视规则（`plusSchemaVersion: 1`）提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，按频道独立保存本地片单、历史与续播。体育预置仅收录按来源编号核验过的纪录片，不整类导入赛事或综合纪录片。
 
 ## 技术栈与目录结构
 
@@ -21,14 +21,14 @@ Kazumi Plus（`0.1.0+1`）是基于 [Predidit/Kazumi](https://github.com/Predidi
 - **播放与网络**：`media_kit` / `media_kit_video`（锁定 Predidit fork）、`dio` + `cookie_jar` + `ech_http`（本地补丁位于 [third_party/ech_http/](third_party/ech_http/)）、`xpath_selector`、`json_path`。
 - **关键目录**：
   - `lib/pages/player/`：统一播放器层（`PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 等）与动漫包装层 `PlayerController`。
-  - `lib/pages/media/`：电视剧/电影频道浏览、详情、搜索与来源播放页。
+  - `lib/pages/media/`：电视剧、电影和体育频道的浏览、详情、搜索与来源播放页。
   - `lib/pages/video/`、`lib/pages/popular/`、`lib/pages/download/`：动漫播放、推荐、离线下载等页面。
   - `lib/plugins/`：规则模型（`api_rule_config.dart`、`catalog_rule_config.dart`、`anti_crawler_config.dart`）与 `PluginsController`。
   - `lib/services/media/`：影视目录服务、恢复会话与本地媒体库。
   - `lib/television/`：Android TV 焦点管理与遥控器播放控制。
-  - `assets/plugins/`：12 个随包预置 JSON 规则。
+  - `assets/plugins/`：随包预置 JSON 规则；Plus 规则清单以 `PluginsController` 为准。
   - `scripts/`：构建、一键打包、Windows 安装包、Apple 构建与影视源核验脚本。
-  - `test/`：27 个单元/逻辑测试文件。
+  - `test/`：单元、规则与 Widget 回归测试。
 
 ## 工具链与常用命令
 
@@ -80,9 +80,9 @@ Kazumi Plus（`0.1.0+1`）是基于 [Predidit/Kazumi](https://github.com/Predidi
 - 不得为预置源名称附加未经逐片证实的“4K”“蓝光”“无水印”等画质标签。
 
 ### 3. 统一播放器与多端交互
-- 动漫、电视剧、电影共用 `PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 通用播放界面；原 `PlayerController` 作为动漫包装层保留弹幕与 SyncPlay 副作用。
+- 动漫、电视剧、电影、体育共用 `PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 通用播放界面；原 `PlayerController` 作为动漫包装层保留弹幕与 SyncPlay 副作用。
 - 影视播放使用 `MediaRef` 与来源稳定播放项 ID，**不构造伪造 Bangumi 条目**。
-- 影视无数据支持的入口（Bangumi 评论、一起看）必须在全部布局、更多菜单、快捷键、TV 遥控器操作、Android 原生 PiP 与 macOS 菜单中按能力隐藏；三频道（动漫、电视剧、电影）统一通过 `PlayerDanmakuFeatures` 支持弹幕。
+- 影视无数据支持的入口（Bangumi 评论、一起看）必须在全部布局、更多菜单、快捷键、TV 遥控器操作、Android 原生 PiP 与 macOS 菜单中按能力隐藏；四个频道统一通过 `PlayerDanmakuFeatures` 支持弹幕。
 - Android 恢复进度须在视频输出初始化后定位并回读实际位置，确认前不覆盖旧记录；切集/返回可取消；电影不自动切换版本。
 - Android TV 改动须维护独立焦点范围与遥控器返回/重试焦点交接（参见 `lib/television/` 与 [docs/unified-player-implementation.md](docs/unified-player-implementation.md)）。
 

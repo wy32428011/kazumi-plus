@@ -5,9 +5,9 @@
 ## 身份与类型
 
 - `ruleId`：来源稳定编号；改名、升级或换域名时保留。编辑器不允许修改已保存编号。
-- `supportedMediaTypes`：支持的内容类型，可包括 `anime`、`tv`、`movie`。
+- `supportedMediaTypes`：支持的内容类型，可包括 `anime`、`tv`、`movie`、`sports`。
 - `enabled`：是否启用。覆盖导入或升级保留用户禁用状态；删除的预置源不会在下次启动自动重装。
-- `catalog.channels.tv/movie`：按频道配置资料能力。
+- `catalog.channels.<媒体类型>`：按频道配置资料能力（如 `catalog.channels.sports`）。
 
 每个频道声明 `categoryIds` 白名单、`defaultCategoryId`，以及 `categories`、`discover`、`search`、`detail` 操作。未知分类不自动进入频道；站点评分和当前可用集数按来源实际返回展示。
 
@@ -67,3 +67,20 @@ API 字段可写 JSONPath 字符串；XPath 字段可写路径，或 `{ "path": 
 `PluginsController` 的内置清单明确关联稳定编号与资源路径，所有 JSON 由 `assets/plugins/` 打包。`plugins/v2/plus_seed_v1.json` 的 `ruleIds` 累计记录已经提供过的来源：升级仅安装尚未处理的编号，已有同编号规则保持用户版本及启停状态；已处理但被用户删除的来源不会重装。同名自定义规则只使新预置显示名追加 Plus 后缀。记录损坏时明确报错并停止预置安装，不把损坏记录当作首次启动。
 
 真实来源核验脚本为 `scripts/inspect_media_sources.dart`，复用 `CatalogRuleStrategy` 和 `ApiRuleStrategy`。核实证据及排除来源见 [来源扩充记录](media-sources-2026-10-12.md)。
+
+## 体育纪录片精选
+
+体育使用独立频道 `sports`，共用来源详情页与统一播放器。放映室提供「全部」「F1 赛车」「篮球 / NBA」三个入口。《奥本山宫殿斗殴》讲述 NBA 联盟事件，《救赎之队》讲述多位 NBA 球员代表美国男篮参加北京奥运会的经历。
+
+| 随包规则 / 公开 API | 源站分类白名单 / 默认 | 稳定作品编号 | 已核实的播放项 | 首段及片中视频轨 |
+| --- | --- | --- | --- | --- |
+| [魔都体育纪录片](../assets/plugins/modu-sports.json) · `kazumi-plus.modu-sports` · [API](https://www.mdzyapi.com/api.php/provide/vod/) | 24 记录片 / 24 | `52104` | 《一级方程式：疾速争胜》第七季，第 1 集（目录 10 集） | 1920×1080，H.264 |
+| 同上 | 同上 | `32946` | 《救赎之队：2008美国男篮奥运梦》正片 | 1920×1080，H.264 |
+| [360 体育纪录片](../assets/plugins/zy360-sports.json) · `kazumi-plus.zy360-sports` · [API](https://360zy.com/api.php/provide/vod/) | 27 纪录片、37 欧美综艺 / 27 | `88303` | 《体坛秘史：奥本山宫殿斗殴》正片，讲述步行者与活塞的 NBA 事件 | 1920×1080，H.264 |
+| 同上 | 同上 | `92177` | 《一级方程式：疾速争胜》第八季，第 1 集（目录 8 集；源站归在 37） | 1920×1080，H.264 |
+
+2026-11-30 按作品编号回查了源站分类、目录、详情和选集。四项均读到 HLS 主清单、子清单和首分片。360 两项使用的 AES-128 密钥长度均为 16 字节。`ffprobe` 在片头和片中样本均读到 1920×1080 的 H.264 视频轨和 AAC 音轨，`ffmpeg` 从四个片中样本各解出一帧。Windows 的 `media_kit` / `libmpv` 通过本地 HLS 回放了这四个片中样本，逐项读到相同轨道并观察到播放时钟推进。F1 抽样限于每季第 1 集。真机连续音画、拖动与冷启动续播仍待验收。
+
+官方候选中，Red Bull TV 提供了车队纪录片的官方观看页，目前只确认网页观看。雷霆队发布了《BASELINE》的首映公告。两者均未取得可在通用播放器内核验的公开正片入口。[Red Bull TV《Open the Doors》](https://www.redbull.tv/zh_CN/page/rrn%3Acontent%3Afilms%3A237aa8b0-7619-40fd-839b-076effb3e607/scuderia-alphatauri-documentary) · [雷霆队《BASELINE》首映公告](https://www.nba.com/thunder/news/release-baseline-260519)
+
+`catalog.channels.sports.curatedWorks` 是可选的单页 API 精选表。键为稳定的源站作品编号，要求 `fields.id` 与 `fields.source` 相同，值为可搜索的主题词数组。目录和搜索将以逗号分隔的精选编号传给 `@source`，详情传单个编号。分类和作品编号均命中才收录，客户端再按片名、别名和主题词筛选。普通规则沿用来源分类和分页。体育跨源聚合需有一致的外部作品编号，显式季号不同或两边标注的完结总集数相差超过 20% 时分开，不凭同名同年合并。两个体育目录首次增量安装时沿用同站原规则的删除、停用与换站选择，之后可分别管理。

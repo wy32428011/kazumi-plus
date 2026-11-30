@@ -1,0 +1,101 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/plugins/plugins_controller.dart';
+import 'package:kazumi/services/media/rule_media_catalog_service.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.path);
+  final String path;
+
+  @override
+  Future<String> getApplicationSupportPath() async => path;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory temp;
+  late PathProviderPlatform previous;
+  late File marker;
+
+  setUp(() async {
+    temp = await Directory.systemTemp.createTemp('sports-preset-test-');
+    previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _Paths(temp.path);
+    marker = File('${temp.path}/plugins/v2/plus_seed_v1.json');
+  });
+  tearDown(() async {
+    PathProviderPlatform.instance = previous;
+    await temp.delete(recursive: true);
+  });
+
+  test(
+    'fresh install offers both sports catalogs and respects later deletion',
+    () async {
+      final controller = PluginsController();
+      await controller.init();
+      final catalog = RuleMediaCatalogService(controller);
+      expect(
+        catalog.providersFor(MediaKind.sports).map((p) => p.ruleId),
+        unorderedEquals([
+          'kazumi-plus.modu-sports',
+          'kazumi-plus.zy360-sports',
+        ]),
+      );
+      for (final kind in [MediaKind.movie, MediaKind.tv, MediaKind.anime]) {
+        expect(
+          catalog.providersFor(kind).any((p) => p.ruleId.endsWith('-sports')),
+          isFalse,
+        );
+      }
+      await controller.removePlugin(
+        catalog.providerById('kazumi-plus.modu-sports')!.plugin,
+      );
+      final restarted = PluginsController();
+      await restarted.init();
+      expect(
+        RuleMediaCatalogService(
+          restarted,
+        ).providersFor(MediaKind.sports).map((p) => p.ruleId),
+        ['kazumi-plus.zy360-sports'],
+      );
+    },
+  );
+
+  test('upgrade does not reintroduce a deleted or disabled origin', () async {
+    await marker.parent.create(recursive: true);
+    await marker.writeAsString(
+      jsonEncode({
+        'version': 1,
+        'ruleIds': ['kazumi-plus.modu', 'kazumi-plus.zy360'],
+      }),
+    );
+    final original =
+        jsonDecode(File('assets/plugins/modu.json').readAsStringSync()) as Map;
+    original['enabled'] = false;
+    original['name'] = '自定义显示名';
+    await File(
+      '${marker.parent.path}/plugins.json',
+    ).writeAsString(jsonEncode([original]));
+    final controller = PluginsController();
+    await controller.init();
+    final byId = {
+      for (final plugin in controller.pluginList) plugin.ruleId: plugin,
+    };
+    expect(byId['kazumi-plus.modu']!.name, '自定义显示名');
+    expect(byId['kazumi-plus.modu']!.enabled, isFalse);
+    expect(byId['kazumi-plus.modu-sports']!.enabled, isFalse);
+    expect(byId.containsKey('kazumi-plus.zy360-sports'), isFalse);
+    expect(
+      (jsonDecode(await marker.readAsString()) as Map)['ruleIds'],
+      containsAll(['kazumi-plus.modu-sports', 'kazumi-plus.zy360-sports']),
+    );
+    expect(
+      RuleMediaCatalogService(controller).providersFor(MediaKind.sports),
+      isEmpty,
+    );
+  });
+}

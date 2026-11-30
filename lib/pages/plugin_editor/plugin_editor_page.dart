@@ -6,6 +6,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
+import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
 import 'package:kazumi/pages/plugin_editor/editor_form_widgets.dart';
 import 'package:kazumi/plugins/anti_crawler_config.dart';
@@ -483,7 +484,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
                     title: widget.plugin.name.isEmpty
                         ? '编写新规则'
                         : widget.plugin.name,
-                    description: '配置来源的搜索、选集，以及电影和电视剧资料。',
+                    description: '配置来源的搜索、选集与频道资料。',
                     icon: Icons.edit_note_rounded,
                   ),
                   const SizedBox(height: 20),
@@ -664,19 +665,15 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final entry in const {
-              'anime': '动漫',
-              'tv': '电视剧',
-              'movie': '电影',
-            }.entries)
+            for (final kind in MediaKind.values)
               FilterChip(
-                label: Text(entry.value),
-                selected: _supportedMediaTypes.contains(entry.key),
+                label: Text(kind.label),
+                selected: _supportedMediaTypes.contains(kind.name),
                 onSelected: (value) => setState(() {
                   if (value) {
-                    _supportedMediaTypes.add(entry.key);
+                    _supportedMediaTypes.add(kind.name);
                   } else {
-                    _supportedMediaTypes.remove(entry.key);
+                    _supportedMediaTypes.remove(kind.name);
                   }
                 }),
               ),
@@ -692,7 +689,8 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           label: '资料配置 JSON（catalog）',
           maxLines: 20,
           helper:
-              '留空保留原动漫规则。channels 以 tv/movie 区分频道；每频道包含分类白名单、默认分类、categories/discover/search/detail。各操作支持 api 或 xpath；可参考预置「暴风影视」的配置。',
+              '留空可保留原动漫规则。channels 按 ${MediaKind.values.map((kind) => kind.name).join('/')} 区分频道。'
+              '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「暴风影视」的配置。',
         ),
       ],
     ),

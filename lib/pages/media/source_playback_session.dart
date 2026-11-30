@@ -207,7 +207,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
   bool _isDiscoveringSources = false;
   bool _exiting = false;
   bool _disposed = false;
-  bool _reportedPlayback = false;
+  VerifiedStreamProfile? _decodedProfile;
   bool _hasStarted = false;
   String? _error;
   FailoverBannerState? _failoverBanner;
@@ -305,6 +305,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
 
   /// 下载复用当前活跃来源规则的解析与请求头；来源已禁用或删除时返回 null。
   DownloadTarget? get downloadTarget {
+    if (!DownloadTarget.supportsSource(_activeMedia.ref.kind)) return null;
     final provider = _catalog.providerById(_activeMedia.ref.ruleId);
     if (provider == null) return null;
     final season = _activePlaylist.season;
@@ -423,11 +424,10 @@ class SourcePlaybackSession extends PlayerPresentationContext
               c.cdnGroup.isNotEmpty &&
               c.cdnGroup == activeCdn &&
               c.refKey != _activeCandidateRefKey,
-          verifiedProfile:
-              c.streamProfile ??
-              _health
-                  .bestAvailableHealthFor(c.ruleId, _activeMedia.ref.kind)
-                  ?.lastVerifiedProfile,
+          verifiedProfile: _activeMedia.ref.kind == MediaKind.sports
+              ? (c.refKey == _activeCandidateRefKey ? _decodedProfile : null)
+              : c.streamProfile ??
+                    _health.bestAvailableHealthFor(c.ruleId, _activeMedia.ref.kind)?.lastVerifiedProfile,
           score: c.score,
           dubVariant: c.richMeta.dubVariant,
           episodeSummary: c.summary.statusText,
@@ -742,6 +742,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
       return;
     }
 
+    final sourceGeneration = _generation;
     final preservedResumeMs = overrideResumeMs ?? _captureSafeResumeMs();
     final previousEpisode = _episode;
     final previousEpisodeIndex = _episodeIndex;
@@ -752,13 +753,8 @@ class SourcePlaybackSession extends PlayerPresentationContext
     }
 
     try {
-      final targetPlaylist =
-          targetCandidate.playlist ??
-          await provider.queryPlaylist(
-            targetCandidate.summary,
-            season: _activePlaylist.season,
-          );
-      if (_disposed || _exiting) return;
+      final targetPlaylist = await _playlistForCandidate(targetCandidate, provider);
+      if (!_isCurrent(sourceGeneration)) return;
       if (targetPlaylist.roads.isEmpty ||
           targetPlaylist.roads.every((r) => r.episodes.isEmpty)) {
         throw StateError('${targetCandidate.sourceName} 暂无可播线路');
@@ -771,7 +767,16 @@ class SourcePlaybackSession extends PlayerPresentationContext
       );
       var nextEpisode = 0;
 
-      if (preferredEpisodeIndex != null &&
+      if (_activeMedia.ref.kind == MediaKind.sports) {
+        final sameEpisode = targetPlaylist.matchStableEpisode(
+          previousEpisode?.id,
+          seasonId: _activePlaylist.season?.id,
+        );
+        if (sameEpisode == null) {
+          throw StateError('无法确认是同一正片或同一集，请从详情页选集');
+        }
+        (nextRoad, nextEpisode) = sameEpisode;
+      } else if (preferredEpisodeIndex != null &&
           preferredEpisodeIndex >= 0 &&
           preferredEpisodeIndex < targetPlaylist.roads[nextRoad].episodes.length) {
         nextEpisode = preferredEpisodeIndex;
@@ -785,7 +790,10 @@ class SourcePlaybackSession extends PlayerPresentationContext
         nextEpisode = match.$2;
       }
 
-      // 更新本地缓存的 playlist 与活跃来源上下文。
+      // 切换来源身份前保存旧播放项，避免把旧位置写入尚未定位的新线路。
+      await saveProgress();
+      if (!_isCurrent(sourceGeneration)) return;
+      _ready = false;
       _candidates = _candidates
           .map(
             (c) => c.refKey == targetRefKey
@@ -877,6 +885,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
 
     final generation = ++_generation;
     _readyGeneration = -1;
+    _decodedProfile = null;
     _resumeSession?.cancel();
     _loadTimeout?.cancel();
     _resolver.cancel();
@@ -886,9 +895,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
     await _switches.run(() async {
       if (!_isCurrent(generation)) return;
       // 切源/切集前仅在未处于 _resumePending 时保存进度，严禁覆盖旧记录为 0ms。
-      if (!_resumePending) {
-        await saveProgress();
-      }
+      if (!isCrossSourceSwitch) await saveProgress();
       await _completedSubscription?.cancel();
       _completedSubscription = null;
       _ready = false;
@@ -900,9 +907,10 @@ class SourcePlaybackSession extends PlayerPresentationContext
       _episodeIndex = episodeIndex;
       final episode = _episode!;
       final danmakuEpisodeNum = _resolveDanmakuEpisodeNumber(episode);
-      final episodeKey = _activeMedia.ref.kind == MediaKind.movie
-          ? 'movie'
-          : 'tv:$danmakuEpisodeNum';
+      final kind = _activeMedia.ref.kind;
+      final episodeKey = kind == MediaKind.movie
+          ? kind.name
+          : '${kind.name}:$danmakuEpisodeNum';
       final keepCurrentDanmaku = isCrossSourceSwitch &&
           episodeKey == _loadedDanmakuEpisodeKey &&
           _danmaku.danDanmakus.isNotEmpty;
@@ -916,7 +924,6 @@ class SourcePlaybackSession extends PlayerPresentationContext
       }
       _loading = true;
       _error = null;
-      _reportedPlayback = false;
       _notify();
 
       try {
@@ -1287,24 +1294,41 @@ class SourcePlaybackSession extends PlayerPresentationContext
     }
   }
 
+  Future<SourcePlaylist> _playlistForCandidate(
+    MediaCandidate candidate,
+    MediaProvider provider,
+  ) async {
+    final kind = candidate.summary.ref.kind;
+    final channel = provider.plugin.catalog?.channels[kind.name];
+    final cached = candidate.playlist;
+    final season = _activePlaylist.season;
+    if (channel?.curatedWorks == null &&
+        cached != null &&
+        cached.season?.id == season?.id) {
+      return cached;
+    }
+    return provider.queryPlaylist(candidate.summary, season: season);
+  }
+
   Future<CandidateProbeTarget?> _buildProbeTargetForCandidate(
     MediaCandidate candidate,
   ) async {
     final provider = _catalog.providerById(candidate.ruleId);
     if (provider == null) return null;
     try {
-      final playlist =
-          candidate.playlist ??
-          await provider.queryPlaylist(
-            candidate.summary,
-            season: _activePlaylist.season,
-          );
+      final playlist = await _playlistForCandidate(candidate, provider);
       if (playlist.roads.isEmpty) return null;
-      final match = _alignEpisodeInPlaylist(
-        playlist,
-        targetNumber: _episode?.number,
-        fallbackIndex: _episodeIndex,
-      );
+      final match = _activeMedia.ref.kind == MediaKind.sports
+          ? playlist.matchStableEpisode(
+              _episode?.id,
+              seasonId: _activePlaylist.season?.id,
+            )
+          : _alignEpisodeInPlaylist(
+              playlist,
+              targetNumber: _episode?.number,
+              fallbackIndex: _episodeIndex,
+            );
+      if (match == null) return null;
       final ep = playlist.roads[match.$1].episodes[match.$2];
       final plugin = provider.plugin;
       final referer = plugin.referer.isEmpty ? plugin.baseUrl : plugin.referer;
@@ -1478,13 +1502,13 @@ class SourcePlaybackSession extends PlayerPresentationContext
       }
     }
 
-    if (!_ready) return;
+    if (!_ready || _readyGeneration != _generation) return;
     final position = controls.playback.playerPosition;
     if (!_resumePending &&
-        !_reportedPlayback &&
+        _decodedProfile == null &&
         controls.debug.playerWidth > 0 &&
+        controls.debug.playerHeight > 0 &&
         position.inSeconds >= 2) {
-      _reportedPlayback = true;
       _loadTimeout?.cancel();
       final decodedWidth = controls.debug.playerWidth;
       final decodedHeight = controls.debug.playerHeight;
@@ -1494,6 +1518,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
         provenance: StreamProfileProvenance.mpvTrackList,
         verifiedAt: DateTime.now(),
       );
+      _decodedProfile = profile;
       final provider = _catalog.providerById(_activeMedia.ref.ruleId);
       final identityKey = provider != null
           ? SourceHealthRepository.pluginIdentityKey(provider.plugin)
@@ -1551,6 +1576,8 @@ class SourcePlaybackSession extends PlayerPresentationContext
     if (episode.number != null && episode.number! > 0) {
       return episode.number!;
     }
+    // 赛事标题可能含 F1、赛季年份或比分。缺少明确集号时按播放顺序匹配弹幕。
+    if (_activeMedia.ref.kind == MediaKind.sports) return _episodeIndex + 1;
     final parsed = extractEpisodeNumber(episode.title);
     if (parsed > 0) {
       return parsed;

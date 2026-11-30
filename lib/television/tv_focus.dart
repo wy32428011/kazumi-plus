@@ -122,7 +122,8 @@ class _TvApplicationScopeState extends State<TvApplicationScope> {
           textStyle: TextStyle(color: tokens.textPrimary),
         ),
         focusColor: kTvFocusRingColor.withValues(alpha: .20),
-        textTheme: baseTheme.textTheme.apply(
+        // Theme.of 已按当前语言补齐字号，可直接用于电视缩放。
+        textTheme: original.textTheme.apply(
           bodyColor: tokens.textPrimary,
           displayColor: tokens.textPrimary,
           fontSizeFactor: 1.08,

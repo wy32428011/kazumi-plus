@@ -32,7 +32,7 @@ abstract interface class AnimePlayerFeatures {
   VideoPageController get video;
 }
 
-/// 三频道共享的弹幕能力契约（动漫、电视剧、电影统一接入）。
+/// 统一播放器的各内容频道通过此接口接入弹幕。
 abstract interface class PlayerDanmakuFeatures {
   PlayerDanmakuController get danmaku;
   String get danmakuHistoryKey;

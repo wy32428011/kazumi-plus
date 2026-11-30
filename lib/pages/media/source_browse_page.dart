@@ -60,7 +60,7 @@ class _FederatedBrowseSnapshot {
   }
 }
 
-/// 内容优先联邦影视发现页（电影 / 电视剧）。
+/// 来源频道共用的聚合发现页。
 ///
 /// 主链路彻底取消「先选采集站」下拉框：
 /// - 默认由 [FederatedCatalogCoordinator] 动态挑选 K=3 个跨 CDN 健康锚点，输出防误并去重作品墙；
@@ -305,12 +305,12 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
             operation: channel.discover,
             label: '加载第 $nextPage 页',
             variables: {
-              'source': '',
+              'source': channel.curatedWorks?.keys.join(',') ?? '',
               'seasonId': '',
               'keyword': '',
               'page': nextPage,
-              'categoryId':
-                  _state.singleSourceCategoryId ?? channel.defaultCategoryId,
+              'categoryId': _state.singleSourceCategoryId ??
+                  (channel.curatedWorks == null ? channel.defaultCategoryId : ''),
               'mediaType': widget.kind.name,
             },
           );
@@ -373,11 +373,11 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
           operation: channel.discover,
           label: '恢复 ${plugin.name}',
           variables: {
-            'source': '',
+            'source': channel.curatedWorks?.keys.join(',') ?? '',
             'seasonId': '',
             'keyword': '',
             'page': 1,
-            'categoryId': channel.defaultCategoryId,
+            'categoryId': channel.curatedWorks == null ? channel.defaultCategoryId : '',
             'mediaType': widget.kind.name,
           },
         ),

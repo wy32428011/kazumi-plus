@@ -218,15 +218,21 @@ class RuleMediaProvider implements MediaProvider {
     CancelToken? cancelToken,
   }) async {
     final channel = _channel(kind);
-    final selected = categoryId ?? channel.defaultCategoryId;
-    if (!channel.categoryIds.contains(selected)) {
+    final curated = channel.curatedWorks;
+    final selected =
+        categoryId ?? (curated == null ? channel.defaultCategoryId : null);
+    if (selected != null && !channel.categoryIds.contains(selected)) {
       throw const FormatException('分类不属于当前频道');
+    }
+    if (curated != null && page != 1) {
+      return MediaPage(items: const [], page: page, hasMore: false);
     }
     final parsed = await _execute(
       channel.discover,
       kind,
       phase: '目录',
-      categoryId: selected,
+      source: curated?.keys.join(',') ?? '',
+      categoryId: selected ?? '',
       sort: sort?.name ?? '',
       page: page,
       cancelToken: cancelToken,
@@ -249,19 +255,29 @@ class RuleMediaProvider implements MediaProvider {
     CancelToken? cancelToken,
   }) async {
     final channel = _channel(kind);
-    if (keyword.trim().isEmpty) {
+    final curated = channel.curatedWorks;
+    final query = keyword.trim();
+    if (query.isEmpty || (curated != null && page != 1)) {
       return MediaPage(items: const [], page: page, hasMore: false);
     }
     final parsed = await _execute(
       channel.search,
       kind,
       phase: '搜索',
-      keyword: keyword.trim(),
+      source: curated?.keys.join(',') ?? '',
+      keyword: curated == null ? query : '',
       page: page,
-      categoryId: channel.defaultCategoryId,
+      categoryId: curated == null ? channel.defaultCategoryId : '',
       cancelToken: cancelToken,
     );
-    return _page(parsed, channel.search, kind, channel, page);
+    return _page(
+      parsed,
+      channel.search,
+      kind,
+      channel,
+      page,
+      curatedKeyword: curated == null ? null : query.toLowerCase(),
+    );
   }
 
   MediaPage _page(
@@ -271,11 +287,12 @@ class RuleMediaProvider implements MediaProvider {
     CatalogChannel channel,
     int page, {
     String? selectedCategoryId,
+    String? curatedKeyword,
   }) {
     final items = <String, MediaSummary>{};
     for (var i = 0; i < parsed.rows.length; i++) {
       final row = parsed.rows[i];
-      if (!channel.categoryIds.contains(_text(row['categoryId']))) continue;
+      if (!_allowsRow(channel, row)) continue;
       if (selectedCategoryId != null &&
           _text(row['categoryId']) != selectedCategoryId) {
         continue;
@@ -286,6 +303,15 @@ class RuleMediaProvider implements MediaProvider {
           : null;
       final item = _summary(row, operation, kind, rawMap: rawMap);
       if (item == null) continue;
+      if (curatedKeyword != null &&
+          ![
+            item.title,
+            ..._strings(row['aliases']),
+            ..._strings(rawMap?['vod_sub']),
+            ...channel.curatedWorks![item.ref.id]!,
+          ].any((text) => text.toLowerCase().contains(curatedKeyword))) {
+        continue;
+      }
       items[item.ref.key] = item;
       _cacheRowPayload(
         item: item,
@@ -302,6 +328,31 @@ class RuleMediaProvider implements MediaProvider {
       hasMore: parsed.hasMore,
     );
   }
+
+  bool _allowsRow(CatalogChannel channel, Map<String, Object?> row) {
+    if (!channel.categoryIds.contains(_text(row['categoryId']))) return false;
+    final curated = channel.curatedWorks;
+    if (curated == null) return true;
+    String? scalarId(Object? value) =>
+        value is String || value is num ? _text(value) : null;
+    final id = scalarId(row['id']);
+    return id != null &&
+        curated.containsKey(id) &&
+        scalarId(row['source']) == id &&
+        scalarId(row['categoryId']) != null;
+  }
+
+  Map<String, Object?> _apiFields(
+    Object? node,
+    Map<String, CatalogField> fields,
+  ) => fields.map(
+    (name, field) => MapEntry(
+      name,
+      field.path.isEmpty
+          ? null
+          : RestrictedJsonPath.readFirst(node, field.path),
+    ),
+  );
 
   void _cacheRowPayload({
     required MediaSummary item,
@@ -325,6 +376,16 @@ class RuleMediaProvider implements MediaProvider {
         channel.detail.mode == RuleMode.api &&
         channel.detail.seasonsPath.isEmpty &&
         _looksLikeFullMacCmsVodNode(rawMap)) {
+      if (channel.curatedWorks != null) {
+        // 列表与详情可以配置不同的字段映射，不能只凭列表编号预缓存详情和线路。
+        final detailRow = _apiFields(rawMap, channel.detail.fields);
+        if (!_allowsRow(channel, detailRow) ||
+            _text(detailRow['id']) != item.ref.id ||
+            _text(detailRow['categoryId']) != _text(row['categoryId'])) {
+          _payloadCache.invalidate(item.ref);
+          return;
+        }
+      }
       detail = MediaDetail(
         summary: item,
         description: richMeta.description.isNotEmpty
@@ -337,16 +398,36 @@ class RuleMediaProvider implements MediaProvider {
       playlist = _tryParseMacCmsPlaylist(item, rawMap);
     }
 
-    _payloadCache.put(
-      CachedVodPayload(
-        ref: item.ref,
+    _putPayload(
+      _CatalogVodPayload(
+        channel: channel,
+        categoryId: _text(row['categoryId']),
         summary: item,
         richMeta: richMeta,
         detail: detail,
         playlist: playlist,
-        cachedAt: DateTime.now(),
       ),
     );
+  }
+
+  void _putPayload(_CatalogVodPayload payload) {
+    // 普通缓存会合并旧详情/线路，精选载荷必须整体替换，不能继承未经校验的部分。
+    if (payload.channel.curatedWorks != null) {
+      _payloadCache.invalidate(payload.ref);
+    }
+    _payloadCache.put(payload);
+  }
+
+  CachedVodPayload? _cachedPayload(MediaSummary item, CatalogChannel channel) {
+    final payload = _payloadCache.get(item.ref);
+    if (payload == null || channel.curatedWorks == null) return payload;
+    if (payload is _CatalogVodPayload &&
+        identical(payload.channel, channel) &&
+        channel.categoryIds.contains(payload.categoryId)) {
+      return payload;
+    }
+    _payloadCache.invalidate(item.ref);
+    return null;
   }
 
   bool _looksLikeFullMacCmsVodNode(Map<String, Object?> rawMap) {
@@ -370,20 +451,27 @@ class RuleMediaProvider implements MediaProvider {
       return null;
     }
     try {
-      final syntheticRaw = jsonEncode({
+      final playlist = _parseApiPlaylist(item, {
         'list': [rawMap],
       });
-      final parsed = _apiStrategy.parseChapters(
-        syntheticRaw,
-        plugin.chapterApiConfig,
-        source: item.detailSource,
-        baseUrl: plugin.baseUrl,
-      );
-      if (parsed.roads.isEmpty) return null;
-      return _buildPlaylistFromRoads(item, parsed.roads);
+      return playlist.roads.isEmpty ? null : playlist;
     } catch (_) {
       return null;
     }
+  }
+
+  SourcePlaylist _parseApiPlaylist(
+    MediaSummary item,
+    Object? document, {
+    MediaSeason? season,
+  }) {
+    final parsed = _apiStrategy.parseChapters(
+      jsonEncode(document),
+      plugin.chapterApiConfig,
+      source: season?.detailSource ?? item.detailSource,
+      baseUrl: plugin.baseUrl,
+    );
+    return _buildPlaylistFromRoads(item, parsed.roads, season: season);
   }
 
   RichMediaMeta _extractRichMeta({
@@ -501,10 +589,18 @@ class RuleMediaProvider implements MediaProvider {
     );
   }
 
-  void _checkItem(MediaSummary item) {
+  CatalogChannel _channelForItem(MediaSummary item) {
     if (item.ref.provider != 'rule' || item.ref.ruleId != ruleId) {
       throw const FormatException('作品来源与当前规则不一致');
     }
+    final channel = _channel(item.ref.kind);
+    final curated = channel.curatedWorks;
+    if (curated != null &&
+        (!curated.containsKey(item.ref.id) ||
+            item.detailSource != item.ref.id)) {
+      throw const FormatException('作品编号或详情入口与精选规则不一致');
+    }
+    return channel;
   }
 
   @override
@@ -512,11 +608,10 @@ class RuleMediaProvider implements MediaProvider {
     MediaSummary item, {
     CancelToken? cancelToken,
   }) async {
-    _checkItem(item);
-    final channel = _channel(item.ref.kind);
+    final channel = _channelForItem(item);
     if (channel.detail.mode == RuleMode.api &&
         channel.detail.seasonsPath.isEmpty) {
-      final cached = _payloadCache.get(item.ref);
+      final cached = _cachedPayload(item, channel);
       if (cached?.detail != null) {
         return cached!.detail!;
       }
@@ -531,7 +626,7 @@ class RuleMediaProvider implements MediaProvider {
     );
     for (var i = 0; i < parsed.rows.length; i++) {
       final row = parsed.rows[i];
-      if (!channel.categoryIds.contains(_text(row['categoryId']))) continue;
+      if (!_allowsRow(channel, row)) continue;
       final normalizedRow = channel.detail.mode == RuleMode.xpath
           ? _normalizeDetailSourceAlias(row, item.detailSource)
           : row;
@@ -548,7 +643,15 @@ class RuleMediaProvider implements MediaProvider {
       if (summary == null || summary.ref != item.ref) continue;
       final seasons = <MediaSeason>[];
       final seen = <String>{};
-      for (final season in parsed.seasons) {
+      // 精选详情响应可能夹有其它作品，仅从已匹配的节点读取分季入口。
+      final seasonRows =
+          channel.curatedWorks != null && channel.detail.seasonsPath.isNotEmpty
+          ? RestrictedJsonPath.read(
+              rawNode,
+              channel.detail.seasonsPath,
+            ).map((node) => _apiFields(node, channel.detail.seasonFields))
+          : parsed.seasons;
+      for (final season in seasonRows) {
         final id = _text(season['id']);
         final name = _plainText(season['name']);
         if (id.isEmpty || name.isEmpty || !seen.add(id)) continue;
@@ -585,14 +688,14 @@ class RuleMediaProvider implements MediaProvider {
           hasExplicitSeasons: seasons.isNotEmpty,
         );
         final playlist = _tryParseMacCmsPlaylist(summary, rawMap);
-        _payloadCache.put(
-          CachedVodPayload(
-            ref: summary.ref,
+        _putPayload(
+          _CatalogVodPayload(
+            channel: channel,
+            categoryId: _text(row['categoryId']),
             summary: summary,
             richMeta: richMeta,
             detail: detail,
             playlist: playlist,
-            cachedAt: DateTime.now(),
           ),
         );
       }
@@ -607,8 +710,7 @@ class RuleMediaProvider implements MediaProvider {
     MediaSeason? season,
     CancelToken? cancelToken,
   }) async {
-    _checkItem(item);
-    _channel(item.ref.kind);
+    final channel = _channelForItem(item);
     // 季缺少独立章节入口时拒绝播放，不能把原作品列表误标成其它季。
     if (season != null && (season.detailSource?.trim().isEmpty ?? true)) {
       throw CatalogErrorException(
@@ -618,9 +720,25 @@ class RuleMediaProvider implements MediaProvider {
       );
     }
 
+    if (channel.curatedWorks != null) {
+      // 从历史直达播放时没有目录上下文；先校验详情，不能只信任调用方传入的编号/分季。
+      final detail = await queryDetail(item, cancelToken: cancelToken);
+      if (season != null &&
+          !detail.seasons.any(
+            (entry) =>
+                entry.id == season.id &&
+                entry.detailSource == season.detailSource,
+          )) {
+        throw CatalogErrorException(
+          plugin.name,
+          '分季播放列表',
+          cause: '分季入口与精选作品详情不一致',
+        );
+      }
+    }
     // 仅当无显式分季时允许命中缓存；含 season != null 严格绕过原作品缓存按季独立请求。
     if (season == null) {
-      final cached = _payloadCache.get(item.ref);
+      final cached = _cachedPayload(item, channel);
       if (cached?.playlist != null && cached!.playlist!.roads.isNotEmpty) {
         return cached.playlist!;
       }
@@ -629,13 +747,89 @@ class RuleMediaProvider implements MediaProvider {
     final source = season == null
         ? item.detailSource
         : season.detailSource!.trim();
-    final roads = await plugin.queryChapterRoads(
+    if (channel.curatedWorks != null) {
+      return _queryCuratedChapters(item, channel, source, season, cancelToken);
+    }
+    final chapters = await _engine.queryChapters(
+      plugin.executionConfig,
       source,
       cancelToken: cancelToken,
     );
-    final playlist = _buildPlaylistFromRoads(item, roads, season: season);
+    final playlist = _buildPlaylistFromRoads(
+      item,
+      chapters.roads,
+      season: season,
+    );
     if (playlist.roads.isEmpty) throw ChapterErrorException(plugin.name);
     return playlist;
+  }
+
+  Future<SourcePlaylist> _queryCuratedChapters(
+    MediaSummary item,
+    CatalogChannel channel,
+    String source,
+    MediaSeason? season,
+    CancelToken? cancelToken,
+  ) async {
+    if (plugin.chapterMode != RuleMode.api) {
+      throw ChapterErrorException(plugin.name, cause: '精选作品的独立章节须通过 API 校验编号和分类');
+    }
+    final operation = CatalogOperation(
+      mode: RuleMode.api,
+      request: plugin.chapterApiConfig.request,
+      listPath: channel.detail.listPath,
+      fields: channel.detail.fields,
+    );
+    late final String raw;
+    try {
+      raw = await _engine.requestCatalog(
+        plugin.executionConfig,
+        operation,
+        {'source': source},
+        phase: '播放列表',
+        cancelToken: cancelToken,
+      );
+    } on CatalogErrorException catch (error) {
+      throw ChapterErrorException(plugin.name, cause: error.cause);
+    }
+    if (cancelToken?.isCancelled == true) {
+      throw cancelToken!.cancelError ?? StateError('请求已取消');
+    }
+    try {
+      final document = _apiStrategy.decodeResponse(raw);
+      final nodes = operation.listPath.isEmpty
+          ? [document]
+          : RestrictedJsonPath.read(document, operation.listPath);
+      for (final node in nodes.whereType<Map<String, Object?>>()) {
+        final row = _apiFields(node, operation.fields);
+        if (!_allowsRow(channel, row) || _text(row['id']) != item.ref.id) {
+          continue;
+        }
+        // 源站可能忽略 ids：只保留匹配的作品，同时保留章节模板依赖的外层字段。
+        final scoped = _branchToWork(document, node);
+        final playlist = _parseApiPlaylist(item, scoped, season: season);
+        if (playlist.roads.isNotEmpty) return playlist;
+      }
+    } catch (error) {
+      throw ChapterErrorException(plugin.name, cause: error);
+    }
+    throw ChapterErrorException(plugin.name, cause: '播放列表缺少匹配作品编号和频道分类的线路');
+  }
+
+  Object? _branchToWork(Object? value, Map<String, Object?> work) {
+    if (identical(value, work)) return work;
+    if (value is Map<String, Object?>) {
+      for (final entry in value.entries) {
+        final branch = _branchToWork(entry.value, work);
+        if (branch != null) return {...value, entry.key: branch};
+      }
+    } else if (value is List) {
+      for (final entry in value) {
+        final branch = _branchToWork(entry, work);
+        if (branch != null) return [branch];
+      }
+    }
+    return null;
   }
 
   SourcePlaylist _buildPlaylistFromRoads(
@@ -648,7 +842,14 @@ class RuleMediaProvider implements MediaProvider {
     for (var roadIndex = 0; roadIndex < roads.length; roadIndex++) {
       final road = roads[roadIndex];
       final episodes = <PlayableEpisode>[];
-      final numbers = road.identifier.map(_episodeNumber).toList();
+      final numbers = [
+        for (var i = 0; i < road.identifier.length; i++)
+          if (item.ref.kind == MediaKind.sports &&
+              road.generatedNameIndices.contains(i))
+            null
+          else
+            _episodeNumber(road.identifier[i]),
+      ];
       for (var index = 0; index < road.data.length; index++) {
         final url = _absoluteUrl(road.data[index]);
         if (url.isEmpty) continue;
@@ -657,7 +858,9 @@ class RuleMediaProvider implements MediaProvider {
             : '';
         final number = index < numbers.length ? numbers[index] : null;
         final isFeature =
-            item.ref.kind == MediaKind.movie && road.data.length == 1;
+            road.data.length == 1 &&
+            (item.ref.kind == MediaKind.movie ||
+                (item.ref.kind == MediaKind.sports && number == null));
         final uniqueNumber =
             number != null &&
             numbers.where((candidate) => candidate == number).length == 1;
@@ -750,4 +953,19 @@ class RuleMediaProvider implements MediaProvider {
       MediaTextNormalizer.decodeHtmlRecursive(value);
   List<String> _strings(Object? value) =>
       MediaTextNormalizer.splitMultiValue(value);
+}
+
+/// 保留生成载荷的规则快照与分类，让精选校验不会信任普通规则或旧配置的缓存。
+class _CatalogVodPayload extends CachedVodPayload {
+  _CatalogVodPayload({
+    required this.channel,
+    required this.categoryId,
+    required super.summary,
+    required super.richMeta,
+    super.detail,
+    super.playlist,
+  }) : super(ref: summary.ref, cachedAt: DateTime.now());
+
+  final CatalogChannel channel;
+  final String categoryId;
 }

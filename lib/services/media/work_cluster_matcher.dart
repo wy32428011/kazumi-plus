@@ -118,11 +118,26 @@ class WorkClusterMatcher {
 
     final doubanA = a.richMeta.doubanId;
     final doubanB = b.richMeta.doubanId;
+    // 体育系列常复用片名，独立详情只有在外部作品编号也相符时才共享进度。
+    final kind = a.summary.ref.kind;
+    final bothHaveDouban = doubanA.isNotEmpty && doubanB.isNotEmpty;
+    if (kind == MediaKind.sports && !bothHaveDouban) return false;
     final yearA = MediaTextNormalizer.parseYearInt(a.summary.year);
     final yearB = MediaTextNormalizer.parseYearInt(b.summary.year);
 
+    final checkEpisodeCount = kind == MediaKind.sports ||
+        (kind == MediaKind.tv && !bothHaveDouban);
+    if (checkEpisodeCount && a.richMeta.isCompleted && b.richMeta.isCompleted) {
+      final countA = a.richMeta.reportedEpisodeCount;
+      final countB = b.richMeta.reportedEpisodeCount;
+      if (countA != null && countB != null && countA > 0 && countB > 0) {
+        final diffRatio = (countA - countB).abs() / math.max(countA, countB);
+        if (diffRatio > 0.20) return false;
+      }
+    }
+
     // Tier 1：豆瓣 ID 精确聚类（含反错填保护）
-    if (doubanA.isNotEmpty && doubanB.isNotEmpty) {
+    if (bothHaveDouban) {
       if (doubanA != doubanB) return false;
       if (yearA != null && yearB != null && (yearA - yearB).abs() > 2) {
         final jaccard = _titleTokenJaccard(a, b);
@@ -175,18 +190,6 @@ class WorkClusterMatcher {
         if (directorsA.intersection(directorsB).isEmpty) {
           return false;
         }
-      }
-    }
-
-    // 剧集均标完结且声明总集数差 > 20% 时拆簇
-    if (a.summary.ref.kind == MediaKind.tv &&
-        a.richMeta.isCompleted &&
-        b.richMeta.isCompleted) {
-      final countA = a.richMeta.reportedEpisodeCount;
-      final countB = b.richMeta.reportedEpisodeCount;
-      if (countA != null && countB != null && countA > 0 && countB > 0) {
-        final diffRatio = (countA - countB).abs() / math.max(countA, countB);
-        if (diffRatio > 0.20) return false;
       }
     }
 
@@ -401,9 +404,16 @@ class _MutableClusterGroup {
     );
     final kind = primary.summary.ref.kind;
     final dub = primary.richMeta.dubVariant;
-    final clusterKey = doubanId.isNotEmpty
-        ? 'douban:${kind.name}:$doubanId:${dub.name}'
-        : 'fp:${kind.name}:${normTitle.isNotEmpty ? normTitle : primary.refKey}:${year.isEmpty ? 'na' : year}:${dub.name}';
+    final String clusterKey;
+    if (kind == MediaKind.sports) {
+      // 不同赛季可能共用系列级豆瓣号。用组内稳定来源身份关联片单与进度。
+      final refKeys = sorted.map((candidate) => candidate.refKey).toList()..sort();
+      clusterKey = 'ref:${refKeys.first}';
+    } else if (doubanId.isNotEmpty) {
+      clusterKey = 'douban:${kind.name}:$doubanId:${dub.name}';
+    } else {
+      clusterKey = 'fp:${kind.name}:${normTitle.isNotEmpty ? normTitle : primary.refKey}:${year.isEmpty ? 'na' : year}:${dub.name}';
+    }
 
     return WorkCluster(
       clusterKey: clusterKey,

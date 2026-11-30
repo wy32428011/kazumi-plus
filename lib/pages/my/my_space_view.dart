@@ -25,41 +25,39 @@ const _tileRadius = BorderRadius.all(Radius.circular(28));
 
 /// 影视按来源历史条目计数，不混入原动漫集数或推算累计观看时长。
 class _SourceFootprint {
-  const _SourceFootprint({this.tvCount = 0, this.movieCount = 0, this.latest});
-  final int tvCount;
-  final int movieCount;
+  const _SourceFootprint(this.counts, this.latest);
+  final Map<MediaKind, int> counts;
   final SourceHistory? latest;
-  int get total => tvCount + movieCount;
 
   factory _SourceFootprint.from(List<SourceHistory> histories) {
+    final counts = {
+      for (final kind in MediaKind.values)
+        if (kind != MediaKind.anime) kind: 0,
+    };
     final seen = <String>{};
-    var tvCount = 0;
-    var movieCount = 0;
     SourceHistory? latest;
     for (final history in histories) {
-      if (!seen.add(history.media.ref.key)) continue;
-      switch (history.media.ref.kind) {
-        case MediaKind.tv:
-          tvCount++;
-        case MediaKind.movie:
-          movieCount++;
-        case MediaKind.anime:
-          continue;
+      final ref = history.media.ref;
+      if (ref.kind == MediaKind.anime) continue;
+      if (seen.add(ref.key)) {
+        counts.update(ref.kind, (count) => count + 1);
       }
       if (latest == null || history.updatedAt.isAfter(latest.updatedAt)) {
         latest = history;
       }
     }
-    return _SourceFootprint(
-      tvCount: tvCount,
-      movieCount: movieCount,
-      latest: latest,
-    );
+    return _SourceFootprint(counts, latest);
   }
 
   String historyCaption(WatchStats anime) {
-    if (total > 0) return '动漫 ${anime.watchedBangumiCount} · 影视 $total';
-    return anime.watchedBangumiCount == 0 ? '暂无观看记录' : '查看观看记录';
+    if (latest == null) {
+      return anime.watchedBangumiCount == 0 ? '暂无观看记录' : '查看观看记录';
+    }
+    return [
+      '动漫 ${anime.watchedBangumiCount}',
+      for (final entry in counts.entries)
+        if (entry.value > 0) '${entry.key.label} ${entry.value}',
+    ].join(' · ');
   }
 }
 
@@ -400,26 +398,21 @@ class _WatchStatsPanel extends StatelessWidget {
                   : null,
             ),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
               children: [
-                Expanded(
-                  child: _StatCount(
-                    value: source.tvCount,
-                    label: '电视剧历史条目',
-                    foreground: compact ? colors.onPrimaryContainer : null,
+                for (final entry in source.counts.entries)
+                  Expanded(
+                    child: _StatCount(
+                      value: entry.value,
+                      label: '${entry.key.label}历史条目',
+                      foreground: compact ? colors.onPrimaryContainer : null,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: _StatCount(
-                    value: source.movieCount,
-                    label: '电影历史条目',
-                    foreground: compact ? colors.onPrimaryContainer : null,
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 8),
-            Text('影视历史按来源分别计数', style: Theme.of(context).textTheme.bodySmall),
+            Text('同一作品在不同片源的记录分别计数', style: Theme.of(context).textTheme.bodySmall),
             if (source.latest != null) ...[
               const SizedBox(height: 6),
               _LatestSourceHistory(history: source.latest!),
@@ -445,7 +438,7 @@ class _LatestSourceHistory extends StatelessWidget {
     final progress =
         '${position.inMinutes}:${(position.inSeconds % 60).toString().padLeft(2, '0')}';
     return Text(
-      '最近影视：$date $time\n${history.media.title} · ${history.episodeTitle} · 进度 $progress',
+      '最近观看 · ${history.media.ref.kind.label} · $date $time\n${history.media.title} · ${history.episodeTitle} · 进度 $progress',
       maxLines: 3,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
@@ -559,7 +552,7 @@ class _RulesTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '管理番剧来源',
+                    '管理各频道的片源',
                     style: text.bodyMedium?.copyWith(color: colors.onPrimary),
                   ),
                   const SizedBox(height: 20),

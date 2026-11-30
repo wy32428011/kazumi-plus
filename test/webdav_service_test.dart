@@ -79,7 +79,7 @@ void main() {
     late DanmakuShieldSyncService service;
     const deviceA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     const deviceB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-    const root = '/kazumiSync/danmakuShield';
+    const root = '/kazumiPlusSync/danmakuShield';
     late _MemoryWebDavClient client;
 
     Future<void> switchDevice(String id, {String state = ''}) async {

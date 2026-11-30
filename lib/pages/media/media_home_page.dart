@@ -10,7 +10,7 @@ import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
-/// 银盐放映室统一首页壳层：动漫 / 电视剧 / 电影三频道并列，配全局检索入口。
+/// 银盐放映室首页，提供频道切换和当前频道的搜索入口。
 ///
 /// 保留原动漫页面及控制器，影视频道仅在首次打开时懒加载。
 class MediaHomePage extends StatefulWidget {
@@ -57,35 +57,14 @@ class _MediaHomePageState extends State<MediaHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = KazumiThemeTokens.of(context);
-    final isTv = PlatformEnvironmentService.isTelevision;
-    final compact = MediaQuery.sizeOf(context).width < 600;
-
     return ColoredBox(
-      color: tokens.canvas,
+      color: KazumiThemeTokens.of(context).canvas,
       child: Column(
         children: [
-          Container(
-            decoration: BoxDecoration(
-              color: tokens.surface1,
-              border: Border(
-                bottom: BorderSide(color: tokens.hairline, width: 1),
-              ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  isTv ? 28 : 16,
-                  isTv ? 16 : 10,
-                  isTv ? 28 : 16,
-                  isTv ? 12 : 10,
-                ),
-                child: isTv
-                    ? _buildTvHeader(context, tokens)
-                    : _buildStandardHeader(context, tokens, compact: compact),
-              ),
-            ),
+          MediaChannelBar(
+            selected: _kind,
+            onSelected: _select,
+            onSearch: _openSearch,
           ),
           Expanded(
             // 频道栏已经避开状态栏，内页不再重复预留顶部安全区。
@@ -112,49 +91,102 @@ class _MediaHomePageState extends State<MediaHomePage> {
       ),
     );
   }
+}
+
+class MediaChannelBar extends StatelessWidget {
+  const MediaChannelBar({
+    super.key,
+    required this.selected,
+    required this.onSelected,
+    required this.onSearch,
+  });
+
+  final MediaKind selected;
+  final ValueChanged<MediaKind> onSelected;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final isTv = PlatformEnvironmentService.isTelevision;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        border: Border(bottom: BorderSide(color: tokens.hairline)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: isTv
+              ? const EdgeInsets.fromLTRB(28, 16, 28, 12)
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: isTv
+              ? _buildTvHeader(context, tokens)
+              : LayoutBuilder(
+                  builder: (context, constraints) => _buildStandardHeader(
+                    context,
+                    tokens,
+                    compact:
+                        constraints.maxWidth < 568 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 20,
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildTvHeader(BuildContext context, KazumiThemeTokens tokens) {
     return Row(
       children: [
-        for (final kind in MediaKind.values)
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: TvAction(
-              label: kind.label,
-              selected: _kind == kind,
-              radius: 10,
-              onPressed: () => _select(kind),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: _kind == kind ? tokens.accentSoft : tokens.surface2,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: _kind == kind
-                        ? tokens.accent.withValues(alpha: 0.7)
-                        : tokens.hairline,
+        Expanded(
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              for (final kind in MediaKind.values)
+                TvAction(
+                  label: kind.label,
+                  selected: selected == kind,
+                  radius: 10,
+                  onPressed: () => onSelected(kind),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected == kind
+                          ? tokens.accentSoft
+                          : tokens.surface2,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: selected == kind
+                            ? tokens.accent.withValues(alpha: 0.7)
+                            : tokens.hairline,
+                      ),
+                    ),
+                    child: Text(
+                      kind.label,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: selected == kind
+                            ? tokens.accent
+                            : tokens.textSecondary,
+                        fontWeight: selected == kind
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
                   ),
                 ),
-                child: Text(
-                  kind.label,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color:
-                        _kind == kind ? tokens.accent : tokens.textSecondary,
-                    fontWeight:
-                        _kind == kind ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
+            ],
           ),
-        const Spacer(),
+        ),
+        const SizedBox(width: 10),
         TvAction(
-          label: '搜索${_kind.label}',
+          label: '搜索${selected.label}',
           radius: 10,
-          onPressed: _openSearch,
+          onPressed: onSearch,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
@@ -168,10 +200,10 @@ class _MediaHomePageState extends State<MediaHomePage> {
                 Icon(Icons.search_rounded, size: 18, color: tokens.accent),
                 const SizedBox(width: 8),
                 Text(
-                  '搜索${_kind.label}',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.textPrimary,
-                  ),
+                  '搜索${selected.label}',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(color: tokens.textPrimary),
                 ),
               ],
             ),
@@ -186,6 +218,10 @@ class _MediaHomePageState extends State<MediaHomePage> {
     KazumiThemeTokens tokens, {
     required bool compact,
   }) {
+    final tabs = [
+      for (final kind in MediaKind.values)
+        _channelTab(context, tokens, kind, compact: compact),
+    ];
     final switcher = Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -193,15 +229,9 @@ class _MediaHomePageState extends State<MediaHomePage> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: tokens.hairline),
       ),
-      child: Row(
-        mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          for (final kind in MediaKind.values)
-            compact
-                ? Expanded(child: _channelTab(context, tokens, kind))
-                : _channelTab(context, tokens, kind),
-        ],
-      ),
+      child: compact
+          ? Wrap(alignment: WrapAlignment.spaceEvenly, children: tabs)
+          : Row(mainAxisSize: MainAxisSize.min, children: tabs),
     );
 
     final searchPill = Material(
@@ -211,32 +241,43 @@ class _MediaHomePageState extends State<MediaHomePage> {
         side: BorderSide(color: tokens.hairline),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: _openSearch,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 12 : 14,
-            vertical: 9,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.search_rounded, size: 18, color: tokens.accent),
-              if (!compact) ...[
-                const SizedBox(width: 8),
-                Text(
-                  _kind == MediaKind.anime
-                      ? '搜索番剧名称…'
-                      : '全源聚合搜索${_kind.label}…',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: tokens.textSecondary,
-                  ),
+      child: compact
+          ? SizedBox.square(
+              dimension: kMinInteractiveDimension,
+              child: IconButton(
+                tooltip: '搜索${selected.label}',
+                onPressed: onSearch,
+                icon: Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: tokens.accent,
                 ),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            )
+          : InkWell(
+              onTap: onSearch,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.search_rounded, size: 18, color: tokens.accent),
+                    const SizedBox(width: 8),
+                    Text(
+                      selected == MediaKind.anime
+                          ? '搜索番剧名称…'
+                          : '全源聚合搜索${selected.label}…',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
 
     return Row(
@@ -252,23 +293,39 @@ class _MediaHomePageState extends State<MediaHomePage> {
   Widget _channelTab(
     BuildContext context,
     KazumiThemeTokens tokens,
-    MediaKind kind,
-  ) {
-    final active = _kind == kind;
-    return Material(
-      color: active ? tokens.accentSoft : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _select(kind),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Center(
-            child: Text(
-              kind.label,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: active ? tokens.accent : tokens.textSecondary,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+    MediaKind kind, {
+    required bool compact,
+  }) {
+    final active = selected == kind;
+    return Semantics(
+      button: true,
+      selected: active,
+      child: Material(
+        color: active ? tokens.accentSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onSelected(kind),
+          child: Container(
+            constraints: compact
+                ? const BoxConstraints(
+                    minWidth: kMinInteractiveDimension,
+                    minHeight: kMinInteractiveDimension,
+                  )
+                : null,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 4 : 14,
+              vertical: 7,
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                kind.label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: active ? tokens.accent : tokens.textSecondary,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
           ),

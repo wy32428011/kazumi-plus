@@ -27,7 +27,8 @@ class BilibiliDanmakuApi {
       return const DanmakuSearchResponse(animes: [], hasMore: false);
     }
     final searchTypes = switch (preferredKind) {
-      MediaKind.movie || MediaKind.tv => const ['media_ft', 'media_bangumi'],
+      MediaKind.movie || MediaKind.tv || MediaKind.sports =>
+        const ['media_ft', 'media_bangumi'],
       _ => const ['media_bangumi', 'media_ft'],
     };
     final merged = <int, DanmakuSearchAnime>{};
@@ -244,6 +245,10 @@ class BilibiliDanmakuApi {
     if (typeDescription.isEmpty) return 0;
     return switch (preferredKind) {
       MediaKind.movie => typeDescription.contains('电影') ? 15 : 0,
+      MediaKind.sports => typeDescription.contains('纪录片') ||
+              typeDescription.contains('体育')
+          ? 15
+          : 0,
       MediaKind.tv => (typeDescription.contains('电视剧') ||
               typeDescription.contains('剧集') ||
               typeDescription.contains('综艺') ||

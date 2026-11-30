@@ -102,7 +102,7 @@ class _PluginTestPageState extends State<PluginTestPage> {
     if (isTesting) return;
     final keyword = testKeywordController.text.trim();
     if (keyword.isEmpty) {
-      setState(() => errorMsg = '请输入一个番剧名称作为测试关键词。');
+      setState(() => errorMsg = '请输入作品名称作为测试关键词。');
       return;
     }
     _resetState();
@@ -180,7 +180,7 @@ class _PluginTestPageState extends State<PluginTestPage> {
                     const SizedBox(height: 20),
                   ],
                   RuleSection(
-                    title: '试着搜索一部番剧',
+                    title: '测试基础搜索与选集',
                     description: '选集测试会使用第一条搜索结果。',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -314,7 +314,7 @@ class _PluginTestPageState extends State<PluginTestPage> {
         controller: testKeywordController,
         decoration: ruleInputDecoration(context,
             label: '测试关键词',
-            hint: '输入番剧名称',
+            hint: '输入作品名称',
             prefix: const Icon(Icons.search_rounded)),
         enabled: !isTesting,
         textInputAction: TextInputAction.search,

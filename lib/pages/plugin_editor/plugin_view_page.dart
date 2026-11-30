@@ -14,6 +14,7 @@ import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
+import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/pages/plugin_editor/plugin_update_actions.dart';
 import 'package:kazumi/pages/plugin_editor/rule_dialogs.dart';
 import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
@@ -33,6 +34,7 @@ class PluginViewPage extends StatefulWidget {
 }
 
 class _PluginViewPageState extends State<PluginViewPage> {
+  static final _mediaKinds = MediaKind.values.asNameMap();
   PluginsController get _controller => widget.controller;
   final _search = TextEditingController();
   final Set<String> _selected = {};
@@ -259,16 +261,20 @@ class _PluginViewPageState extends State<PluginViewPage> {
                     )
                     .length;
                 final query = _search.text.trim().toLowerCase();
-                final visible = all
-                    .where(
-                      (p) =>
-                          (p.name.toLowerCase().contains(query) ||
-                              p.baseUrl.toLowerCase().contains(query)) &&
-                          (!_updatesOnly ||
-                              _controller.pluginUpdateStatus(p) ==
-                                  PluginUpdateAvailability.updatable),
-                    )
-                    .toList();
+                final channel = MediaKind.values
+                    .where((kind) => kind.label == query || kind.name == query)
+                    .firstOrNull;
+                final visible = all.where((plugin) {
+                  if (_updatesOnly &&
+                      _controller.pluginUpdateStatus(plugin) !=
+                          PluginUpdateAvailability.updatable) {
+                    return false;
+                  }
+                  return plugin.name.toLowerCase().contains(query) ||
+                      plugin.baseUrl.toLowerCase().contains(query) ||
+                      (channel != null &&
+                          plugin.supportedMediaTypes.contains(channel.name));
+                }).toList();
                 final canReorder =
                     query.isEmpty && !_updatesOnly && !_selecting;
                 return ReorderableListView.builder(
@@ -286,7 +292,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                     children: [
                       RulePageIntro(
                         title: '我的规则',
-                        description: '管理你的番剧来源。拖动调整搜索顺序，点按规则进行编辑。',
+                        description: '拖动调整搜索顺序，点按规则查看或编辑支持的频道。',
                         icon: Icons.extension_rounded,
                         actions: [
                           FilledButton.icon(
@@ -316,7 +322,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                             Expanded(
                               child: TvSearchBox(
                                 controller: _search,
-                                hint: '搜索名称或站点',
+                                hint: '搜索名称、站点或频道',
                                 onSubmitted: (_) => setState(() {}),
                               ),
                             ),
@@ -337,7 +343,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                           onChanged: (_) => setState(() {}),
                           decoration: ruleInputDecoration(
                             context,
-                            hint: '搜索名称或站点',
+                            hint: '搜索名称、站点或频道',
                             prefix: const Icon(Icons.search_rounded),
                             suffix: query.isEmpty
                                 ? null
@@ -471,13 +477,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                           RuleTag(
                             label: plugin.supportedMediaTypes
                                 .map(
-                                  (type) =>
-                                      const {
-                                        'anime': '动漫',
-                                        'tv': '电视剧',
-                                        'movie': '电影',
-                                      }[type] ??
-                                      type,
+                                  (type) => _mediaKinds[type]?.label ?? type,
                                 )
                                 .join(' / '),
                             background: colors.secondaryContainer,

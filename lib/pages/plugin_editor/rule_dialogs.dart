@@ -112,7 +112,7 @@ Future<bool> confirmRuleDeletion(
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 12),
-            const Text('删除后将不再使用这些来源搜索番剧。你可以稍后重新导入规则。'),
+            const Text('删除后，使用这些规则的频道将失去对应片源。你可以稍后重新导入规则。'),
           ],
         ),
         actions: [

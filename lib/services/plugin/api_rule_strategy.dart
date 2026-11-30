@@ -260,6 +260,7 @@ class ApiRuleStrategy {
         );
         final urls = <String>[];
         final names = <String>[];
+        final generatedNameIndices = <int>{};
         for (var episodeIndex = 0;
             episodeIndex < episodeNodes.length;
             episodeIndex++) {
@@ -294,6 +295,7 @@ class ApiRuleStrategy {
               continue;
             }
             urls.add(pageUrl);
+            if (episodeName.isEmpty) generatedNameIndices.add(names.length);
             names.add(
               episodeName.isEmpty ? '第${episodeIndex + 1}集' : episodeName,
             );
@@ -316,6 +318,7 @@ class ApiRuleStrategy {
                 : roadName,
             data: urls,
             identifier: names,
+            generatedNameIndices: generatedNameIndices,
           ),
         );
       } on ApiRuleFormatException {
@@ -347,6 +350,7 @@ class ApiRuleStrategy {
     for (var roadIndex = 0; roadIndex < roadGroups.length; roadIndex++) {
       final urls = <String>[];
       final names = <String>[];
+      final generatedNameIndices = <int>{};
       final entries = roadGroups[roadIndex].split(config.episodeSeparator);
       for (var episodeIndex = 0;
           episodeIndex < entries.length;
@@ -380,6 +384,7 @@ class ApiRuleStrategy {
             continue;
           }
           urls.add(pageUrl);
+          if (name.isEmpty) generatedNameIndices.add(names.length);
           names.add(name.isEmpty ? '第${episodeIndex + 1}集' : name);
         } on ApiRuleFormatException {
           rethrow;
@@ -402,6 +407,7 @@ class ApiRuleStrategy {
               : configuredName,
           data: urls,
           identifier: names,
+          generatedNameIndices: generatedNameIndices,
         ),
       );
     }

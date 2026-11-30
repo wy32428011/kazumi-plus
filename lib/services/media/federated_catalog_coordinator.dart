@@ -24,6 +24,11 @@ class SemanticMediaCategory {
   final String label;
   final List<String> keywords;
 
+  bool matches(String value) {
+    final text = value.toLowerCase();
+    return keywords.any((keyword) => text.contains(keyword.toLowerCase()));
+  }
+
   static const all = SemanticMediaCategory(
     id: 'all',
     label: '全部',
@@ -90,9 +95,24 @@ class SemanticMediaCategory {
     ),
   ];
 
+  static const sportsCategories = [
+    all,
+    SemanticMediaCategory(
+      id: 'f1',
+      label: 'F1 赛车',
+      keywords: ['F1', '一级方程式', 'Formula 1', 'Formula One'],
+    ),
+    SemanticMediaCategory(
+      id: 'basketball',
+      label: '篮球 / NBA',
+      keywords: ['篮球', 'NBA'],
+    ),
+  ];
+
   static List<SemanticMediaCategory> forKind(MediaKind kind) => switch (kind) {
     MediaKind.movie => movieCategories,
     MediaKind.tv => tvCategories,
+    MediaKind.sports => sportsCategories,
     MediaKind.anime => const [all],
   };
 
@@ -161,14 +181,14 @@ class FederatedCatalogCoordinator {
 
   /// 按健康状态 + 跨 CDN 多样性动态选择 K=3 个锚点（排除已熔断/CAPTCHA 冷却/`4kav` 独立轨）。
   List<MediaProvider> selectAnchors(MediaKind kind, {DateTime? now}) {
-    final clockNow = now ?? DateTime.now();
+    final clockNow = now ?? _health.currentTime;
     final providers = _catalog
         .providersFor(kind)
         .where((p) => p.ruleId != fourKavRuleId)
         .toList();
     if (providers.isEmpty) return const [];
 
-    final healthy = <MediaProvider>[];
+    final pool = <MediaProvider>[];
     for (final provider in providers) {
       final identityKey = SourceHealthRepository.pluginIdentityKey(
         provider.plugin,
@@ -178,9 +198,8 @@ class FederatedCatalogCoordinator {
       }
       final health = _health.healthFor(identityKey, kind);
       if (health != null && health.isCircuitOpen(clockNow)) continue;
-      healthy.add(provider);
+      pool.add(provider);
     }
-    final pool = healthy.isNotEmpty ? healthy : providers;
 
     // 排序：实测综合分优先；冷启动无实测记录时优先选 3 个验证过的独立 1080P 锚点。
     pool.sort((a, b) {
@@ -264,22 +283,24 @@ class FederatedCatalogCoordinator {
         });
         final sw = Stopwatch()..start();
         try {
-          final categoryId = await _resolveCategoryId(
-            provider,
-            kind,
-            category,
-            cancelToken: localCancel,
-          );
+          final sportsTopic =
+              kind == MediaKind.sports && category.keywords.isNotEmpty;
+          final channel = provider.plugin.catalog?.channels[kind.name];
+          final curated = channel?.curatedWorks;
+          final categoryId = sportsTopic && curated != null
+              ? null
+              : await _resolveCategoryId(
+                  provider, kind, category, cancelToken: localCancel,
+                );
           if (cancelToken?.isCancelled == true) return;
-          final result = await provider
-              .queryDiscover(
-                kind,
-                page: page,
-                categoryId: categoryId,
-                sort: sort,
-                cancelToken: localCancel,
-              )
-              .timeout(anchorTimeout);
+          if (sportsTopic && curated == null && categoryId == null) {
+            succeeded++;
+            return;
+          }
+          final result = await provider.queryDiscover(
+            kind, page: page, categoryId: categoryId, sort: sort,
+            cancelToken: localCancel,
+          ).timeout(anchorTimeout);
           sw.stop();
           if (cancelToken?.isCancelled == true) return;
           succeeded++;
@@ -290,7 +311,15 @@ class FederatedCatalogCoordinator {
             ttfbMs: sw.elapsedMilliseconds,
           );
           for (final summary in result.items) {
-            collected.add(_buildCandidate(summary, provider.plugin));
+            final candidate = _buildCandidate(summary, provider.plugin);
+            if (sportsTopic && curated != null) {
+              final tags = curated[summary.ref.id];
+              if (tags == null ||
+                  ![...tags, summary.title, ...candidate.richMeta.aliases].any(category.matches)) {
+                continue;
+              }
+            }
+            collected.add(candidate);
           }
         } on CaptchaRequiredException {
           sw.stop();
@@ -381,7 +410,7 @@ class FederatedCatalogCoordinator {
     final identityKey = SourceHealthRepository.pluginIdentityKey(
       provider.plugin,
     );
-    final now = DateTime.now();
+    final now = _health.currentTime;
     if (_health.isSourceInCaptchaCooldown(identityKey, kind, now: now)) {
       return const [];
     }
@@ -440,13 +469,16 @@ class FederatedCatalogCoordinator {
             .queryCategories(kind, cancelToken: cancelToken)
             .timeout(const Duration(milliseconds: 2500));
         _categoryCache[cacheKey] = categories;
+      } on CaptchaRequiredException {
+        rethrow;
       } catch (_) {
+        if (kind == MediaKind.sports) rethrow;
         return null;
       }
     }
     for (final keyword in semantic.keywords) {
       for (final cat in categories) {
-        if (cat.name.contains(keyword)) {
+        if (cat.name.toLowerCase().contains(keyword.toLowerCase())) {
           return cat.id;
         }
       }
@@ -484,7 +516,10 @@ class FederatedCatalogCoordinator {
       ttfbMs: health?.ewmaTtfbMs?.round(),
       throughputKbps: health?.ewmaThroughputKbps?.round(),
       cdnGroup: health?.lastCdnGroup ?? '',
-      streamProfile: health?.lastVerifiedProfile,
+      // 源级健康记录可用于排序，但不能把另一部纪录片的画质挂到此片。
+      streamProfile: summary.ref.kind == MediaKind.sports
+          ? null
+          : health?.lastVerifiedProfile,
       isLazyWebview:
           plugin.searchMode != RuleMode.api && !plugin.useNativePlayer,
       hasAntiCrawler: plugin.antiCrawlerConfig.enabled,

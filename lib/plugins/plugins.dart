@@ -1,3 +1,4 @@
+import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/modules/search/plugin_search_module.dart';
 import 'package:kazumi/plugins/anti_crawler_config.dart';
@@ -232,10 +233,8 @@ class Plugin {
   /// 导入与编辑共用校验，旧动漫规则没有资料块时保持原有行为。
   void validateCatalog() {
     if (supportedMediaTypes.isEmpty ||
-        supportedMediaTypes.any(
-          (value) => !const ['anime', 'tv', 'movie'].contains(value),
-        )) {
-      throw const FormatException('支持类型必须是 anime、tv 或 movie');
+        !MediaKind.names.containsAll(supportedMediaTypes)) {
+      throw FormatException('支持类型必须是 ${MediaKind.names.join('、')} 之一');
     }
     if (catalog == null) return;
     if (ruleId.trim().isEmpty || plusSchemaVersion != 1) {

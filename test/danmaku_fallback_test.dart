@@ -187,6 +187,15 @@ void main() {
       expect(pickedMovie?.animeId, 202);
     });
 
+    test('体育同名结果优先纪录片，不按番剧匹配', () {
+      const candidates = [
+        DanmakuSearchAnime(animeId: 1, animeTitle: '救赎之队', typeDescription: '番剧'),
+        DanmakuSearchAnime(animeId: 2, animeTitle: '救赎之队', typeDescription: '纪录片'),
+      ];
+      expect(BilibiliDanmakuApi.selectBestAnime(candidates, '救赎之队',
+          preferredKind: MediaKind.sports)?.animeId, 2);
+    });
+
     test('returns null when no candidate matches keyword', () {
       const candidates = [
         DanmakuSearchAnime(

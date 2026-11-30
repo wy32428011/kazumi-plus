@@ -15,20 +15,20 @@ Future<void> main(List<String> arguments) async {
   final sources = arguments.length > 1
       ? arguments.skip(1)
       : ['haohua', 'xinlang', 'maoyan', 'modu', 'huya', 'jinying', 'ikun', 'guangsu', 'subo'];
-  final results = await Future.wait(
-    sources.map((source) async {
-      try {
-        final result = await inspectSource(source, output);
-        stdout.writeln(jsonEncode(result));
-        return result;
-      } catch (error) {
-        exitCode = 1;
-        final result = <String, Object?>{'source': source, 'error': '$error'};
-        stderr.writeln(jsonEncode(result));
-        return result;
-      }
-    }),
-  );
+  final results = <Map<String, Object?>>[];
+  // 常规目录与体育精选可能访问同一站点，两套规则也要串行核验。
+  for (final source in sources) {
+    try {
+      final result = await inspectSource(source, output);
+      stdout.writeln(jsonEncode(result));
+      results.add(result);
+    } catch (error) {
+      exitCode = 1;
+      final result = <String, Object?>{'source': source, 'error': '$error'};
+      stderr.writeln(jsonEncode(result));
+      results.add(result);
+    }
+  }
   await File('${output.path}/summary.json').writeAsString(
     const JsonEncoder.withIndent('  ').convert({
       'verifiedAt': DateTime.now().toUtc().toIso8601String(),
@@ -57,11 +57,14 @@ Future<Map<String, Object?>> inspectSource(
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   final channels = <String, Object?>{};
   try {
-    for (final kind in ['tv', 'movie', 'anime']) {
-      final channel = config.channels[kind]!;
+    for (final entry in config.channels.entries) {
+      final kind = entry.key;
+      final channel = entry.value;
+      final curatedIds = channel.curatedWorks?.keys;
       final variables = <String, Object?>{
+        'source': curatedIds?.join(',') ?? '',
         'page': 1,
-        'categoryId': channel.defaultCategoryId,
+        'categoryId': curatedIds == null ? channel.defaultCategoryId : '',
         'mediaType': kind,
       };
       Future<String> fetchOperation(
@@ -69,8 +72,6 @@ Future<Map<String, Object?>> inspectSource(
         CatalogOperation operation,
         Map<String, Object?> values,
       ) async {
-        // 每个来源顺序请求并保留间隔，避免批量核验密集访问采集接口。
-        await Future<void>.delayed(const Duration(seconds: 1));
         final prepared = api.prepareRequest(operation.request, values);
         final uri = Uri.parse(prepared.url).replace(
           queryParameters: {
@@ -108,9 +109,14 @@ Future<Map<String, Object?>> inspectSource(
         1,
       );
       final rows = first.rows
-          .where((row) => channel.categoryIds.contains('${row['categoryId']}'))
+          .where((row) => channel.categoryIds.contains('${row['categoryId']}') &&
+              (curatedIds == null || curatedIds.contains('${row['source']}')))
           .toList();
       if (rows.isEmpty) throw StateError('$kind 没有频道内资料');
+      if (curatedIds != null &&
+          !rows.map((row) => '${row['source']}').toSet().containsAll(curatedIds)) {
+        throw StateError('$kind 精选目录缺少已声明的作品');
+      }
       if (first.hasMore) {
         final second = catalog.parse(
           await fetchOperation('page2', channel.discover, {
@@ -252,6 +258,8 @@ Future<List<int>> fetchBytes(
   Map<String, String> headers = const {},
   int? limit,
 }) async {
+  // 接口、主/子清单、密钥和分片请求均保留间隔。
+  await Future<void>.delayed(const Duration(seconds: 1));
   final request = await client.getUrl(uri).timeout(const Duration(seconds: 20));
   headers.forEach(request.headers.set);
   final response = await request.close().timeout(const Duration(seconds: 20));

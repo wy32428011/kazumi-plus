@@ -5,16 +5,21 @@ import 'package:kazumi/modules/media/work_cluster_models.dart';
 enum MediaKind {
   anime('动漫'),
   tv('电视剧'),
-  movie('电影');
+  movie('电影'),
+  sports('体育');
 
   const MediaKind(this.label);
   final String label;
+
+  static final names = Set<String>.unmodifiable(
+    values.map((kind) => kind.name),
+  );
 
   static MediaKind parse(Object? value) =>
       values.firstWhere((kind) => kind.name == value, orElse: () => anime);
 }
 
-/// 影视（电视剧、电影）支持的排序方式。
+/// 来源目录支持的排序方式。
 enum MediaSort {
   latest('最新更新'),
   rating('评分最高'),
@@ -287,6 +292,20 @@ class SourcePlaylist {
   const SourcePlaylist({required this.roads, this.season});
   final List<PlaybackRoad> roads;
   final MediaSeason? season;
+
+  /// 跨来源只认正片或明确集号。数组位置、含年份的标题和媒体 URL 不能证明是同一集。
+  (int, int)? matchStableEpisode(String? id, {String? seasonId}) {
+    if (seasonId != season?.id ||
+        id == null ||
+        (id != 'feature' && !RegExp(r'^episode:\d+$').hasMatch(id))) {
+      return null;
+    }
+    for (var r = 0; r < roads.length; r++) {
+      final i = roads[r].episodes.indexWhere((ep) => ep.id == id);
+      if (i >= 0) return (r, i);
+    }
+    return null;
+  }
 }
 
 class PlaybackContext {

@@ -1,4 +1,5 @@
 import 'package:html/parser.dart' as html;
+import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/plugins/api_rule_config.dart';
 import 'package:kazumi/plugins/catalog_rule_config.dart';
 import 'package:kazumi/services/plugin/api_rule_strategy.dart';
@@ -29,13 +30,31 @@ class CatalogRuleStrategy {
       throw const FormatException('资料规则至少需要一个频道');
     }
     for (final entry in config.channels.entries) {
-      if (!const ['anime', 'tv', 'movie'].contains(entry.key)) {
+      if (!MediaKind.names.contains(entry.key)) {
         throw FormatException('不支持的资料频道：${entry.key}');
       }
       final channel = entry.value;
       if (channel.categoryIds.isEmpty ||
           !channel.categoryIds.contains(channel.defaultCategoryId)) {
         throw FormatException('${entry.key} 需要分类白名单和其中的默认分类');
+      }
+      if (channel.curatedWorks != null) {
+        if (channel.curatedWorks!.isEmpty) {
+          throw const FormatException('curatedWorks 不能为空');
+        }
+        for (final operation in [
+          channel.discover,
+          channel.search,
+          channel.detail,
+        ]) {
+          if (operation.mode != RuleMode.api ||
+              operation.totalPagesPath.isNotEmpty ||
+              operation.hasMorePath.isNotEmpty ||
+              operation.nextPagePath.isNotEmpty) {
+            throw const FormatException('curatedWorks 仅支持无分页的 API 目录、搜索和详情');
+          }
+          _requireFields(operation, ['id']);
+        }
       }
       for (final operation in [
         channel.categories,

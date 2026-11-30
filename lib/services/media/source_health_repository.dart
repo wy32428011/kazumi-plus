@@ -312,6 +312,7 @@ class SourceHealthRepository extends ChangeNotifier {
   Timer? _flushTimer;
 
   bool get isInitialized => _initialized;
+  DateTime get currentTime => _clock();
 
   /// 插件统一身份键：优先使用稳定 ruleId，兼容无 ruleId 的传统动漫插件。
   static String pluginIdentityKey(Plugin plugin) =>

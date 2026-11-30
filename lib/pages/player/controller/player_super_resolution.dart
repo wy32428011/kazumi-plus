@@ -49,7 +49,7 @@ enum SuperResolutionContentProfile {
   auto(
     storageValue: 0,
     label: '自动（按频道）',
-    description: '动漫使用动漫模型，电视剧与电影使用影视真人模型',
+    description: '动漫频道使用动漫模型，其余频道使用影视真人模型',
   ),
   anime(storageValue: 1, label: '动漫优先', description: '始终使用动漫线条增强模型（Anime4K）'),
   liveAction(

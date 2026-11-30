@@ -86,7 +86,7 @@ class SourceFanOutService {
     }
 
     final providers = _catalog.providersFor(kind);
-    final now = DateTime.now();
+    final now = _health.currentTime;
     final activeProviders = <MediaProvider>[];
     final captchaPlugins = <Plugin>[];
     final failedSources = <String, String>{};
@@ -205,7 +205,7 @@ class SourceFanOutService {
     };
 
     final providers = _catalog.providersFor(kind);
-    final now = DateTime.now();
+    final now = _health.currentTime;
     final targetProviders = <MediaProvider>[];
     for (final provider in providers) {
       if (existingRuleIds.contains(provider.ruleId)) continue;
@@ -339,7 +339,10 @@ class SourceFanOutService {
       ttfbMs: health?.ewmaTtfbMs?.round(),
       throughputKbps: health?.ewmaThroughputKbps?.round(),
       cdnGroup: health?.lastCdnGroup ?? '',
-      streamProfile: health?.lastVerifiedProfile,
+      // 健康记录是整站样本，不是当前纪录片的实测画质。
+      streamProfile: summary.ref.kind == MediaKind.sports
+          ? null
+          : health?.lastVerifiedProfile,
       isLazyWebview:
           plugin != null &&
           plugin.searchMode != RuleMode.api &&

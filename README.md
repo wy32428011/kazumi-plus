@@ -1,6 +1,6 @@
 # Kazumi Plus
 
-基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi) 的独立 Flutter 客户端，提供动漫、电视剧、电影三个频道。开发基线为 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`，当前版本为 `0.1.0+1`。
+基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi) 的独立 Flutter 客户端，提供动漫、电视剧、电影、体育四个频道。开发基线为 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`，当前版本见 [pubspec.yaml](pubspec.yaml)。
 
 ![Kazumi Plus](assets/images/logo/logo_rounded.png)
 
@@ -22,7 +22,7 @@ Windows、Android 手机版与安卓电视版已完成本地构建和限定运�
 
 ## 使用与数据隔离
 
-推荐页顶部切换动漫、电视剧、电影；影视频道选择来源和分类，从卡片或搜索进入详情，再选择线路和播放项。片单和历史支持全部、动漫、电视剧、电影筛选。动漫与影视都可以在选集列表逐集下载，也可以一次选择多集；任务在「离线下载」中查看和播放。
+在放映室顶部选择**体育**，可按「F1 赛车」或「篮球 / NBA」浏览纪录片，也可搜索 `F1`、`NBA`、`篮球` 或片名。从作品详情选集后即可在线播放。两个 F1 赛季分别展示，体育片单、历史和续播进度保存在本机。[预置片目与逐片画质抽样](docs/media-rules.md#体育纪录片精选)
 
 - Android 包名为 `app.kazumiplus.client`，Windows 程序为 `kazumi_plus.exe`，可以与原版并存。
 - 独立版使用新数据目录，不扫描或搬移原版库。原规则仍可导入；原版完整数据迁移工具暂未提供。

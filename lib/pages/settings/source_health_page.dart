@@ -28,6 +28,11 @@ class SourceHealthPage extends StatefulWidget {
 }
 
 class _SourceHealthPageState extends State<SourceHealthPage> {
+  static final _kindOrder = {
+    MediaKind.movie,
+    MediaKind.tv,
+    ...MediaKind.values,
+  };
   final _health = SourceHealthRepository.instance;
   final _scoring = SourceScoringEngine.instance;
   final _pluginsController = inject<PluginsController>();
@@ -202,27 +207,27 @@ class _SourceHealthPageState extends State<SourceHealthPage> {
               const SizedBox(height: 18),
 
               // 2. 频道切换与实时监控表头
-              Row(
+              OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.start,
+                spacing: 8,
                 children: [
-                  for (final kind in const [
-                    MediaKind.movie,
-                    MediaKind.tv,
-                    MediaKind.anime,
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: TvFocusFrame(
-                        radius: 8,
-                        child: ChoiceChip(
-                          label: Text(kind.label),
-                          selected: _selectedKind == kind,
-                          showCheckmark: false,
-                          onSelected: (_) =>
-                              setState(() => _selectedKind = kind),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final kind in _kindOrder)
+                        TvFocusFrame(
+                          radius: 8,
+                          child: ChoiceChip(
+                            label: Text(kind.label),
+                            selected: _selectedKind == kind,
+                            showCheckmark: false,
+                            onSelected: (_) =>
+                                setState(() => _selectedKind = kind),
+                          ),
                         ),
-                      ),
-                    ),
-                  const Spacer(),
+                    ],
+                  ),
                   Text(
                     '${plugins.length} 个已启用规则',
                     style: TextStyle(color: tokens.textMuted, fontSize: 12),

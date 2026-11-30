@@ -168,6 +168,7 @@ class XPathRuleStrategy {
       try {
         final urls = <String>[];
         final names = <String>[];
+        final generatedNameIndices = <int>{};
         final episodeNodes = _runSelector(
           XPathRuleField.chapterResult,
           config.chapterResult,
@@ -189,6 +190,7 @@ class XPathRuleStrategy {
             }
             final name = (episode.text ?? '').replaceAll(RegExp(r'\s+'), '');
             urls.add(normalizeEpisodeUrl(config.baseUrl, source));
+            if (name.isEmpty) generatedNameIndices.add(names.length);
             names.add(name.isEmpty ? '第${episodeIndex + 1}集' : name);
           } catch (error) {
             diagnostics.add(
@@ -211,6 +213,7 @@ class XPathRuleStrategy {
             name: roadName.isEmpty ? '播放线路${roads.length + 1}' : roadName,
             data: urls,
             identifier: names,
+            generatedNameIndices: generatedNameIndices,
           ),
         );
       } on XPathRuleFormatException {

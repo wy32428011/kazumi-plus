@@ -122,7 +122,7 @@ class _SuperResolutionSettingsState extends State<SuperResolutionSettings> {
                 SettingsTile.switchTile(
                   leading: Icons.auto_fix_high_rounded,
                   title: Text('细节锐化增强（Adaptive Sharpen）'),
-                  description: Text('超分放大后强化边缘与纹理清晰度，对电视剧与电影观感提升最明显'),
+                  description: Text('超分放大后强化画面边缘与纹理细节'),
                   initialValue: sharpenEnabled,
                   onToggle: (value) async {
                     sharpenEnabled = value ?? !sharpenEnabled;

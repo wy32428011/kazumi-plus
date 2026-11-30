@@ -115,8 +115,7 @@ class _SourcePlayerPageState extends State<SourcePlayerPage>
       ),
       catalog: inject<MediaCatalogService>(),
     );
-    // 电影隐藏无意义的「选集（第 1 集）」页签，仅展示「片源与清晰度」；
-    // 电视剧提供「选集」与「片源与清晰度」，严禁出现弹幕与评论。
+    // 电影仅显示「片源与清晰度」，其他来源频道可同时选集。
     _tabs = TabController(length: _session.isMovie ? 1 : 2, vsync: this);
     _pipModeListener = mobx.reaction<bool>(
       (_) => _session.isPip,

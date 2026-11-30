@@ -84,10 +84,15 @@ class CatalogChannel {
     required this.discover,
     required this.search,
     required this.detail,
+    this.curatedWorks,
   });
 
   final List<String> categoryIds;
   final String defaultCategoryId;
+
+  /// 单页精选作品的站内编号与本地搜索标签；缺省时仍使用源站目录与搜索。
+  final Map<String, List<String>>? curatedWorks;
+
   final CatalogOperation categories;
   final CatalogOperation discover;
   final CatalogOperation search;
@@ -100,6 +105,9 @@ class CatalogChannel {
           .map((value) => value.toString())
           .toList(),
       defaultCategoryId: json['defaultCategoryId']?.toString() ?? '',
+      curatedWorks: json.containsKey('curatedWorks')
+          ? _parseCuratedWorks(json['curatedWorks'])
+          : null,
       categories: CatalogOperation.fromJson(json['categories']),
       discover: CatalogOperation.fromJson(json['discover']),
       search: CatalogOperation.fromJson(json['search']),
@@ -110,6 +118,7 @@ class CatalogChannel {
   Map<String, dynamic> toJson() => {
     'categoryIds': categoryIds,
     'defaultCategoryId': defaultCategoryId,
+    if (curatedWorks != null) 'curatedWorks': curatedWorks,
     'categories': categories.toJson(),
     'discover': discover.toJson(),
     'search': search.toJson(),
@@ -133,6 +142,26 @@ class CatalogRuleConfig {
   Map<String, dynamic> toJson() => {
     'channels': channels.map((key, value) => MapEntry(key, value.toJson())),
   };
+}
+
+Map<String, List<String>> _parseCuratedWorks(Object? value) {
+  if (value is! Map || value.isEmpty) {
+    throw const FormatException('curatedWorks 必须是非空的作品编号到标签列表的对象');
+  }
+  final works = <String, List<String>>{};
+  for (final entry in value.entries) {
+    final id = entry.key;
+    final tags = entry.value;
+    if (id is! String || id.isEmpty || id != id.trim() || id.contains(',')) {
+      throw const FormatException('curatedWorks 的作品编号不能为空、含逗号或首尾空白');
+    }
+    if (tags is! List ||
+        tags.any((tag) => tag is! String || tag.trim().isEmpty)) {
+      throw FormatException('curatedWorks[$id] 必须是字符串标签列表');
+    }
+    works[id] = List.unmodifiable(tags.cast<String>().map((tag) => tag.trim()));
+  }
+  return Map.unmodifiable(works);
 }
 
 Map<String, dynamic> _map(Object? value) => value is Map
