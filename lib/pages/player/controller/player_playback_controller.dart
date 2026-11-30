@@ -2,13 +2,14 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter/foundation.dart'
+    show VoidCallback, listEquals, mapEquals;
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/pages/player/controller/enhancement_frame_drop_monitor.dart';
 import 'package:kazumi/pages/player/controller/player_debug_controller.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
@@ -58,11 +59,34 @@ class PlayerPlaybackController = _PlayerPlaybackController
     with _$PlayerPlaybackController;
 
 final class _OwnedPlayer {
-  _OwnedPlayer(this.player, {this.hlsProxySessionId});
+  _OwnedPlayer(
+    this.player, {
+    required this.requestedMode,
+    this.hlsProxySessionId,
+  });
 
   final Player player;
   final String? hlsProxySessionId;
   Future<void>? _disposeFuture;
+
+  // 设置与尺寸刷新沿用最新选择，即使前一次原生写入还未完成。
+  SuperResolutionMode requestedMode;
+  final enhancementWrites = AsyncSerialQueue();
+  VideoEnhancementPlan? requestedPlan;
+  Future<void>? pendingEnhancement;
+  final appliedProperties = <String, String>{};
+  List<String>? appliedShaders;
+
+  bool matchesRequestedPlan(VideoEnhancementPlan plan) {
+    final previous = requestedPlan;
+    return previous != null &&
+        previous.mode == plan.mode &&
+        previous.activeSummary == plan.activeSummary &&
+        previous.skippedForHighResSource == plan.skippedForHighResSource &&
+        previous.targetOutputSize == plan.targetOutputSize &&
+        listEquals(previous.shaderFiles, plan.shaderFiles) &&
+        mapEquals(previous.mpvProperties, plan.mpvProperties);
+  }
 
   Future<void> dispose() {
     return _disposeFuture ??= _dispose();
@@ -169,9 +193,8 @@ abstract class _PlayerPlaybackController with Store {
   VoidCallback? _videoRectListener;
   VideoController? _observedRectController;
   Timer? _viewportDebounce;
-  Timer? _dropFrameTimer;
-  int _lastSampledDropCount = 0;
-  int _consecutiveHighDropWindows = 0;
+  EnhancementFrameDropMonitor? _dropFrameMonitor;
+  final _dropFrameSubscriptions = <StreamSubscription<void>>[];
   bool _dropDowngradeNotified = false;
 
   @observable
@@ -227,8 +250,6 @@ abstract class _PlayerPlaybackController with Store {
     startOffset = 0;
     _sourceWidth = 0;
     _sourceHeight = 0;
-    _lastSampledDropCount = 0;
-    _consecutiveHighDropWindows = 0;
     _dropDowngradeNotified = false;
     activeEnhancementSummary = '关闭';
     debug.resetEnhancementTelemetry();
@@ -450,6 +471,7 @@ abstract class _PlayerPlaybackController with Store {
           videoRenderer: videoRenderer,
         ),
       ),
+      requestedMode: superResolutionMode,
       hlsProxySessionId: preparedHls?.sessionId,
     );
     final player = candidate.player;
@@ -614,6 +636,9 @@ abstract class _PlayerPlaybackController with Store {
         return await _discardIfNotCurrent(candidate);
       }
       await _videoParamsSub?.cancel();
+      if (!isCurrentPlayer(player)) {
+        return await _discardIfNotCurrent(candidate);
+      }
       _videoParamsSub = player.stream.videoParams.listen((event) {
         if (!isCurrentPlayer(player)) return;
         final int dw;
@@ -629,8 +654,8 @@ abstract class _PlayerPlaybackController with Store {
         if (_sourceWidth == dw && _sourceHeight == dh) return;
         _sourceWidth = dw;
         _sourceHeight = dh;
-        if (superResolutionMode != SuperResolutionMode.off) {
-          unawaited(setShader(superResolutionMode, player: player));
+        if (candidate.requestedMode != SuperResolutionMode.off) {
+          unawaited(_refreshEnhancement(candidate));
         }
       });
       player.setPlaylistMode(PlaylistMode.none);
@@ -670,8 +695,8 @@ abstract class _PlayerPlaybackController with Store {
         );
       });
 
-      if (superResolutionMode != SuperResolutionMode.off) {
-        await setShader(superResolutionMode, player: player);
+      if (candidate.requestedMode != SuperResolutionMode.off) {
+        await _refreshEnhancement(candidate);
         if (!isCurrentPlayer(player)) {
           return await _discardIfNotCurrent(candidate);
         }
@@ -702,8 +727,8 @@ abstract class _PlayerPlaybackController with Store {
 
       return player;
     } catch (error, stackTrace) {
-      _cleanupEnhancementMonitors();
       if (identical(_ownedPlayer, candidate)) {
+        _cleanupEnhancementMonitors();
         cachePolicy.stopWatching();
         _ownedPlayer = null;
         videoController = null;
@@ -742,8 +767,7 @@ abstract class _PlayerPlaybackController with Store {
   void _cleanupEnhancementMonitors() {
     _viewportDebounce?.cancel();
     _viewportDebounce = null;
-    _dropFrameTimer?.cancel();
-    _dropFrameTimer = null;
+    _stopDropFrameMonitor();
     unawaited(_videoParamsSub?.cancel());
     _videoParamsSub = null;
     _detachVideoRectListener();
@@ -758,76 +782,117 @@ abstract class _PlayerPlaybackController with Store {
     }
     _viewportPhysicalWidth = width;
     _viewportPhysicalHeight = height;
-    if (superResolutionMode == SuperResolutionMode.off) {
+    final owner = _ownedPlayer;
+    if (owner == null || owner.requestedMode == SuperResolutionMode.off) {
       return;
     }
-    final player = mediaPlayer;
-    if (player == null) return;
     _viewportDebounce?.cancel();
     _viewportDebounce = Timer(const Duration(milliseconds: 250), () {
-      if (!isCurrentPlayer(player) ||
-          superResolutionMode == SuperResolutionMode.off) {
-        return;
+      if (isCurrentPlayer(owner.player) &&
+          owner.requestedMode != SuperResolutionMode.off) {
+        unawaited(_refreshEnhancement(owner));
       }
-      unawaited(setShader(superResolutionMode, player: player));
     });
   }
 
-  void _syncDropFrameMonitor(Player player, {required bool active}) {
-    _dropFrameTimer?.cancel();
-    _dropFrameTimer = null;
-    _lastSampledDropCount = debug.droppedFrames;
-    _consecutiveHighDropWindows = 0;
-    if (!active) return;
+  void _stopDropFrameMonitor() {
+    _dropFrameMonitor?.stop();
+    _dropFrameMonitor = null;
+    for (final subscription in _dropFrameSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _dropFrameSubscriptions.clear();
+  }
 
-    _dropFrameTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      if (!isCurrentPlayer(player)) {
-        timer.cancel();
-        return;
-      }
-      if (!playing || isBuffering) {
-        _lastSampledDropCount = debug.droppedFrames;
-        return;
-      }
-      final currentDrops = debug.droppedFrames;
-      final delta = math.max(0, currentDrops - _lastSampledDropCount);
-      _lastSampledDropCount = currentDrops;
-      if (delta >= 18) {
-        _consecutiveHighDropWindows++;
-      } else {
-        _consecutiveHighDropWindows = 0;
-      }
-      final autoDowngrade = GStorage.getSetting<bool>(
-        SettingsKeys.superResolutionAutoDowngrade,
-      );
-      final nextMode = evaluateAutoDowngradeMode(
-        currentMode: superResolutionMode,
-        droppedDeltaInWindow: delta,
-        consecutiveHighDropWindows: _consecutiveHighDropWindows,
-        autoDowngradeEnabled: autoDowngrade,
-      );
-      if (nextMode != null) {
-        _consecutiveHighDropWindows = 0;
-        unawaited(setShader(nextMode, player: player));
-        if (!_dropDowngradeNotified) {
-          _dropDowngradeNotified = true;
-          KazumiDialog.showToast(
-            message: nextMode == SuperResolutionMode.off
-                ? '检测到持续丢帧，已自动关闭超分辨率以保证流畅播放'
-                : '检测到持续丢帧，已自动切换为超分辨率效率档',
-          );
+  void _startDropFrameMonitor(_OwnedPlayer owner, VideoEnhancementPlan plan) {
+    if (plan.shaderFiles.isEmpty &&
+        plan.targetOutputSize == null &&
+        plan.mpvProperties['deband'] != 'yes') {
+      return;
+    }
+
+    final player = owner.player;
+    final pp = player.platform as NativePlayer;
+    const key = SettingsKeys.superResolutionAutoDowngrade;
+    final monitor = _dropFrameMonitor = EnhancementFrameDropMonitor(
+      isTelevision: PlatformEnvironmentService.isTelevision,
+      mode: plan.mode,
+      readDroppedFrames: () => debug.droppedFrames,
+      readDelayedFrames: () async {
+        final value = await pp.getProperty(
+          'vo-delayed-frame-count',
+          waitForInitialization: false,
+        );
+        return int.tryParse(value.trim());
+      },
+      onDowngrade: (nextMode) async {
+        if (!isCurrentPlayer(player) ||
+            !player.state.playing ||
+            player.state.buffering ||
+            !GStorage.getSetting(key)) {
+          return;
         }
-      }
-    });
+        await setShader(nextMode, player: player);
+        if (!isCurrentPlayer(player) ||
+            owner.requestedMode != nextMode ||
+            superResolutionMode != nextMode ||
+            _dropDowngradeNotified) {
+          return;
+        }
+        _dropDowngradeNotified = true;
+        KazumiDialog.showToast(
+          message: nextMode == SuperResolutionMode.off
+              ? '检测到持续丢帧，已自动关闭超分辨率以保证流畅播放'
+              : '检测到持续丢帧，已自动切换为超分辨率效率档',
+        );
+      },
+    );
+
+    void update({bool? playing, bool? buffering}) {
+      if (!identical(_dropFrameMonitor, monitor)) return;
+      monitor.update(
+        playing: playing ?? player.state.playing,
+        buffering: buffering ?? player.state.buffering,
+        enabled: GStorage.getSetting(key),
+      );
+    }
+
+    // 暂停与恢复都可能落在同一个采样间隔，必须响应每次状态变化。
+    _dropFrameSubscriptions.addAll([
+      player.stream.playing.listen((value) => update(playing: value)),
+      player.stream.buffering.listen((value) => update(buffering: value)),
+      GStorage.watchSettings([key]).listen((_) {
+        monitor.stop();
+        update();
+      }),
+    ]);
+    update();
   }
 
   Future<void> refreshSuperResolution() async {
-    await setShader(superResolutionMode);
+    final owner = _ownedPlayer;
+    if (owner != null) await _refreshEnhancement(owner);
   }
 
   Future<void> setShader(SuperResolutionMode mode, {Player? player}) async {
-    final currentPlayer = player ?? mediaPlayer;
-    if (currentPlayer == null) return;
+    final owner = _ownedPlayer;
+    if (owner == null || (player != null && !isCurrentPlayer(player))) return;
+    owner.requestedMode = mode;
+    await _refreshEnhancement(owner);
+  }
+
+  Future<void> _refreshEnhancement(_OwnedPlayer owner) async {
+    if (!isCurrentPlayer(owner.player)) return;
+    final mode = owner.requestedMode;
+    final isTelevision = PlatformEnvironmentService.isTelevision;
+    if (isTelevision &&
+        mode != SuperResolutionMode.off &&
+        (_sourceWidth <= 0 || _sourceHeight <= 0)) {
+      // 等解码器首次报告有效尺寸，再决定是否需要超分。
+      owner.requestedPlan = null;
+      superResolutionMode = mode;
+      return;
+    }
     try {
       final profile = SuperResolutionContentProfile.fromStorageValue(
         GStorage.getSetting<int>(SettingsKeys.superResolutionContentProfile),
@@ -849,7 +914,7 @@ abstract class _PlayerPlaybackController with Store {
         upscaleOutputEnabled: upscaleOutputEnabled,
         sharpenEnabled: sharpenEnabled,
         isDesktop: isDesktop(),
-        isTelevision: PlatformEnvironmentService.isTelevision,
+        isTelevision: isTelevision,
         sourceWidth: _sourceWidth,
         sourceHeight: _sourceHeight,
         viewportPhysicalWidth: _viewportPhysicalWidth,
@@ -857,60 +922,82 @@ abstract class _PlayerPlaybackController with Store {
         videoRenderer: _activeVideoRenderer,
       );
 
-      var pp = currentPlayer.platform as NativePlayer;
-      await pp.waitForPlayerInitialization;
-      await pp.waitForVideoControllerInitializationIfAttached;
-      if (!identical(mediaPlayer, currentPlayer)) {
+      if (owner.matchesRequestedPlan(plan)) {
+        await owner.pendingEnhancement;
         return;
       }
+      _stopDropFrameMonitor();
+      owner.requestedPlan = plan;
+      final write = owner.enhancementWrites.run(
+        () => _applyEnhancement(owner, plan),
+      );
+      owner.pendingEnhancement = write;
+      await write;
+    } catch (e) {
+      KazumiLogger().w('PlayerController: failed to set shader', error: e);
+    }
+  }
+
+  Future<void> _applyEnhancement(
+    _OwnedPlayer owner,
+    VideoEnhancementPlan plan,
+  ) async {
+    bool isCurrent() =>
+        isCurrentPlayer(owner.player) && identical(owner.requestedPlan, plan);
+    if (!isCurrent()) return;
+    try {
+      final pp = owner.player.platform as NativePlayer;
+      await pp.waitForPlayerInitialization;
+      await pp.waitForVideoControllerInitializationIfAttached;
+      if (!isCurrent()) return;
 
       for (final entry in plan.mpvProperties.entries) {
+        if (owner.appliedProperties[entry.key] == entry.value) continue;
         await pp.setProperty(entry.key, entry.value);
-        if (!isCurrentPlayer(currentPlayer)) return;
+        owner.appliedProperties[entry.key] = entry.value;
+        if (!isCurrent()) return;
       }
-
-      if (plan.shaderFiles.isEmpty) {
-        await pp.command(['change-list', 'glsl-shaders', 'clr', '']);
-      } else {
+      if (!listEquals(owner.appliedShaders, plan.shaderFiles)) {
+        final shaders = plan.shaderFiles;
         await pp.command([
           'change-list',
           'glsl-shaders',
-          'set',
-          buildShadersAbsolutePath(
-            shaderAssetService.shadersDirectory.path,
-            plan.shaderFiles,
-          ),
+          shaders.isEmpty ? 'clr' : 'set',
+          shaders.isEmpty
+              ? ''
+              : buildShadersAbsolutePath(
+                  shaderAssetService.shadersDirectory.path,
+                  shaders,
+                ),
         ]);
+        owner.appliedShaders = shaders;
+        if (!isCurrent()) return;
       }
-      if (!isCurrentPlayer(currentPlayer)) return;
-
+      var resized = true;
       try {
         await videoController?.setSize(
           width: plan.targetOutputSize?.width,
           height: plan.targetOutputSize?.height,
         );
       } catch (e) {
+        resized = false;
         KazumiLogger().w(
           'PlayerController: failed to resize output surface',
           error: e,
         );
       }
-
-      // 命令等待期间可能切集，旧播放器不得覆盖新会话的超分状态。
-      if (!isCurrentPlayer(currentPlayer)) return;
-      superResolutionMode = mode;
+      if (!isCurrent()) return;
+      if (!resized) owner.requestedPlan = null; // 下次刷新可重试输出尺寸。
+      superResolutionMode = plan.mode;
       activeEnhancementSummary = plan.activeSummary;
       debug.updateEnhancementTelemetry(
         summary: plan.activeSummary,
         shaders: plan.shaderFiles.join(', '),
       );
-      _syncDropFrameMonitor(
-        currentPlayer,
-        active:
-            mode != SuperResolutionMode.off && !plan.skippedForHighResSource,
-      );
-    } catch (e) {
-      KazumiLogger().w('PlayerController: failed to set shader', error: e);
+      _startDropFrameMonitor(owner, plan);
+    } catch (_) {
+      if (isCurrent()) owner.requestedPlan = null;
+      rethrow;
     }
   }
 

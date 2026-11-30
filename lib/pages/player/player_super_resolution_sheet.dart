@@ -35,7 +35,7 @@ Future<void> showPlayerSuperResolutionSheet(
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: '关闭 4K 超分增强面板',
+      barrierLabel: isTv ? '关闭超分增强面板' : '关闭 4K 超分增强面板',
       barrierColor: Colors.black.withValues(alpha: 0.54),
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
@@ -164,6 +164,7 @@ class _PlayerSuperResolutionPanelState
 
   @override
   Widget build(BuildContext context) {
+    final isTv = PlatformEnvironmentService.isTelevision;
     final playback = widget.playerController.playback;
     final debug = widget.playerController.debug;
 
@@ -186,7 +187,7 @@ class _PlayerSuperResolutionPanelState
                   ),
                 ),
               ),
-            _buildHeader(),
+            _buildHeader(isTv),
             Expanded(
               child: Observer(
                 builder: (context) {
@@ -197,6 +198,7 @@ class _PlayerSuperResolutionPanelState
                   final outW = debug.outputWidth;
                   final outH = debug.outputHeight;
                   final isActive = mode != SuperResolutionMode.off;
+                  final canDeband = !isTv || mode == SuperResolutionMode.quality;
 
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -222,7 +224,8 @@ class _PlayerSuperResolutionPanelState
                       const SizedBox(height: 8),
                       for (final option in SuperResolutionMode.values) ...[
                         _buildModeCard(
-                          option: option,
+                          label: option.displayLabel(isTv),
+                          description: option.displayDescription(isTv),
                           selected: option == mode,
                           onTap: () => unawaited(widget.onSelectMode(option)),
                         ),
@@ -240,23 +243,28 @@ class _PlayerSuperResolutionPanelState
                       const SizedBox(height: 8),
                       _buildProfileSelector(playback.currentMediaKind.label),
                       const SizedBox(height: 10),
-                      _buildSwitchTile(
-                        title: '细节锐化增强（Adaptive Sharpen）',
-                        subtitle: '在超分放大后强化边缘与纹理清晰度（影视实时感最明显）',
-                        value: _sharpenEnabled,
-                        onChanged: (v) => unawaited(
-                          _toggleSetting(
-                            SettingsKeys.superResolutionSharpenEnabled,
-                            v,
-                            (val) => _sharpenEnabled = val,
+                      if (!isTv) ...[
+                        _buildSwitchTile(
+                          title: '细节锐化增强（Adaptive Sharpen）',
+                          subtitle: '在超分放大后强化边缘与纹理清晰度（影视实时感最明显）',
+                          value: _sharpenEnabled,
+                          onChanged: (v) => unawaited(
+                            _toggleSetting(
+                              SettingsKeys.superResolutionSharpenEnabled,
+                              v,
+                              (val) => _sharpenEnabled = val,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
+                        const SizedBox(height: 8),
+                      ],
                       _buildSwitchTile(
                         title: '低码率去色带（Deband）',
-                        subtitle: '减轻暗场色块与压缩断层，不损失轮廓锐度',
-                        value: _debandEnabled,
+                        subtitle: isTv
+                            ? '仅在 4K 质量档生效，可减轻暗场色带'
+                            : '减轻暗场色块与压缩断层，不损失轮廓锐度',
+                        enabled: canDeband,
+                        value: canDeband && _debandEnabled,
                         onChanged: (v) => unawaited(
                           _toggleSetting(
                             SettingsKeys.superResolutionDebandEnabled,
@@ -267,8 +275,10 @@ class _PlayerSuperResolutionPanelState
                       ),
                       const SizedBox(height: 8),
                       _buildSwitchTile(
-                        title: '强制 4K 渲染输出（最高 3840×2160）',
-                        subtitle: '窗口/1080P屏也以 4K 超采样渲染；片源本身为 4K 时自动跳过',
+                        title: isTv ? '按播放区域放大输出' : '强制 4K 渲染输出（最高 3840×2160）',
+                        subtitle: isTv
+                            ? '需要放大时才启用超分滤镜。效率档最高 2560×1440，质量档最高 3840×2160。'
+                            : '窗口/1080P屏也以 4K 超采样渲染；片源本身为 4K 时自动跳过',
                         value: _upscaleOutputEnabled,
                         onChanged: (v) => unawaited(
                           _toggleSetting(
@@ -300,7 +310,7 @@ class _PlayerSuperResolutionPanelState
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(bool isTv) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       decoration: const BoxDecoration(
@@ -310,31 +320,33 @@ class _PlayerSuperResolutionPanelState
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: _SrPalette.tungstenTint,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: _SrPalette.tungsten.withValues(alpha: 0.5),
+          if (!isTv) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: _SrPalette.tungstenTint,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: _SrPalette.tungsten.withValues(alpha: 0.5),
+                ),
+              ),
+              child: const Text(
+                '4K',
+                style: TextStyle(
+                  color: _SrPalette.tungsten,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-            child: const Text(
-              '4K',
-              style: TextStyle(
-                color: _SrPalette.tungsten,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Expanded(
+            const SizedBox(width: 8),
+          ],
+          Expanded(
             child: Text(
-              '本地 4K 超分增强',
+              isTv ? '本地超分增强' : '本地 4K 超分增强',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
+              style: const TextStyle(
                 color: _SrPalette.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -436,7 +448,8 @@ class _PlayerSuperResolutionPanelState
   }
 
   Widget _buildModeCard({
-    required SuperResolutionMode option,
+    required String label,
+    required String description,
     required bool selected,
     required VoidCallback onTap,
   }) {
@@ -472,7 +485,7 @@ class _PlayerSuperResolutionPanelState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      option.label,
+                      label,
                       style: TextStyle(
                         color: selected
                             ? _SrPalette.tungsten
@@ -483,7 +496,7 @@ class _PlayerSuperResolutionPanelState
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      option.description,
+                      description,
                       style: const TextStyle(
                         color: _SrPalette.textSecondary,
                         fontSize: 12,
@@ -527,6 +540,7 @@ class _PlayerSuperResolutionPanelState
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool enabled = true,
   }) {
     return Material(
       color: _SrPalette.surface,
@@ -542,8 +556,8 @@ class _PlayerSuperResolutionPanelState
         activeTrackColor: _SrPalette.tungstenTint,
         title: Text(
           title,
-          style: const TextStyle(
-            color: _SrPalette.textPrimary,
+          style: TextStyle(
+            color: enabled ? _SrPalette.textPrimary : _SrPalette.textMuted,
             fontSize: 13,
             fontWeight: FontWeight.w500,
           ),
@@ -556,7 +570,7 @@ class _PlayerSuperResolutionPanelState
           ),
         ),
         value: value,
-        onChanged: onChanged,
+        onChanged: enabled ? onChanged : null,
       ),
     );
   }

@@ -11,6 +11,7 @@ import 'package:kazumi/pages/settings/low_memory_mode_settings.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/utils/device.dart';
 
@@ -246,6 +247,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isTv = PlatformEnvironmentService.isTelevision;
     return SettingsDetailScaffold(
       title: const Text('播放设置'),
       body: SettingsList(
@@ -299,16 +301,18 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 ),
               ],
               SettingsTile(
-                leading: Icons.four_k_rounded,
+                leading: isTv ? Icons.auto_awesome_rounded : Icons.four_k_rounded,
                 onPressed: (_) async {
                   await context.pushNamed('/settings/player/super');
                   if (mounted) {
                     setState(_loadSettingsFromStorage);
                   }
                 },
-                title: Text('4K 超分辨率与画质增强'),
+                title: Text(isTv ? '超分辨率与画质增强' : '4K 超分辨率与画质增强'),
                 description: Text(
-                  '当前：${defaultSuperResolutionMode.label} · 可将 1080P 实时超分至 4K',
+                  isTv
+                      ? '默认档位 · ${defaultSuperResolutionMode.displayLabel(isTv)}'
+                      : '当前：${defaultSuperResolutionMode.label} · 可将 1080P 实时超分至 4K',
                 ),
               ),
             ],

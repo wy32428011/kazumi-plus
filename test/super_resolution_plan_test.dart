@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/media/media_models.dart';
@@ -8,6 +9,7 @@ import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/player/player_super_resolution_sheet.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/player/audio_controller.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
@@ -21,6 +23,31 @@ class _TestPathProvider extends PathProviderPlatform {
   @override
   Future<String?> getApplicationSupportPath() async => path;
 }
+
+VideoEnhancementPlan _tvPlan({
+  SuperResolutionMode mode = SuperResolutionMode.quality,
+  MediaKind kind = MediaKind.movie,
+  int sourceWidth = 1920,
+  int sourceHeight = 1080,
+  int viewportWidth = 3840,
+  int viewportHeight = 2160,
+  bool upscale = true,
+  bool deband = true,
+  String renderer = 'gpu',
+}) => buildVideoEnhancementPlan(
+  mode: mode,
+  profile: SuperResolutionContentProfile.auto,
+  mediaKind: kind,
+  debandEnabled: deband,
+  upscaleOutputEnabled: upscale,
+  isDesktop: false,
+  isTelevision: true,
+  sourceWidth: sourceWidth,
+  sourceHeight: sourceHeight,
+  viewportPhysicalWidth: viewportWidth,
+  viewportPhysicalHeight: viewportHeight,
+  videoRenderer: renderer,
+);
 
 void main() {
   group('resolveEnhancementContent', () {
@@ -288,27 +315,7 @@ void main() {
       expect(desktopQualityPlan.targetOutputSize, (width: 3840, height: 2160));
     });
 
-    test('selects FSR/FSRCNNX with optional adaptive-sharpen for tv/movie', () {
-      final tvPlan = buildVideoEnhancementPlan(
-        mode: SuperResolutionMode.efficiency,
-        profile: SuperResolutionContentProfile.auto,
-        mediaKind: MediaKind.movie,
-        debandEnabled: true,
-        upscaleOutputEnabled: true,
-        sharpenEnabled: true,
-        isDesktop: false,
-        isTelevision: true,
-        sourceWidth: 1920,
-        sourceHeight: 1080,
-        viewportPhysicalWidth: 3840,
-        viewportPhysicalHeight: 2160,
-      );
-      expect(tvPlan.resolvedContent, ResolvedEnhancementContent.liveAction);
-      expect(tvPlan.shaderFiles, ['FSR.glsl', 'adaptive-sharpen.glsl']);
-      expect(tvPlan.activeSummary, '4K 影视·效率');
-      expect(tvPlan.mpvProperties['scale'], 'bilinear');
-      expect(tvPlan.targetOutputSize, (width: 3840, height: 2160));
-
+    test('keeps optional sharpening for desktop and handheld live action', () {
       final desktopQualityNoSharpen = buildVideoEnhancementPlan(
         mode: SuperResolutionMode.quality,
         profile: SuperResolutionContentProfile.auto,
@@ -423,6 +430,99 @@ void main() {
     });
   });
 
+  group('Android TV super resolution', () {
+    test('quality to efficiency releases the 4K output and heavy shaders', () {
+      for (final kind in MediaKind.values) {
+        final quality = _tvPlan(kind: kind);
+        expect(quality.targetOutputSize, (width: 3840, height: 2160));
+        expect(quality.shaderFiles, [
+          kind == MediaKind.anime
+              ? 'Anime4K_Upscale_CNN_x2_S.glsl'
+              : 'FSR.glsl',
+        ]);
+        expect(quality.mpvProperties['deband'], 'yes');
+
+        final efficiency = _tvPlan(
+          kind: kind,
+          mode: SuperResolutionMode.efficiency,
+        );
+        expect(efficiency.targetOutputSize, (width: 2560, height: 1440));
+        expect(efficiency.shaderFiles, ['FSR.glsl']);
+        expect(efficiency.mpvProperties['deband'], 'no');
+      }
+      expect(_tvPlan(deband: false).mpvProperties['deband'], 'no');
+    });
+
+    test('neither mode supersamples a 1080p or unmeasured viewport', () {
+      for (final mode in [
+        SuperResolutionMode.efficiency,
+        SuperResolutionMode.quality,
+      ]) {
+        for (final viewport in [(1920, 1080), (3840, 0), (0, 2160)]) {
+          final plan = _tvPlan(
+            mode: mode,
+            viewportWidth: viewport.$1,
+            viewportHeight: viewport.$2,
+          );
+          expect(plan.targetOutputSize, isNull);
+          expect(plan.shaderFiles, isEmpty);
+        }
+      }
+    });
+
+    test(
+      'fits the visible height for 4:3 video and the preset pixel budget',
+      () {
+        final smallViewport = _tvPlan(
+          sourceWidth: 1440,
+          sourceHeight: 1080,
+          viewportWidth: 3840,
+          viewportHeight: 1200,
+        );
+        expect(smallViewport.targetOutputSize, (width: 1600, height: 1200));
+        final efficient = _tvPlan(
+          mode: SuperResolutionMode.efficiency,
+          sourceWidth: 1440,
+          sourceHeight: 1080,
+        );
+        expect(efficient.targetOutputSize, (width: 1920, height: 1440));
+        final cinema = _tvPlan(sourceWidth: 1920, sourceHeight: 804);
+        expect(cinema.targetOutputSize, (width: 3840, height: 1608));
+        expect(_tvPlan(sourceWidth: 1280, sourceHeight: 720).targetOutputSize, (
+          width: 2560,
+          height: 1440,
+        ));
+      },
+    );
+
+    test('fractional anime upscale avoids the 2x CNN intermediate', () {
+      final plan = _tvPlan(
+        kind: MediaKind.anime,
+        sourceWidth: 2560,
+        sourceHeight: 1440,
+      );
+      expect(plan.targetOutputSize, (width: 3840, height: 2160));
+      expect(plan.shaderFiles, ['FSR.glsl']);
+    });
+
+    test('preserves off, native 4K, embedded and disabled output paths', () {
+      for (final plan in [
+        _tvPlan(mode: SuperResolutionMode.off),
+        _tvPlan(sourceWidth: 3840, sourceHeight: 1608),
+        _tvPlan(renderer: 'mediacodec_embed'),
+        _tvPlan(upscale: false),
+        _tvPlan(sourceWidth: 0, sourceHeight: 0),
+      ]) {
+        expect(plan.targetOutputSize, isNull);
+        expect(plan.shaderFiles, isEmpty);
+      }
+      expect(
+        _tvPlan(sourceWidth: 3840, sourceHeight: 1608).skippedForHighResSource,
+        isTrue,
+      );
+    });
+  });
+
   group('evaluateAutoDowngradeMode', () {
     test('downgrades quality -> efficiency -> off after consecutive high drops', () {
       expect(
@@ -491,6 +591,55 @@ void main() {
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
+    });
+
+    testWidgets('TV remote changes mode and enables quality-only debanding', (
+      tester,
+    ) async {
+      final originalFactor = PlatformEnvironmentService.formFactor;
+      PlatformEnvironmentService.setFormFactorForTesting(
+        AppDeviceFormFactor.television,
+      );
+      addTearDown(
+        () => PlatformEnvironmentService.setFormFactorForTesting(originalFactor),
+      );
+      await tester.binding.setSurfaceSize(const Size(1280, 1080));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controls = PlayerControlsController(
+        shaderAssetService: ShaderAssetService(),
+        audioController: AudioController(),
+      );
+      addTearDown(controls.dispose);
+      controls.playback.superResolutionMode = SuperResolutionMode.efficiency;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlayerSuperResolutionPanel(
+              playerController: controls,
+              onSelectMode: (mode) async {
+                controls.playback.superResolutionMode = mode;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final efficiency = find.text('效率档');
+      final deband = find.widgetWithText(SwitchListTile, '低码率去色带（Deband）');
+      expect(find.text('按播放区域放大输出'), findsOneWidget);
+      expect(find.textContaining('最高 2560×1440'), findsOneWidget);
+      expect(find.textContaining('Adaptive Sharpen'), findsNothing);
+      expect(tester.widget<SwitchListTile>(deband).onChanged, isNull);
+
+      Focus.of(tester.element(efficiency)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controls.playback.superResolutionMode, SuperResolutionMode.quality);
+      expect(tester.widget<SwitchListTile>(deband).onChanged, isNotNull);
     });
 
     testWidgets(

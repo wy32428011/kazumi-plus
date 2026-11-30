@@ -924,7 +924,11 @@ class _PlayerItemState extends State<PlayerItem>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('启用超分辨率（质量档）可能会造成设备卡顿，是否继续？'),
+                    Text(
+                      PlatformEnvironmentService.isTelevision
+                          ? '${mode.displayLabel(true)}可能导致播放卡顿。仍要启用吗？'
+                          : '启用超分辨率（质量档）可能会造成设备卡顿，是否继续？',
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1820,12 +1824,11 @@ class _PlayerItemState extends State<PlayerItem>
                   videoPageController.resumePending ||
                   videoPageController.errorMessage != null;
               return TvSelect<SuperResolutionMode>(
-                label: '4K 超分',
+                label: '超分',
                 value: playerController.playback.superResolutionMode,
-                options: const [
-                  (SuperResolutionMode.off, '关闭'),
-                  (SuperResolutionMode.efficiency, '4K 效率档'),
-                  (SuperResolutionMode.quality, '4K 质量档'),
+                options: [
+                  for (final mode in SuperResolutionMode.values)
+                    (mode, mode.displayLabel(true)),
                 ],
                 onChanged: disabled
                     ? null

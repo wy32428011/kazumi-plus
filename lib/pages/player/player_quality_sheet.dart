@@ -432,6 +432,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     BuildContext context,
     PlayerControlsController controls,
   ) {
+    final isTv = PlatformEnvironmentService.isTelevision;
     final selectHandler =
         onSuperResolutionSelected ?? (mode) => controls.setShader(mode);
     return Observer(
@@ -461,16 +462,16 @@ class PlayerSourceQualityPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
-                    Icons.four_k_rounded,
+                  Icon(
+                    isTv ? Icons.auto_awesome_rounded : Icons.four_k_rounded,
                     size: 18,
                     color: _DarkroomPalette.tungsten,
                   ),
                   const SizedBox(width: 6),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      '本地 4K 超分增强',
-                      style: TextStyle(
+                      isTv ? '本地超分增强' : '本地 4K 超分增强',
+                      style: const TextStyle(
                         color: _DarkroomPalette.textPrimary,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -514,20 +515,16 @@ class PlayerSourceQualityPanel extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  for (var i = 0; i < SuperResolutionMode.values.length; i++)
-                    ...[
-                      if (i > 0) const SizedBox(width: 8),
-                      Expanded(
-                        child: _SuperResolutionSegmentButton(
-                          label: SuperResolutionMode.values[i].label,
-                          selected:
-                              activeMode == SuperResolutionMode.values[i],
-                          onTap: () => unawaited(
-                            selectHandler(SuperResolutionMode.values[i]),
-                          ),
-                        ),
+                  for (final (i, mode) in SuperResolutionMode.values.indexed) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: _SuperResolutionSegmentButton(
+                        label: mode.displayLabel(isTv),
+                        selected: activeMode == mode,
+                        onTap: () => unawaited(selectHandler(mode)),
                       ),
-                    ],
+                    ),
+                  ],
                 ],
               ),
             ],
