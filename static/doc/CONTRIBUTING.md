@@ -1,6 +1,6 @@
-# 贡献指引
+# Kazumi Plus 贡献指南
 
-欢迎您提交 Pull Request 来一起建设这个项目！
+欢迎您提交 Pull Request 参与 Kazumi Plus 开发。项目使用的 Flutter SDK 版本见 [pubspec.yaml](../../pubspec.yaml)。
 
 在开始之前, 请先阅读这份指引, 以保障审阅者和您之间的协作效率。
 
@@ -18,8 +18,8 @@
 
 ```bash
 # 克隆仓库
-git clone https://github.com/Predidit/Kazumi.git
-cd Kazumi
+git clone --branch codex/media-channels https://github.com/wy32428011/kazumi-plus.git
+cd kazumi-plus
 
 # 检查 Flutter SDK 状态并下载相关包
 flutter doctor -v
@@ -109,8 +109,7 @@ fix(network): fix proxy issues
 
 ### 推送 PR 之后
 
-KiloCode Bot 会对您的 PR 和改动先进行检查。如果出现了问题, 您需要进行修复。
-当检查通过、没有合并冲突且审查者没有其他意见时, PR 会被合并。
+提交后，请查看 Pull Request 的检查结果和审查意见，并按反馈更新分支。
 
 如果最终 PR 未被接受合并, 通常可能是因为该实现有以下问题之一: 
 - 这个实现的性能开销无法接受。

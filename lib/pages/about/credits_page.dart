@@ -14,18 +14,20 @@ class CreditsPage extends StatelessWidget {
         body: AboutContent(
           children: [
             ContentSection.group(
-              title: '贡献',
+              title: '项目贡献',
+              description: 'Kazumi Plus 基于 Kazumi 开发，感谢上游项目及其贡献者。',
               children: const [
                 AboutLinkTile(
                   icon: Icons.people_outline_rounded,
-                  title: '贡献者',
+                  title: 'Kazumi Plus 贡献者',
                   url: '${ApiEndpoints.sourceUrl}/graphs/contributors',
                 ),
                 AboutLinkTile(
                   icon: Icons.brush_rounded,
-                  title: '图标作者',
-                  subtitle: 'Pixiv',
-                  url: ApiEndpoints.iconUrl,
+                  title: '项目图标',
+                  subtitle: '查看 Kazumi Plus 几何图标的生成脚本',
+                  url:
+                      '${ApiEndpoints.sourceFilesUrl}/scripts/generate_plus_icons.ps1',
                 ),
               ],
             ),

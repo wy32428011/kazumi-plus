@@ -57,6 +57,7 @@ class PlayerItemPanel extends StatefulWidget {
     required this.showVideoInfo,
     required this.showSyncPlayPanel,
     required this.pauseForTimedShutdown,
+    this.onOpenSkipSettings,
     this.disableAnimations = false,
   });
 
@@ -85,6 +86,7 @@ class PlayerItemPanel extends StatefulWidget {
   final VoidCallback showVideoInfo;
   final VoidCallback showSyncPlayPanel;
   final VoidCallback pauseForTimedShutdown;
+  final VoidCallback? onOpenSkipSettings;
   final bool disableAnimations;
 
   @override
@@ -1087,6 +1089,11 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                       label: '弹幕切换',
                     ),
                   if (compact && _danmaku != null) _danmakuSettingsMenuItem,
+                  if (widget.onOpenSkipSettings != null)
+                    KazumiMenuItem(
+                      onPressed: widget.onOpenSkipSettings!,
+                      label: '跳过片头/片尾',
+                    ),
                   KazumiMenuItem(
                     onPressed: widget.showVideoInfo,
                     label: '视频详情',

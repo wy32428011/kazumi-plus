@@ -137,6 +137,9 @@ void main() {
         'all',
         'f1',
         'basketball',
+        'football',
+        'tennis',
+        'general_sports',
       ]);
       for (final otherCategory in ['action', 'cn']) {
         expect(

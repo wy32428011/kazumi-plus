@@ -44,6 +44,55 @@ const _rows = {
     (119238, 19, '先发五虎 第二季', 8, 'basketball'),
     (72500, 19, '比尔·拉塞尔：传奇中锋', 2, 'basketball'),
   ],
+  'ikun': [
+    (36601, 20, '一级方程式：疾速争胜第一季', 10, 'f1'),
+    (36597, 20, '一级方程式：疾速争胜第二季', 10, 'f1'),
+    (36598, 20, '一级方程式：疾速争胜第三季', 10, 'f1'),
+    (41705, 20, '一级方程式：疾速争胜第四季', 10, 'f1'),
+    (46923, 20, '一级方程式：疾速争胜第五季', 10, 'f1'),
+    (53000, 20, '一级方程式：疾速争胜第六季', 10, 'f1'),
+    (60809, 20, '先发五虎', 10, 'basketball'),
+    (49129, 20, '斯蒂芬·库里：不容小觑', 1, 'basketball'),
+    (66880, 20, '体坛秘史：AND1的兴衰', 1, 'basketball'),
+    (52959, 20, '梅西的世界杯：传奇崛起', 4, 'football'),
+    (50121, 20, '梅西降临：美国足球新时代', 6, 'football'),
+    (49995, 20, '贝克汉姆', 4, 'football'),
+    (45999, 20, '破发点：大满贯之路', 10, 'tennis'),
+    (51683, 20, '破发点：大满贯之路第二季', 6, 'tennis'),
+    (48643, 20, '环法自行车赛：逆风飞驰', 8, 'general_sports'),
+    (64413, 20, '环法自行车赛：逆风飞驰第三季', 8, 'general_sports'),
+    (29039, 20, '徒手攀岩', 1, 'general_sports'),
+  ],
+  'jinying': [
+    (44073, 16, '最后的舞动', 10, 'basketball'),
+    (54780, 16, '扬尼斯：传奇之旅', 1, 'basketball'),
+    (46826, 16, '欢迎来到雷克瑟姆 第一季', 18, 'football'),
+    (46729, 16, '欢迎来到雷克瑟姆 第二季', 15, 'football'),
+    (59359, 16, '欢迎来到雷克瑟姆 第三季', 8, 'football'),
+    (38227, 16, '内马尔：完美乱局', 3, 'football'),
+    (39847, 16, '马拉多纳', 1, 'football'),
+    (60614, 16, '费德勒 最后的12天', 1, 'tennis'),
+    (78182, 16, '卡洛斯·阿尔卡拉斯：我的网球之道', 3, 'tennis'),
+    (60201, 16, '环法自行车赛：逆风飞驰 第二季', 8, 'general_sports'),
+    (54904, 16, '全力挥杆：高尔夫大满贯之路 第二季', 8, 'general_sports'),
+    (45293, 16, '四分卫 第一季', 8, 'general_sports'),
+    (82583, 16, '四分卫 第二季', 7, 'general_sports'),
+    (3759, 16, '征服14座高峰：凡事皆可能', 1, 'general_sports'),
+    (5942, 16, '体坛秘史：冰上曲棍球的罪与罚', 1, 'general_sports'),
+  ],
+  'ruyi': [
+    (73955, 20, '体坛秘史：拉玛·奥多姆的生死边缘', 1, 'basketball'),
+    (10252, 20, '菲戈往事：改变足坛的世纪转会', 1, 'football'),
+    (44735, 20, '小维尼修斯：足坛新星成名传', 1, 'football'),
+    (77672, 20, '体坛秘史：英国篇：利物浦的伊斯坦布尔奇迹', 1, 'football'),
+    (77191, 20, '体坛秘史：英国篇：英超传奇杰米·瓦尔迪', 1, 'football'),
+    (78168, 20, '体坛秘史：英国篇：维尼·琼斯', 1, 'football'),
+    (13957, 20, '体坛秘史：金牌门将vs 美国足协', 1, 'football'),
+    (7024, 28, '贝克汉姆：拯救我们的球队', 4, 'football'),
+    (21968, 20, '体坛秘史：人生破发点', 1, 'tennis'),
+    (13441, 20, '体坛秘史：凯特琳·詹纳', 1, 'general_sports'),
+    (45613, 20, '体坛秘史：跌落神坛的明星四分卫', 1, 'general_sports'),
+  ],
 };
 
 List<(String, String)> _expectedWorks(String topic) => [
@@ -76,8 +125,14 @@ class _SampleExecutor implements RuleRequestExecutor {
   }) async {
     final ids = (request.query['ids'] as String).split(',');
     expect(request.query['ac'], 'videolist');
-    final route = source == 'hongniu' ? 'from/hnm3u8/' : '';
-    expect(request.url, '${config.baseUrl}/api.php/provide/vod/$route');
+    final expectedUrl = switch (source) {
+      'hongniu' => '${config.baseUrl}/api.php/provide/vod/from/hnm3u8/',
+      'ikun' => '${config.baseUrl}/api.php/provide/vod/from/ikm3u8/',
+      'jinying' => '${config.baseUrl}/provide/vod/from/jinyingm3u8/',
+      'ruyi' => '${config.baseUrl}/api.php/provide/vod/from/rym3u8/',
+      _ => '${config.baseUrl}/api.php/provide/vod/',
+    };
+    expect(request.url, expectedUrl);
     return jsonEncode({
       'list': [
         for (final (id, category, title, count, _) in _rows[source]!)
@@ -149,7 +204,14 @@ void main() {
       scoringEngine: scoring,
       payloadCache: cache,
     );
-    for (final category in ['all', 'f1', 'basketball']) {
+    for (final category in [
+      'all',
+      'f1',
+      'basketball',
+      'football',
+      'tennis',
+      'general_sports',
+    ]) {
       final expected = _expectedWorks(category);
       final page = await browser.loadFederatedPage(
         kind: MediaKind.sports,
@@ -208,6 +270,31 @@ void main() {
     expect(
       nba.clusters.every((c) => c.candidates.single.streamProfile == null),
       isTrue,
+    );
+
+    final messi = await search.searchClustered(
+      kind: MediaKind.sports,
+      keyword: '梅西',
+    );
+    expect(
+      messi.clusters.map((c) => c.candidates.single.summary.ref.id),
+      unorderedEquals(['52959', '50121']),
+    );
+    final federer = await search.searchClustered(
+      kind: MediaKind.sports,
+      keyword: '费德勒',
+    );
+    expect(
+      federer.clusters.single.candidates.single.summary.ref.id,
+      '60614',
+    );
+    final tour = await search.searchClustered(
+      kind: MediaKind.sports,
+      keyword: '环法',
+    );
+    expect(
+      tour.clusters.map((c) => c.candidates.single.summary.ref.id),
+      unorderedEquals(['48643', '60201', '64413']),
     );
 
     for (final provider in catalog.providers) {

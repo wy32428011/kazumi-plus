@@ -107,6 +107,35 @@ class SemanticMediaCategory {
       label: '篮球 / NBA',
       keywords: ['篮球', 'NBA'],
     ),
+    SemanticMediaCategory(
+      id: 'football',
+      label: '足球',
+      keywords: ['足球', '英超', '世界杯', '欧冠', 'FIFA'],
+    ),
+    SemanticMediaCategory(
+      id: 'tennis',
+      label: '网球',
+      keywords: ['网球', 'ATP', 'WTA', '费德勒', '阿尔卡拉斯'],
+    ),
+    SemanticMediaCategory(
+      id: 'general_sports',
+      label: '综合体育',
+      keywords: [
+        '综合体育',
+        '自行车',
+        '环法',
+        '高尔夫',
+        '橄榄球',
+        'NFL',
+        '四分卫',
+        '攀岩',
+        '登山',
+        '冰球',
+        '曲棍球',
+        '田径',
+        '十项全能',
+      ],
+    ),
   ];
 
   static List<SemanticMediaCategory> forKind(MediaKind kind) => switch (kind) {

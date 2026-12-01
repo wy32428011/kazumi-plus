@@ -1,0 +1,62 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "ikun 体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.ikun-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://ikunzyapi.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["20"], "defaultCategoryId": "20",
+    "curatedWorks": {
+      "36601": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第一季"],
+      "36597": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第二季"],
+      "36598": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第三季"],
+      "41705": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第四季"],
+      "46923": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第五季"],
+      "53000": ["F1", "赛车", "一级方程式", "Formula 1", "Drive to Survive", "疾速争胜", "第六季"],
+      "60809": ["NBA", "篮球", "先发五虎", "先发五人", "Starting 5", "詹姆斯", "塔图姆", "爱德华兹", "巴特勒", "萨博尼斯"],
+      "49129": ["NBA", "篮球", "斯蒂芬·库里", "库里", "勇士", "Stephen Curry", "Underrated"],
+      "66880": ["NBA", "篮球", "体坛秘史", "Untold", "AND1", "街球"],
+      "52959": ["足球", "世界杯", "梅西", "阿根廷", "Messi", "FIFA"],
+      "50121": ["足球", "梅西", "迈阿密国际", "美职联", "Messi", "MLS"],
+      "49995": ["足球", "贝克汉姆", "英格兰", "曼联", "Beckham"],
+      "45999": ["网球", "ATP", "WTA", "破发点", "Break Point", "第一季"],
+      "51683": ["网球", "ATP", "WTA", "破发点", "Break Point", "第二季"],
+      "48643": ["综合体育", "自行车", "环法", "公路车", "Tour de France", "逆风飞驰", "第一季"],
+      "64413": ["综合体育", "自行车", "环法", "公路车", "Tour de France", "逆风飞驰", "第三季"],
+      "29039": ["综合体育", "攀岩", "徒手攀岩", "Free Solo", "亚历克斯·霍诺德"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://ikunzyapi.com/api.php/provide/vod/from/ikm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}

@@ -25,7 +25,7 @@ class AboutPage extends StatelessWidget {
                     AboutLinkTile(
                       icon: Icons.code_rounded,
                       title: '源代码',
-                      url: ApiEndpoints.sourceUrl,
+                      url: ApiEndpoints.sourceTreeUrl,
                     ),
                     AboutLinkTile(
                       icon: Icons.language_rounded,
@@ -38,9 +38,9 @@ class AboutPage extends StatelessWidget {
                       url: '${ApiEndpoints.sourceUrl}/issues',
                     ),
                     AboutLinkTile(
-                      icon: Icons.forum_rounded,
-                      title: 'Telegram',
-                      url: ApiEndpoints.telegramGroup,
+                      icon: Icons.folder_copy_outlined,
+                      title: 'Gitee 镜像',
+                      url: ApiEndpoints.giteeUrl,
                     ),
                   ],
                 ),
@@ -51,7 +51,7 @@ class AboutPage extends StatelessWidget {
                       icon: Icons.handshake_outlined,
                       title: '贡献指南',
                       url:
-                          '${ApiEndpoints.sourceUrl}/blob/main/static/doc/CONTRIBUTING.md',
+                          '${ApiEndpoints.sourceFilesUrl}/static/doc/CONTRIBUTING.md',
                     ),
                     const AboutLinkTile.route(
                       icon: Icons.favorite_outline_rounded,
@@ -61,7 +61,7 @@ class AboutPage extends StatelessWidget {
                     const AboutLinkTile(
                       icon: Icons.balance_rounded,
                       title: 'GPL-3.0 许可证',
-                      url: '${ApiEndpoints.sourceUrl}/blob/main/LICENSE',
+                      url: '${ApiEndpoints.sourceFilesUrl}/LICENSE',
                     ),
                     const AboutLinkTile.route(
                       icon: Icons.description_outlined,
@@ -112,7 +112,7 @@ class _ProjectHeader extends StatelessWidget {
           Semantics(
             header: true,
             child: Text(
-              'Kazumi',
+              'Kazumi Plus',
               style: theme.textTheme.displayMedium?.copyWith(
                 color: colors.primary,
                 fontWeight: FontWeight.w600,
@@ -128,7 +128,7 @@ class _ProjectHeader extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            '基于自定义规则的开源番剧应用',
+            '支持动漫、电视剧、电影与体育纪录片的开源客户端',
             style: theme.textTheme.bodyLarge,
           ),
           const SizedBox(height: 20),

@@ -11,6 +11,7 @@ import 'package:kazumi/pages/settings/low_memory_mode_settings.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
+import 'package:kazumi/services/player/skip_intro_outro_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/utils/device.dart';
@@ -41,6 +42,9 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   late bool playerDisableAnimations;
   late bool forceAdBlocker;
   late bool autoPlayNext;
+  late bool autoSkipIntroOutro;
+  late int defaultSkipIntroSeconds;
+  late int defaultSkipOutroSeconds;
   late bool backgroundPlayback;
   late bool brightnessVolumeGesture;
   late int playerButtonSkipTime;
@@ -75,6 +79,12 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     showPlayerError = GStorage.getSetting<bool>(SettingsKeys.showPlayerError);
     playerDebugMode = GStorage.getSetting<bool>(SettingsKeys.playerDebugMode);
     autoPlayNext = GStorage.getSetting<bool>(SettingsKeys.autoPlayNext);
+    autoSkipIntroOutro =
+        GStorage.getSetting<bool>(SettingsKeys.autoSkipIntroOutro);
+    defaultSkipIntroSeconds =
+        GStorage.getSetting<int>(SettingsKeys.defaultSkipIntroSeconds);
+    defaultSkipOutroSeconds =
+        GStorage.getSetting<int>(SettingsKeys.defaultSkipOutroSeconds);
     backgroundPlayback =
         GStorage.getSetting<bool>(SettingsKeys.backgroundPlayback);
     playerDisableAnimations =
@@ -219,6 +229,89 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     });
   }
 
+  Future<void> _updateDefaultSkipSeconds({required bool isIntro}) async {
+    final initial = isIntro ? defaultSkipIntroSeconds : defaultSkipOutroSeconds;
+    final picked = await _showDefaultSkipDurationDialog(
+      title: isIntro ? '默认跳过片头时长' : '默认跳过片尾时长',
+      initialSeconds: initial,
+    );
+    if (picked == null || !mounted) return;
+    final nextConfig = SkipIntroOutroConfig.clamped(
+      introSeconds: isIntro ? picked : defaultSkipIntroSeconds,
+      outroSeconds: isIntro ? defaultSkipOutroSeconds : picked,
+    );
+    await SkipIntroOutroStore.instance.setGlobalDefault(nextConfig);
+    if (!mounted) return;
+    setState(() {
+      defaultSkipIntroSeconds = nextConfig.introSeconds;
+      defaultSkipOutroSeconds = nextConfig.outroSeconds;
+    });
+  }
+
+  Future<int?> _showDefaultSkipDurationDialog({
+    required String title,
+    required int initialSeconds,
+  }) async {
+    const presets = [0, 30, 60, 90, 120, 150];
+    final controller = TextEditingController(
+      text: initialSeconds > 0 ? '$initialSeconds' : '0',
+    );
+    try {
+      return await KazumiDialog.show<int>(
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final sec in presets)
+                    ActionChip(
+                      label: Text(formatSkipSeconds(sec)),
+                      onPressed: () => KazumiDialog.dismiss(popWith: sec),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(
+                  labelText: '自定义时长（秒或 分:秒，如 90 或 1:30）',
+                  helperText: '0 表示关闭，最大 600 秒',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => KazumiDialog.dismiss(),
+              child: Text(
+                '取消',
+                style: TextStyle(color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                final parsed = parseSkipDurationInput(controller.text);
+                if (parsed == null) {
+                  KazumiDialog.showToast(message: '请输入有效秒数（如 90）或 分:秒（如 1:30）');
+                  return;
+                }
+                KazumiDialog.dismiss(popWith: parsed);
+              },
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
   double get playerControllerLayerDisappearSeconds =>
       (playerControllerLayerDisappearTime / Duration.millisecondsPerSecond)
           .clamp(_minPlayerControllerLayerDisappearSeconds,
@@ -355,6 +448,20 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 title: Text('自动连播'),
                 description: Text('当前视频播放完毕后自动播放下一集'),
                 initialValue: autoPlayNext,
+              ),
+              SettingsTile.switchTile(
+                leading: Icons.fast_forward_rounded,
+                onToggle: (value) async {
+                  autoSkipIntroOutro = value ?? !autoSkipIntroOutro;
+                  await SkipIntroOutroStore.instance
+                      .setAutoSkipEnabled(autoSkipIntroOutro);
+                  setState(() {});
+                },
+                title: const Text('自动跳过片头片尾'),
+                description: const Text(
+                  '剧集与多集纪录片自动跳过片头并在片尾切换下一集；可在播放器内按作品单独调整',
+                ),
+                initialValue: autoSkipIntroOutro,
               ),
               if (Platform.isAndroid)
                 SettingsTile.switchTile(
@@ -517,6 +624,20 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                 title: Text('跳过时长'),
                 description: Text('顶栏跳过按钮的秒数'),
                 value: Text('$playerButtonSkipTime 秒'),
+              ),
+              SettingsTile(
+                leading: Icons.skip_next_rounded,
+                onPressed: (_) => _updateDefaultSkipSeconds(isIntro: true),
+                title: const Text('默认跳过片头'),
+                description: const Text('多集作品默认片头跳过时长（单集/电影不继承全局默认值）'),
+                value: Text(formatSkipSeconds(defaultSkipIntroSeconds)),
+              ),
+              SettingsTile(
+                leading: Icons.fast_rewind_rounded,
+                onPressed: (_) => _updateDefaultSkipSeconds(isIntro: false),
+                title: const Text('默认跳过片尾'),
+                description: const Text('多集作品默认片尾提前切集时长（倒计时 3 秒可取消）'),
+                value: Text(formatSkipSeconds(defaultSkipOutroSeconds)),
               ),
               SettingsSliderTile(
                 leading: Icons.timer_rounded,

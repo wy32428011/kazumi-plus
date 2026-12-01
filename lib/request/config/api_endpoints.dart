@@ -7,14 +7,15 @@ class ApiEndpoints {
   /// 规则API级别。9 支持搜索来源模板 sourceTemplate。
   static const int apiLevel = 9;
 
-  /// 项目主页
-  static const String projectUrl = "https://kazumi.app/";
+  /// Kazumi Plus 仓库与当前发行版本所在的源码分支。
+  static const String sourceUrl = 'https://github.com/wy32428011/kazumi-plus';
+  static const String _sourceBranch = 'codex/media-channels';
+  static const String sourceTreeUrl = '$sourceUrl/tree/$_sourceBranch';
+  static const String sourceFilesUrl = '$sourceUrl/blob/$_sourceBranch';
+  static const String projectUrl = '$sourceFilesUrl/README.md';
 
-  /// Github 项目主页
-  static const String sourceUrl = "https://github.com/Predidit/Kazumi";
-
-  /// 图标作者
-  static const String iconUrl = "https://www.pixiv.net/users/66219277";
+  static const String _giteeRepository = 'ZoomEnterprise/kazumi-plus';
+  static const String giteeUrl = 'https://gitee.com/$_giteeRepository';
 
   /// 规则仓库
   static const String pluginShop =
@@ -26,7 +27,7 @@ class ApiEndpoints {
 
   /// Kazumi Plus 独立版默认发布更新源（默认指向 Gitee 发行版接口，与上游 Predidit/Kazumi 隔离）。
   static const String defaultPlusUpdateUrl =
-      'https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest';
+      'https://gitee.com/api/v5/repos/$_giteeRepository/releases/latest';
 
   /// 在线升级
   ///
@@ -129,9 +130,6 @@ class ApiEndpoints {
 
   /// Bangumi 鉴权 API
   static const String bangumiAuthAPIMirrorDomain = 'https://api.bgmapi.com';
-
-  /// Telegram 群组
-  static const String telegramGroup = 'https://t.me/kazumi_app';
 
   /// 番剧信息
   static const String bangumiInfoByID = '/v0/subjects/{0}';

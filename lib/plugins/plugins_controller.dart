@@ -107,6 +107,9 @@ abstract class _PluginsController with Store {
     'kazumi-plus.zy360-sports': 'assets/plugins/zy360-sports.json',
     'kazumi-plus.iqiyi-sports': 'assets/plugins/iqiyi-sports.json',
     'kazumi-plus.hongniu-sports': 'assets/plugins/hongniu-sports.json',
+    'kazumi-plus.ikun-sports': 'assets/plugins/ikun-sports.json',
+    'kazumi-plus.jinying-sports': 'assets/plugins/jinying-sports.json',
+    'kazumi-plus.ruyi-sports': 'assets/plugins/ruyi-sports.json',
   };
 
   // 精选目录有独立的启停/删除决定。首次提供时先尊重同站原规则的选择。
@@ -115,6 +118,8 @@ abstract class _PluginsController with Store {
     'kazumi-plus.zy360-sports': 'kazumi-plus.zy360',
     'kazumi-plus.iqiyi-sports': 'kazumi-plus.iqiyi',
     'kazumi-plus.hongniu-sports': 'kazumi-plus.hongniu',
+    'kazumi-plus.ikun-sports': 'kazumi-plus.ikun',
+    'kazumi-plus.jinying-sports': 'kazumi-plus.jinying',
   };
 
   @observable

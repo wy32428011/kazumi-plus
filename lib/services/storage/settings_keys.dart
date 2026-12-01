@@ -618,6 +618,21 @@ class SettingsKeys {
     false,
     group: SettingGroup.player,
   );
+  static const autoSkipIntroOutro = SettingKey<bool>(
+    'autoSkipIntroOutro',
+    true,
+    group: SettingGroup.player,
+  );
+  static const defaultSkipIntroSeconds = SettingKey<int>(
+    'defaultSkipIntroSeconds',
+    0,
+    group: SettingGroup.player,
+  );
+  static const defaultSkipOutroSeconds = SettingKey<int>(
+    'defaultSkipOutroSeconds',
+    0,
+    group: SettingGroup.player,
+  );
 
   static final List<SettingKey<Object?>> all = [
     hAenable,
@@ -731,6 +746,9 @@ class SettingsKeys {
     playerControllerLayerDisappearTime,
     defaultVolume,
     playerMuted,
+    autoSkipIntroOutro,
+    defaultSkipIntroSeconds,
+    defaultSkipOutroSeconds,
   ];
 
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {

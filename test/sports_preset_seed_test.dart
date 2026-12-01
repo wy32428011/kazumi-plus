@@ -33,7 +33,7 @@ void main() {
   });
 
   test(
-    'fresh install offers four sports catalogs and respects later deletion',
+    'fresh install offers seven sports catalogs and respects later deletion',
     () async {
       final controller = PluginsController();
       await controller.init();
@@ -45,6 +45,9 @@ void main() {
           'kazumi-plus.zy360-sports',
           'kazumi-plus.iqiyi-sports',
           'kazumi-plus.hongniu-sports',
+          'kazumi-plus.ikun-sports',
+          'kazumi-plus.jinying-sports',
+          'kazumi-plus.ruyi-sports',
         ]),
       );
       for (final kind in [MediaKind.movie, MediaKind.tv, MediaKind.anime]) {
@@ -66,6 +69,9 @@ void main() {
           'kazumi-plus.zy360-sports',
           'kazumi-plus.iqiyi-sports',
           'kazumi-plus.hongniu-sports',
+          'kazumi-plus.ikun-sports',
+          'kazumi-plus.jinying-sports',
+          'kazumi-plus.ruyi-sports',
         ]),
       );
     },
@@ -76,16 +82,24 @@ void main() {
     await marker.writeAsString(
       jsonEncode({
         'version': 1,
-        'ruleIds': ['kazumi-plus.modu', 'kazumi-plus.zy360'],
+        'ruleIds': [
+          'kazumi-plus.modu',
+          'kazumi-plus.zy360',
+          'kazumi-plus.ikun',
+          'kazumi-plus.jinying',
+        ],
       }),
     );
     final original =
         jsonDecode(File('assets/plugins/modu.json').readAsStringSync()) as Map;
     original['enabled'] = false;
     original['name'] = '自定义显示名';
+    final ikun =
+        jsonDecode(File('assets/plugins/ikun.json').readAsStringSync()) as Map;
+    ikun['enabled'] = false;
     await File(
       '${marker.parent.path}/plugins.json',
-    ).writeAsString(jsonEncode([original]));
+    ).writeAsString(jsonEncode([original, ikun]));
     final controller = PluginsController();
     await controller.init();
     final byId = {
@@ -94,10 +108,19 @@ void main() {
     expect(byId['kazumi-plus.modu']!.name, '自定义显示名');
     expect(byId['kazumi-plus.modu']!.enabled, isFalse);
     expect(byId['kazumi-plus.modu-sports']!.enabled, isFalse);
+    expect(byId['kazumi-plus.ikun-sports']!.enabled, isFalse);
     expect(byId.containsKey('kazumi-plus.zy360-sports'), isFalse);
+    expect(byId.containsKey('kazumi-plus.jinying-sports'), isFalse);
+    expect(byId['kazumi-plus.ruyi-sports']!.enabled, isTrue);
     expect(
       (jsonDecode(await marker.readAsString()) as Map)['ruleIds'],
-      containsAll(['kazumi-plus.modu-sports', 'kazumi-plus.zy360-sports']),
+      containsAll([
+        'kazumi-plus.modu-sports',
+        'kazumi-plus.zy360-sports',
+        'kazumi-plus.ikun-sports',
+        'kazumi-plus.jinying-sports',
+        'kazumi-plus.ruyi-sports',
+      ]),
     );
     expect(
       RuleMediaCatalogService(
@@ -106,6 +129,7 @@ void main() {
       unorderedEquals([
         'kazumi-plus.iqiyi-sports',
         'kazumi-plus.hongniu-sports',
+        'kazumi-plus.ruyi-sports',
       ]),
     );
   });
@@ -120,6 +144,9 @@ void main() {
           'kazumi-plus.zy360-sports',
           'kazumi-plus.iqiyi',
           'kazumi-plus.hongniu',
+          'kazumi-plus.ikun',
+          'kazumi-plus.jinying',
+          'kazumi-plus.ruyi-sports',
         ],
       }),
     );
@@ -134,6 +161,9 @@ void main() {
     await controller.init();
     final byId = {for (final p in controller.pluginList) p.ruleId: p};
     expect(byId.containsKey('kazumi-plus.iqiyi-sports'), isFalse);
+    expect(byId.containsKey('kazumi-plus.ikun-sports'), isFalse);
+    expect(byId.containsKey('kazumi-plus.jinying-sports'), isFalse);
+    expect(byId.containsKey('kazumi-plus.ruyi-sports'), isFalse);
     expect(byId['kazumi-plus.hongniu-sports']!.enabled, isFalse);
     expect(byId['kazumi-plus.hongniu']!.baseUrl, 'https://changed.invalid');
     expect(
@@ -142,7 +172,12 @@ void main() {
     );
     expect(
       (jsonDecode(await marker.readAsString()) as Map)['ruleIds'],
-      containsAll(['kazumi-plus.iqiyi-sports', 'kazumi-plus.hongniu-sports']),
+      containsAll([
+        'kazumi-plus.iqiyi-sports',
+        'kazumi-plus.hongniu-sports',
+        'kazumi-plus.ikun-sports',
+        'kazumi-plus.jinying-sports',
+      ]),
     );
   });
 }

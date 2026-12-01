@@ -257,6 +257,10 @@ class AnimePlayerPresentation extends PlayerPresentationContext
   String get mediaId =>
       '${video.bangumiItem.id}_${playbackEpisode.road}_${playbackEpisode.episode}';
   @override
+  String get skipWorkStorageKey => 'anime:${video.bangumiItem.id}';
+  @override
+  int get initialStartOffsetSeconds => video.historyOffset;
+  @override
   String get sourceName =>
       video.isOfflineMode ? video.offlinePluginName : video.currentPlugin.name;
   @override

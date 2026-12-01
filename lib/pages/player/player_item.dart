@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'package:kazumi/pages/player/player_item_panel.dart';
 import 'package:kazumi/pages/player/player_failover_banner.dart';
+import 'package:kazumi/pages/player/player_skip_banner.dart';
+import 'package:kazumi/pages/player/player_skip_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
+import 'package:kazumi/services/player/skip_intro_outro_service.dart';
 import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/player/player_panel_hold.dart';
@@ -150,6 +153,9 @@ class _PlayerItemState extends State<PlayerItem>
   late mobx.ReactionDisposer _playerSizeListener;
 
   late mobx.ReactionDisposer _fullscreenListener;
+
+  final SkipIntroOutroStore _skipStore = SkipIntroOutroStore.instance;
+  final SkipIntroOutroEvaluator _skipEvaluator = SkipIntroOutroEvaluator();
 
   @override
   void didChangeMetrics() {
@@ -441,10 +447,10 @@ class _PlayerItemState extends State<PlayerItem>
 
   Future<void> handleShortcutRewind() async {
     try {
+      final delta = Duration(seconds: -playerController.playback.arrowKeySkipTime);
+      _notifyManualSeek(playerController.playback.currentPosition + delta);
       await _seekWithPlayerTimer(
-        () => playerController.seekBy(
-          Duration(seconds: -playerController.playback.arrowKeySkipTime),
-        ),
+        () => playerController.seekBy(delta),
       );
     } catch (e) {
       KazumiLogger().e('PlayerController: seek failed', error: e);
@@ -472,10 +478,10 @@ class _PlayerItemState extends State<PlayerItem>
       await setPlaybackSpeed(lastPlayerSpeed);
     } else {
       try {
+        final delta = Duration(seconds: playerController.playback.arrowKeySkipTime);
+        _notifyManualSeek(playerController.playback.currentPosition + delta);
         await _seekWithPlayerTimer(
-          () => playerController.seekBy(
-            Duration(seconds: playerController.playback.arrowKeySkipTime),
-          ),
+          () => playerController.seekBy(delta),
         );
       } catch (e) {
         KazumiLogger().e('PlayerController: seek failed', error: e);
@@ -583,8 +589,91 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   Future<void> skipOP() async {
-    await playerController.seekBy(
-      Duration(seconds: playerController.playback.buttonSkipTime),
+    final delta = Duration(seconds: playerController.playback.buttonSkipTime);
+    _notifyManualSeek(playerController.playback.currentPosition + delta);
+    await playerController.seekBy(delta);
+  }
+
+  bool _hasMultipleEpisodes() {
+    final selection = videoPageController.playbackEpisode;
+    final road = selection.road;
+    if (road < 0 || road >= videoPageController.roadList.length) return false;
+    return videoPageController.roadList[road].data.length > 1;
+  }
+
+  bool _hasNextEpisode() {
+    final selection = videoPageController.playbackEpisode;
+    final road = selection.road;
+    if (road < 0 || road >= videoPageController.roadList.length) return false;
+    return selection.episode < videoPageController.roadList[road].data.length;
+  }
+
+  SkipEffectiveResolution _currentSkipResolution() {
+    return _skipStore.resolve(
+      workKey: videoPageController.skipWorkStorageKey,
+      isMovie: videoPageController.isMovie,
+      hasMultipleEpisodes: _hasMultipleEpisodes(),
+    );
+  }
+
+  void _notifyManualSeek(Duration target) {
+    _skipEvaluator.markUserSeek(
+      target,
+      duration: playerController.playback.duration,
+      config: _currentSkipResolution().config,
+    );
+  }
+
+  void _evaluateSkipIntroOutroTick() {
+    if (!mounted) return;
+    final selection = videoPageController.playbackEpisode;
+    final episodeKey =
+        '${videoPageController.skipWorkStorageKey}|${selection.road}|${selection.episode}|${videoPageController.src}';
+    final resolved = _currentSkipResolution();
+    final result = _skipEvaluator.onTick(
+      episodeKey: episodeKey,
+      position: playerController.playback.currentPosition,
+      duration: playerController.playback.duration,
+      canInteract: videoPageController.canInteract,
+      isPlaying: playerController.playback.playerPlaying,
+      isBuffering: playerController.playback.playerBuffering,
+      isLoading:
+          videoPageController.loading || playerController.playback.loading,
+      resumePending: videoPageController.resumePending,
+      hasActiveInteractiveSeek:
+          playerController.seeking.hasActiveInteractiveSeek,
+      isSyncPlayActive: _anime?.controller.syncplay.hasSession ?? false,
+      isMovie: videoPageController.isMovie,
+      hasNextEpisode: _hasNextEpisode(),
+      initialStartOffsetSeconds: videoPageController.initialStartOffsetSeconds,
+      config: resolved.config,
+      masterEnabled: resolved.masterEnabled,
+    );
+    if (result.seekTarget case final target?) {
+      unawaited(playerController.seek(target, enableSync: false));
+    } else if (result.shouldPlayNextEpisode) {
+      unawaited(handlePreNextEpisode('next'));
+    }
+  }
+
+  Widget _buildSkipBannerOverlay({bool isTelevision = false}) {
+    return Positioned.fill(
+      child: PlayerSkipBanner(
+        evaluator: _skipEvaluator,
+        disableAnimations: widget.disableAnimations,
+        isTelevision: isTelevision,
+        onUndoIntroSkip: () {
+          final target = _skipEvaluator.undoIntroSkip();
+          if (target != null && videoPageController.canInteract) {
+            unawaited(playerController.seek(target, enableSync: false));
+          }
+        },
+        onSkipNextNow: () {
+          _skipEvaluator.cancelOutroCountdown();
+          unawaited(handlePreNextEpisode('next'));
+        },
+        onStayThisEpisode: _skipEvaluator.cancelOutroCountdown,
+      ),
     );
   }
 
@@ -616,7 +705,10 @@ class _PlayerItemState extends State<PlayerItem>
         onPause: () => playerController.pause(),
         onSkipToNext: () => handlePreNextEpisode('next'),
         onSkipToPrevious: () => handlePreNextEpisode('prev'),
-        onSeek: (position) => playerController.seek(position),
+        onSeek: (position) {
+          _notifyManualSeek(position);
+          return playerController.seek(position);
+        },
         artworkUrl: videoPageController.artworkUrl,
       );
       if (!mounted) {
@@ -690,6 +782,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   Future<void> handleProgressBarSeek(Duration duration) async {
+    _notifyManualSeek(duration);
     if (!playerController.seeking.updateInteractiveSeek(duration)) {
       try {
         await playerController.seek(duration);
@@ -730,6 +823,7 @@ class _PlayerItemState extends State<PlayerItem>
     _progressBarDragHold?.release();
     _progressBarDragHold = null;
     if (completed) {
+      _notifyManualSeek(playerController.playback.currentPosition);
       _syncAudioServiceState();
     }
     _restartPlayerTimer();
@@ -1246,7 +1340,46 @@ class _PlayerItemState extends State<PlayerItem>
         });
       }
       videoPageController.onPlaybackTick();
+      _evaluateSkipIntroOutroTick();
     });
+  }
+
+  Future<void> showSkipIntroOutroPanel() async {
+    if (!mounted) return;
+    final isTv = PlatformEnvironmentService.isTelevision;
+    final hold = isTv ? null : acquirePlayerPanelHold();
+    if (!isTv) _handlePlayerMenuVisibilityChanged(true);
+    try {
+      await showPlayerSkipSheet(
+        context,
+        workKey: videoPageController.skipWorkStorageKey,
+        workTitle: videoPageController.title,
+        isMovie: videoPageController.isMovie,
+        hasMultipleEpisodes: _hasMultipleEpisodes(),
+        readPosition: () => playerController.playback.currentPosition,
+        readDuration: () => playerController.playback.duration,
+        onSkipIntroNow: (introSeconds) async {
+          if (!videoPageController.canInteract) return;
+          _skipEvaluator.triggerManualSkipIntro(introSeconds);
+          await playerController.seek(
+            Duration(seconds: introSeconds),
+            enableSync: false,
+          );
+        },
+      );
+    } finally {
+      if (mounted) {
+        hold?.release();
+        if (!isTv) {
+          _handlePlayerMenuVisibilityChanged(false);
+          widget.keyboardFocus.requestFocus();
+        } else {
+          (widget.tvOverlay ?? _localTvOverlay).requestFocus();
+        }
+      } else {
+        hold?.releaseSilently();
+      }
+    }
   }
 
   void showDanmakuSwitch() {
@@ -1383,6 +1516,7 @@ class _PlayerItemState extends State<PlayerItem>
 
   @override
   void dispose() {
+    _skipEvaluator.dispose();
     _localTvOverlay.dispose();
     // The route-scoped PlayerController owns playback disposal.
     _fullscreenListener();
@@ -1585,6 +1719,7 @@ class _PlayerItemState extends State<PlayerItem>
                               showSyncPlayPanel: showSyncPlayPanel,
                               pauseForTimedShutdown:
                                   widget.pauseForTimedShutdown,
+                              onOpenSkipSettings: showSkipIntroOutroPanel,
                               disableAnimations: widget.disableAnimations,
                               handleScreenShot: handleScreenshot,
                               showScreenshotCandidates:
@@ -1713,6 +1848,9 @@ class _PlayerItemState extends State<PlayerItem>
                             disableAnimations: widget.disableAnimations,
                           ),
                         ),
+                      if (!(Platform.isAndroid &&
+                          (videoPageController.isPip || _pipEnterRequested)))
+                        _buildSkipBannerOverlay(),
                     ],
                   ),
                 ),
@@ -1764,6 +1902,7 @@ class _PlayerItemState extends State<PlayerItem>
             return;
           }
           // 原动漫 seek 队列内部也校验 player 身份，防止异步定位跨会话。
+          _notifyManualSeek(position);
           await playerController.seek(position);
         },
         onRate: setPlaybackSpeed,
@@ -1815,6 +1954,10 @@ class _PlayerItemState extends State<PlayerItem>
                   ? '片源与清晰度'
                   : '清晰度',
             ),
+          ),
+          OutlinedButton(
+            onPressed: showSkipIntroOutroPanel,
+            child: const Text('跳过片头尾'),
           ),
           Observer(
             builder: (context) {
@@ -1906,6 +2049,7 @@ class _PlayerItemState extends State<PlayerItem>
                   disableAnimations: widget.disableAnimations,
                 ),
               ),
+            _buildSkipBannerOverlay(isTelevision: true),
           ],
         ),
       ),

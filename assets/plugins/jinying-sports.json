@@ -1,0 +1,60 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "金鹰体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.jinying-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://jyzyapi.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["16"], "defaultCategoryId": "16",
+    "curatedWorks": {
+      "44073": ["NBA", "篮球", "最后的舞动", "乔丹", "公牛", "The Last Dance", "Michael Jordan"],
+      "54780": ["NBA", "篮球", "扬尼斯", "字母哥", "雄鹿", "Giannis", "Antetokounmpo"],
+      "46826": ["足球", "雷克瑟姆", "威尔士", "Welcome to Wrexham", "第一季"],
+      "46729": ["足球", "雷克瑟姆", "威尔士", "Welcome to Wrexham", "第二季"],
+      "59359": ["足球", "雷克瑟姆", "威尔士", "Welcome to Wrexham", "第三季"],
+      "38227": ["足球", "内马尔", "巴西", "Neymar"],
+      "39847": ["足球", "马拉多纳", "阿根廷", "那不勒斯", "Maradona"],
+      "60614": ["网球", "ATP", "费德勒", "Federer", "最后的12天"],
+      "78182": ["网球", "ATP", "阿尔卡拉斯", "Carlos Alcaraz"],
+      "60201": ["综合体育", "自行车", "环法", "公路车", "Tour de France", "逆风飞驰", "第二季"],
+      "54904": ["综合体育", "高尔夫", "PGA", "Full Swing", "全力挥杆", "第二季"],
+      "45293": ["综合体育", "橄榄球", "NFL", "四分卫", "Quarterback", "马霍姆斯", "第一季"],
+      "82583": ["综合体育", "橄榄球", "NFL", "四分卫", "Quarterback", "第二季"],
+      "3759": ["综合体育", "登山", "攀登", "14座高峰", "14 Peaks", "尼姆斯"],
+      "5942": ["综合体育", "冰球", "曲棍球", "体坛秘史", "Untold", "Crime and Penalties"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://jyzyapi.com/provide/vod/from/jinyingm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}

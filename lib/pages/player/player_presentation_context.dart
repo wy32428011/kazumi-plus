@@ -139,6 +139,11 @@ abstract class PlayerPresentationContext {
   bool get resumePending => false;
   bool get canInteract;
   String get mediaId;
+  /// 用于本机按作品保存跳过片头/片尾配置的稳定作品键（动漫为 `anime:<id>`，影视为 `media:<clusterOrRefKey>`）。
+  String get skipWorkStorageKey => mediaId;
+
+  /// 当前会话的初始续播起始秒数；大于 5 秒时禁用本集自动跳过片头，避免打断断点续播。
+  int get initialStartOffsetSeconds => 0;
   String get sourceName;
   String? get artworkUrl;
   String episodeTitle(VideoEpisodeSelection selection) {

@@ -282,6 +282,11 @@ class SourcePlaybackSession extends PlayerPresentationContext
   String get danmakuHistoryKey =>
       'danmakuSearchHistory_source_${_activeMedia.ref.key}';
   @override
+  String get skipWorkStorageKey =>
+      'media:${_cluster.clusterKey.isNotEmpty ? _cluster.clusterKey : _activeMedia.ref.key}';
+  @override
+  int get initialStartOffsetSeconds => (_pendingResumeTargetMs / 1000).round();
+  @override
   String get initialDanmakuKeyword =>
       DanmakuApi.buildSearchCandidates([_activeMedia.title]).firstOrNull ??
       _activeMedia.title.trim();

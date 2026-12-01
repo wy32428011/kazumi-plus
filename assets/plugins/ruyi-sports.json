@@ -1,0 +1,56 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "如意体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.ruyi-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://cj.rycjapi.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["20", "28"], "defaultCategoryId": "20",
+    "curatedWorks": {
+      "73955": ["NBA", "篮球", "体坛秘史", "Untold", "拉玛·奥多姆", "奥多姆", "湖人", "Lamar Odom"],
+      "10252": ["足球", "菲戈", "皇马", "巴萨", "西甲", "Luis Figo"],
+      "44735": ["足球", "维尼修斯", "皇马", "巴西", "Vini Jr", "Vinicius"],
+      "77672": ["足球", "欧冠", "英超", "利物浦", "伊斯坦布尔奇迹", "体坛秘史", "Untold", "Liverpool"],
+      "77191": ["足球", "英超", "莱斯特城", "杰米·瓦尔迪", "瓦尔迪", "体坛秘史", "Untold", "Jamie Vardy"],
+      "78168": ["足球", "英超", "维尼·琼斯", "温布尔登", "体坛秘史", "Untold", "Vinnie Jones"],
+      "13957": ["足球", "女足", "霍普·索罗", "门将", "体坛秘史", "Untold", "Hope Solo"],
+      "7024": ["足球", "贝克汉姆", "拯救我们的球队", "Save Our Squad", "Beckham"],
+      "21968": ["网球", "ATP", "马尔迪·菲什", "体坛秘史", "Untold", "Breaking Point", "Mardy Fish"],
+      "13441": ["综合体育", "田径", "十项全能", "凯特琳·詹纳", "体坛秘史", "Untold", "Caitlyn Jenner"],
+      "45613": ["综合体育", "橄榄球", "NFL", "四分卫", "约翰尼·曼齐尔", "体坛秘史", "Untold", "Johnny Football"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}
