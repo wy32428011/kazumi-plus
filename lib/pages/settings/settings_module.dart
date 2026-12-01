@@ -3,6 +3,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/pages/about/about_module.dart';
 import 'package:kazumi/pages/download/download_page_module.dart';
 import 'package:kazumi/pages/history/history_module.dart';
+import 'package:kazumi/pages/live/live_sources_page.dart';
 import 'package:kazumi/pages/logs/logs_page.dart';
 import 'package:kazumi/pages/plugin_editor/plugin_module.dart';
 import 'package:kazumi/pages/settings/danmaku/danmaku_module.dart';
@@ -87,6 +88,10 @@ final settingsModule = createModule(
           ..route(
             '/source-health',
             child: (context, state) => const SourceHealthPage(),
+          )
+          ..route(
+            '/live-sources',
+            child: (context, state) => const LiveSourcesPage(),
           )
           ..route(
             '/download-settings',

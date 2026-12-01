@@ -665,7 +665,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final kind in MediaKind.values)
+            for (final kind in MediaKind.vodValues)
               FilterChip(
                 label: Text(kind.label),
                 selected: _supportedMediaTypes.contains(kind.name),
@@ -689,7 +689,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           label: '资料配置 JSON（catalog）',
           maxLines: 20,
           helper:
-              '留空可保留原动漫规则。channels 按 ${MediaKind.values.map((kind) => kind.name).join('/')} 区分频道。'
+              '留空可保留原动漫规则。channels 按 ${MediaKind.vodValues.map((kind) => kind.name).join('/')} 区分频道。'
               '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「暴风影视」的配置。',
         ),
       ],

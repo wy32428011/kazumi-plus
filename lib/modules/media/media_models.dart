@@ -6,14 +6,24 @@ enum MediaKind {
   anime('动漫'),
   tv('电视剧'),
   movie('电影'),
-  sports('体育');
+  sports('体育'),
+  live('直播');
 
   const MediaKind(this.label);
   final String label;
 
+  /// 点播频道集合（不含直播）；规则配置、追番片单、下载与点播健康页只消费此集合。
+  static const List<MediaKind> vodValues = [anime, tv, movie, sports];
+
   static final names = Set<String>.unmodifiable(
     values.map((kind) => kind.name),
   );
+
+  static final vodNames = Set<String>.unmodifiable(
+    vodValues.map((kind) => kind.name),
+  );
+
+  bool get isLive => this == MediaKind.live;
 
   static MediaKind parse(Object? value) =>
       values.firstWhere((kind) => kind.name == value, orElse: () => anime);

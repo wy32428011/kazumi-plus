@@ -31,7 +31,7 @@ class _SourceHealthPageState extends State<SourceHealthPage> {
   static final _kindOrder = {
     MediaKind.movie,
     MediaKind.tv,
-    ...MediaKind.values,
+    ...MediaKind.vodValues,
   };
   final _health = SourceHealthRepository.instance;
   final _scoring = SourceScoringEngine.instance;

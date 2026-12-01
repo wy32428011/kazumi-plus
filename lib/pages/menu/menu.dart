@@ -368,6 +368,8 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     final kind = MediaKind.parse(library.preference('home.kind'));
     if (kind == MediaKind.anime) {
       context.pushNamed('/search/');
+    } else if (kind.isLive) {
+      context.pushNamed('/live/search');
     } else {
       context.pushNamed(
         '/media/search',

@@ -70,8 +70,12 @@ class AppDelegate: FlutterAppDelegate {
                     return }
                 self.setMenuEnabled(menu: menu, enable: enable)
                 if menu == "PlayerMenu", enable {
-                    // 当前播放内容没有弹幕能力时，系统菜单也隐藏该操作。
+                    // 当前播放内容没有弹幕/寻址/倍速能力时，系统菜单也隐藏对应操作。
                     self.setDanmakuMenuAvailable(args["danmakuAvailable"] as? Bool ?? true)
+                    self.setSeekAndSpeedMenusAvailable(
+                        seekAvailable: args["seekAvailable"] as? Bool ?? true,
+                        speedAvailable: args["speedAvailable"] as? Bool ?? true
+                    )
                 }
                 result(nil)
             default:
@@ -244,6 +248,33 @@ class AppDelegate: FlutterAppDelegate {
         })?.submenu else { return }
         for item in playerMenu.items where item.action == #selector(menuToggleDanmaku(_:)) {
             item.isHidden = !available
+        }
+    }
+
+    private func setSeekAndSpeedMenusAvailable(seekAvailable: Bool, speedAvailable: Bool) {
+        guard let playerMenu = NSApp.mainMenu?.items.first(where: {
+            $0.identifier?.rawValue == "PlayerMenu"
+        })?.submenu else { return }
+        let seekSelectors: [Selector] = [
+            #selector(menuForward(_:)),
+            #selector(menuRewind(_:)),
+            #selector(menuSkip(_:)),
+        ]
+        let speedSelectors: [Selector] = [
+            #selector(menuSpeed1(_:)),
+            #selector(menuSpeed2(_:)),
+            #selector(menuSpeed3(_:)),
+            #selector(menuSpeedUp(_:)),
+            #selector(menuSpeedDown(_:)),
+        ]
+        for item in playerMenu.items {
+            if let action = item.action {
+                if seekSelectors.contains(action) {
+                    item.isHidden = !seekAvailable
+                } else if speedSelectors.contains(action) {
+                    item.isHidden = !speedAvailable
+                }
+            }
         }
     }
 }

@@ -26,6 +26,9 @@ class PlayerTransportBar extends StatelessWidget {
     required this.timePlacement,
     required this.controls,
     required this.fullscreen,
+    this.isLive = false,
+    this.liveIndicator,
+    this.reloadButton,
   });
 
   final bool compact;
@@ -36,47 +39,93 @@ class PlayerTransportBar extends StatelessWidget {
   final PlayerTimeLabelPlacement timePlacement;
   final Widget controls;
   final Widget fullscreen;
+  final bool isLive;
+  final Widget? liveIndicator;
+  final Widget? reloadButton;
 
   @override
-  Widget build(BuildContext context) => compact
-      ? Row(children: [
-          playPause,
-          Expanded(child: progressBuilder(TimeLabelLocation.none)),
-          timeLabel,
-          fullscreen,
-        ])
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (timePlacement == PlayerTimeLabelPlacement.aboveProgress)
-              Padding(
-                padding: const EdgeInsets.only(left: 10, bottom: 10),
-                child: timeLabel,
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: progressBuilder(
-                timePlacement == PlayerTimeLabelPlacement.besideProgress
-                    ? TimeLabelLocation.sides
-                    : TimeLabelLocation.none,
-              ),
-            ),
-            Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(children: [
-                  playPause,
-                  nextEpisode,
-                  if (timePlacement ==
-                      PlayerTimeLabelPlacement.afterPlaybackButtons)
-                    Padding(
+  Widget build(BuildContext context) {
+    if (isLive) {
+      final status = liveIndicator ?? timeLabel;
+      return compact
+          ? Row(
+              children: [
+                playPause,
+                ?reloadButton,
+                Expanded(child: status),
+                fullscreen,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      playPause,
+                      nextEpisode,
+                      ?reloadButton,
+                      Padding(
                         padding: const EdgeInsets.only(left: 10),
-                        child: timeLabel),
-                  Expanded(child: controls),
-                  fullscreen,
-                ])),
-            if (timePlacement != PlayerTimeLabelPlacement.aboveProgress)
-              const SizedBox(height: 6),
-          ],
-        );
+                        child: status,
+                      ),
+                      Expanded(child: controls),
+                      fullscreen,
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            );
+    }
+    return compact
+        ? Row(
+            children: [
+              playPause,
+              Expanded(child: progressBuilder(TimeLabelLocation.none)),
+              timeLabel,
+              fullscreen,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (timePlacement == PlayerTimeLabelPlacement.aboveProgress)
+                Padding(
+                  padding: const EdgeInsets.only(left: 10, bottom: 10),
+                  child: timeLabel,
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: progressBuilder(
+                  timePlacement == PlayerTimeLabelPlacement.besideProgress
+                      ? TimeLabelLocation.sides
+                      : TimeLabelLocation.none,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    playPause,
+                    nextEpisode,
+                    if (timePlacement ==
+                        PlayerTimeLabelPlacement.afterPlaybackButtons)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: timeLabel,
+                      ),
+                    Expanded(child: controls),
+                    fullscreen,
+                  ],
+                ),
+              ),
+              if (timePlacement != PlayerTimeLabelPlacement.aboveProgress)
+                const SizedBox(height: 6),
+            ],
+          );
+  }
 }

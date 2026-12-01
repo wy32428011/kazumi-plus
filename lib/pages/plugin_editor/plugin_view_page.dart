@@ -34,7 +34,7 @@ class PluginViewPage extends StatefulWidget {
 }
 
 class _PluginViewPageState extends State<PluginViewPage> {
-  static final _mediaKinds = MediaKind.values.asNameMap();
+  static final _mediaKinds = MediaKind.vodValues.asNameMap();
   PluginsController get _controller => widget.controller;
   final _search = TextEditingController();
   final Set<String> _selected = {};
@@ -261,7 +261,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                     )
                     .length;
                 final query = _search.text.trim().toLowerCase();
-                final channel = MediaKind.values
+                final channel = MediaKind.vodValues
                     .where((kind) => kind.label == query || kind.name == query)
                     .firstOrNull;
                 final visible = all.where((plugin) {

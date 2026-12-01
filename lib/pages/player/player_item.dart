@@ -93,6 +93,7 @@ class _PlayerItemState extends State<PlayerItem>
 
   AnimePlayerFeatures? get _anime => videoPageController.animeFeatures;
   PlayerDanmakuFeatures? get _danmaku => videoPageController.danmakuFeatures;
+  bool get _isLive => videoPageController.isLive;
 
   final _danmuKey = GlobalKey();
   final _videoSurfaceKey = GlobalKey();
@@ -250,6 +251,7 @@ class _PlayerItemState extends State<PlayerItem>
       playing: playing,
       danmakuEnabled: danmakuEnabled,
       danmakuAvailable: _danmaku != null,
+      seekAvailable: !_isLive,
       width: playerController.debug.playerWidth,
       height: playerController.debug.playerHeight,
       sourceRect: sourceRect,
@@ -375,8 +377,8 @@ class _PlayerItemState extends State<PlayerItem>
   void _initKeyboardActions() {
     keyboardActions = {
       'playorpause': () => playerController.playOrPause(),
-      'forward': handleShortcutForwardDown,
-      'rewind': handleShortcutRewind,
+      if (!_isLive) 'forward': handleShortcutForwardDown,
+      if (!_isLive) 'rewind': handleShortcutRewind,
       'next': () => handlePreNextEpisode('next'),
       'prev': () => handlePreNextEpisode('prev'),
       'volumeup': () => handleShortcutVolumeChange('up'),
@@ -384,25 +386,33 @@ class _PlayerItemState extends State<PlayerItem>
       'togglemute': () => handleShortcutVolumeChange('mute'),
       'fullscreen': () => handleShortcutFullscreen(),
       'screenshot': handleScreenshot,
-      'skip': skipOP,
+      if (!_isLive) 'skip': skipOP,
       'exitfullscreen': () => handleShortcutExitFullscreen(),
       if (_danmaku != null) 'toggledanmaku': () => handleDanmaku(),
-      'speed1': () => setPlaybackSpeed(1.0),
-      'speed2': () => setPlaybackSpeed(2.0),
-      'speed3': () => setPlaybackSpeed(3.0),
-      'speedup': () => handleSpeedChange('up'),
-      'speeddown': () => handleSpeedChange('down'),
+      if (!_isLive) 'speed1': () => setPlaybackSpeed(1.0),
+      if (!_isLive) 'speed2': () => setPlaybackSpeed(2.0),
+      if (!_isLive) 'speed3': () => setPlaybackSpeed(3.0),
+      if (!_isLive) 'speedup': () => handleSpeedChange('up'),
+      if (!_isLive) 'speeddown': () => handleSpeedChange('down'),
     };
-    keyboardLongPressActions = {
-      'forward': PlayerLongPressShortcutActions(
-        onRepeat: handleShortcutForwardRepeat,
-        onRelease: handleShortcutForwardUp,
-      ),
-    };
+    keyboardLongPressActions = _isLive
+        ? const {}
+        : {
+            'forward': PlayerLongPressShortcutActions(
+              onRepeat: handleShortcutForwardRepeat,
+              onRelease: handleShortcutForwardUp,
+            ),
+          };
   }
 
   void _initPlayerMenu() {
-    unawaited(PlayerMenuService.initialize(keyboardActions));
+    unawaited(
+      PlayerMenuService.initialize(
+        keyboardActions,
+        seekAvailable: !_isLive,
+        speedAvailable: !_isLive,
+      ),
+    );
   }
 
   void _disposePlayerMenu() {
@@ -427,11 +437,11 @@ class _PlayerItemState extends State<PlayerItem>
     }
 
     if (targetEpisode > episodes.length) {
-      KazumiDialog.showToast(message: '已经是最新一集');
+      KazumiDialog.showToast(message: _isLive ? '已经是最后一个频道' : '已经是最新一集');
       return;
     }
     if (targetEpisode <= 0) {
-      KazumiDialog.showToast(message: '已经是第一集');
+      KazumiDialog.showToast(message: _isLive ? '已经是第一个频道' : '已经是第一集');
       return;
     }
 
@@ -439,8 +449,9 @@ class _PlayerItemState extends State<PlayerItem>
       episode: targetEpisode,
       road: currentRoad,
     );
+    final label = videoPageController.episodeTitle(targetSelection);
     KazumiDialog.showToast(
-      message: '正在加载${videoPageController.episodeTitle(targetSelection)}',
+      message: _isLive ? '正在切换至 $label' : '正在加载$label',
     );
     widget.changeEpisode(targetEpisode, currentRoad: currentRoad);
   }
@@ -625,7 +636,7 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void _evaluateSkipIntroOutroTick() {
-    if (!mounted) return;
+    if (!mounted || _isLive) return;
     final selection = videoPageController.playbackEpisode;
     final episodeKey =
         '${videoPageController.skipWorkStorageKey}|${selection.road}|${selection.episode}|${videoPageController.src}';
@@ -742,9 +753,13 @@ class _PlayerItemState extends State<PlayerItem>
           mediaId: videoPageController.mediaId,
           title: videoPageController.title,
           album: videoPageController.sourceName,
-          artist: videoPageController.episodeTitle(selection),
-          duration: playerController.playback.duration > Duration.zero
-              ? playerController.playback.duration : null,
+          artist: _isLive
+              ? (videoPageController.liveProgramSummary ??
+                    videoPageController.sourceName)
+              : videoPageController.episodeTitle(selection),
+          duration: !_isLive && playerController.playback.duration > Duration.zero
+              ? playerController.playback.duration
+              : null,
           playing: playerController.playback.playing,
           loading: playerController.playback.loading || videoPageController.loading ||
               videoPageController.resumePending || videoPageController.errorMessage != null,
@@ -1449,7 +1464,9 @@ class _PlayerItemState extends State<PlayerItem>
               break;
 
             case 'forward':
-              await skipOP();
+              if (!_isLive) {
+                await skipOP();
+              }
               break;
           }
 
@@ -1627,7 +1644,7 @@ class _PlayerItemState extends State<PlayerItem>
                                 _lastTapPointerKind = null;
                               },
                         onLongPressStart: (_) {
-                          if (playerController.panel.lockPanel) {
+                          if (_isLive || playerController.panel.lockPanel) {
                             return;
                           }
                           setState(() {
@@ -1638,7 +1655,7 @@ class _PlayerItemState extends State<PlayerItem>
                           setPlaybackSpeed(longPressPlaySpeed);
                         },
                         onLongPressEnd: (_) {
-                          if (playerController.panel.lockPanel) {
+                          if (_isLive || playerController.panel.lockPanel) {
                             return;
                           }
                           setState(() {
@@ -1719,7 +1736,12 @@ class _PlayerItemState extends State<PlayerItem>
                               showSyncPlayPanel: showSyncPlayPanel,
                               pauseForTimedShutdown:
                                   widget.pauseForTimedShutdown,
-                              onOpenSkipSettings: showSkipIntroOutroPanel,
+                              onOpenSkipSettings: _isLive
+                                  ? null
+                                  : showSkipIntroOutroPanel,
+                              onReloadLive: _isLive
+                                  ? () => unawaited(videoPageController.retry())
+                                  : null,
                               disableAnimations: widget.disableAnimations,
                               handleScreenShot: handleScreenshot,
                               showScreenshotCandidates:
@@ -1734,6 +1756,7 @@ class _PlayerItemState extends State<PlayerItem>
                         child: (isDesktop() || playerController.panel.lockPanel)
                             ? Container()
                             : PlayerGestureDetector(
+                                seekEnabled: !_isLive,
                                 onSeekStart: () {
                                   playerController.panel.seekDirection = 0;
                                   playerController.panel.seekCancelPending =
@@ -1881,7 +1904,12 @@ class _PlayerItemState extends State<PlayerItem>
       color: Colors.black,
       child: TvPlaybackControls(
         controller: widget.tvOverlay ?? _localTvOverlay,
-        title: '${videoPageController.title} · $episodeTitle',
+        isLive: _isLive,
+        liveSubtitle: _isLive ? videoPageController.liveProgramSummary : null,
+        onReload: _isLive ? () => unawaited(videoPageController.retry()) : null,
+        title: _isLive
+            ? videoPageController.title
+            : '${videoPageController.title} · $episodeTitle',
         position: playerController.playback.currentPosition,
         duration: playerController.playback.duration,
         playing: playerController.playback.playing,
@@ -1951,14 +1979,15 @@ class _PlayerItemState extends State<PlayerItem>
             },
             child: Text(
               videoPageController.sourceSwitchingFeatures != null
-                  ? '片源与清晰度'
+                  ? (_isLive ? '线路与清晰度' : '片源与清晰度')
                   : '清晰度',
             ),
           ),
-          OutlinedButton(
-            onPressed: showSkipIntroOutroPanel,
-            child: const Text('跳过片头尾'),
-          ),
+          if (!_isLive)
+            OutlinedButton(
+              onPressed: showSkipIntroOutroPanel,
+              child: const Text('跳过片头尾'),
+            ),
           Observer(
             builder: (context) {
               final disabled =

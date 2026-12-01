@@ -1,0 +1,199 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_modular/flutter_modular.dart';
+import 'package:kazumi/bean/appbar/sys_app_bar.dart';
+import 'package:kazumi/bean/card/network_img_layer.dart';
+import 'package:kazumi/modules/live/live_models.dart';
+import 'package:kazumi/services/live/live_source_service.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
+
+/// 直播频道毫秒级本地检索页（支持频道名、简写如 `cctv5`、`湖南`、分组及当前 EPG 节目检索）。
+class LiveSearchPage extends StatefulWidget {
+  const LiveSearchPage({super.key, this.sourceService});
+
+  final LiveSourceService? sourceService;
+
+  @override
+  State<LiveSearchPage> createState() => _LiveSearchPageState();
+}
+
+class _LiveSearchPageState extends State<LiveSearchPage> {
+  late final LiveSourceService _service =
+      widget.sourceService ?? inject<LiveSourceService>();
+  final _input = TextEditingController();
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_service.ensureReady());
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return Scaffold(
+      appBar: SysAppBar(
+        title: const Text('搜索直播频道'),
+        actions: [
+          IconButton(
+            tooltip: '直播源管理',
+            onPressed: () => context.pushNamed('/live/sources'),
+            icon: const Icon(Icons.tune_rounded),
+          ),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          _service,
+          _service.repository,
+          _service.epgService,
+        ]),
+        builder: (context, _) {
+          final results = _service.searchChannels(_query);
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                child: TextField(
+                  controller: _input,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    hintText: '输入台名、简写（如 cctv5、湖南）或正在播出的节目…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear_rounded),
+                            onPressed: () {
+                              _input.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+              ),
+              Expanded(
+                child: results.isEmpty
+                    ? Center(
+                        child: Text(
+                          _service.channels.isEmpty
+                              ? '暂无已缓存的直播频道，请先刷新直播源。'
+                              : '未找到匹配的电视频道',
+                          style: TextStyle(color: tokens.textSecondary),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        itemCount: results.length,
+                        itemBuilder: (context, index) {
+                          final channel = results[index];
+                          final prog = _service.epgService.currentProgram(
+                            channel,
+                          );
+                          final isFav = _service.repository.isFavorite(
+                            channel.id,
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TvFocusFrame(
+                              radius: 10,
+                              child: Material(
+                                color: tokens.surface1,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  side: BorderSide(color: tokens.hairline),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: ListTile(
+                                  leading: Container(
+                                    width: 48,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: tokens.surface2,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: tokens.hairline,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: channel.logoUrl.isNotEmpty
+                                        ? Padding(
+                                            padding: const EdgeInsets.all(3),
+                                            child: NetworkImgLayer(
+                                              src: channel.logoUrl,
+                                              width: 42,
+                                              height: 30,
+                                              fit: BoxFit.contain,
+                                              borderRadius: BorderRadius.zero,
+                                            ),
+                                          )
+                                        : Text(
+                                            channel.name.characters
+                                                .take(2)
+                                                .toString(),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: tokens.accent,
+                                            ),
+                                          ),
+                                  ),
+                                  title: Text(channel.name),
+                                  subtitle: Text(
+                                    prog != null
+                                        ? '${channel.group} · 正在播出：${prog.title}'
+                                        : '${channel.group} · ${channel.lines.length} 条线路',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: IconButton(
+                                    tooltip: isFav ? '取消收藏' : '收藏频道',
+                                    onPressed: () => unawaited(
+                                      _service.repository.toggleFavorite(
+                                        channel.id,
+                                      ),
+                                    ),
+                                    icon: Icon(
+                                      isFav
+                                          ? Icons.star_rounded
+                                          : Icons.star_outline_rounded,
+                                      color: isFav
+                                          ? tokens.accent
+                                          : tokens.textMuted,
+                                    ),
+                                  ),
+                                  onTap: () => context.pushNamed(
+                                    '/live/play',
+                                    arguments: LivePlaybackArgs(
+                                      channelId: channel.id,
+                                      groupName: '搜索结果',
+                                      channels: results,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

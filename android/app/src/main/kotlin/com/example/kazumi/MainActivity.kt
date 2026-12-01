@@ -47,8 +47,9 @@ class MainActivity: AudioServiceActivity() {
 
     private var pipIsPlaying = false
     private var pipDanmakuEnabled = false
-    // 每次播放页同步能力，影视画中画不显示弹幕操作。
+    // 每次播放页同步能力，影视/直播画中画按能力隐藏弹幕或快进操作。
     private var pipDanmakuAvailable = true
+    private var pipSeekAvailable = true
     private var pipActionReceiverRegistered = false
     private var autoEnterPipOnHomeGesture = false
     private var pipInPlayerPage = false
@@ -195,6 +196,7 @@ class MainActivity: AudioServiceActivity() {
                 val playing = call.argument<Boolean>("playing") ?: false
                 val danmakuEnabled = call.argument<Boolean>("danmakuEnabled") ?: false
                 pipDanmakuAvailable = call.argument<Boolean>("danmakuAvailable") ?: true
+                pipSeekAvailable = call.argument<Boolean>("seekAvailable") ?: true
                 pipAspectWidth = call.argument<Int>("width") ?: pipAspectWidth
                 pipAspectHeight = call.argument<Int>("height") ?: pipAspectHeight
                 updatePipSourceRect(call)
@@ -209,6 +211,7 @@ class MainActivity: AudioServiceActivity() {
                 if (!pipInPlayerPage) {
                     pipSourceRect = null
                     pipDanmakuAvailable = true
+                    pipSeekAvailable = true
                 }
                 refreshWindowBackground()
                 refreshPictureInPictureParamsIfNeeded()
@@ -423,7 +426,7 @@ class MainActivity: AudioServiceActivity() {
                 enabled = true
             ))
         }
-        allActions.addAll(listOf(
+        allActions.add(
             createPipAction(
                 action = actionPipPlayPause,
                 requestCode = 1001,
@@ -431,16 +434,20 @@ class MainActivity: AudioServiceActivity() {
                 title = if (pipIsPlaying) "Pause" else "Play",
                 description = if (pipIsPlaying) "Pause playback" else "Play playback",
                 enabled = true
-            ),
-            createPipAction(
-                action = actionPipForward,
-                requestCode = 1002,
-                iconRes = R.drawable.ic_pip_forward_80,
-                title = "Forward",
-                description = "Forward by custom seconds",
-                enabled = true
             )
-        ))
+        )
+        if (pipSeekAvailable) {
+            allActions.add(
+                createPipAction(
+                    action = actionPipForward,
+                    requestCode = 1002,
+                    iconRes = R.drawable.ic_pip_forward_80,
+                    title = "Forward",
+                    description = "Forward by custom seconds",
+                    enabled = true
+                )
+            )
+        }
 
         val maxActions = maxNumPictureInPictureActions
         if (allActions.size > maxActions) {

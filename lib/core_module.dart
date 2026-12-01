@@ -16,6 +16,9 @@ import 'package:kazumi/services/player/history_playback_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/sync/danmaku_shield_sync_service.dart';
 import 'package:kazumi/services/sync/webdav.dart';
+import 'package:kazumi/services/live/live_epg_service.dart';
+import 'package:kazumi/services/live/live_repository.dart';
+import 'package:kazumi/services/live/live_source_service.dart';
 import 'package:kazumi/services/media/media_catalog.dart';
 import 'package:kazumi/services/media/rule_media_catalog_service.dart';
 import 'package:kazumi/services/media/source_scoring_engine.dart';
@@ -54,6 +57,15 @@ final coreModule = createModule(
       ..addSingleton<CollectController>(CollectController.new)
       ..addSingleton<HistoryController>(HistoryController.new)
       ..addSingleton<MyController>(MyController.new)
-      ..addSingleton<DownloadController>(DownloadController.new);
+      ..addSingleton<DownloadController>(DownloadController.new)
+      // Live TV services (isolated local storage).
+      ..addSingleton<LiveRepository>((_) => LiveRepository.instance)
+      ..addSingleton<LiveEpgService>(
+        (LiveRepository repo) => LiveEpgService(repository: repo),
+      )
+      ..addSingleton<LiveSourceService>(
+        (LiveRepository repo, LiveEpgService epg) =>
+            LiveSourceService(repository: repo, epgService: epg),
+      );
   },
 );

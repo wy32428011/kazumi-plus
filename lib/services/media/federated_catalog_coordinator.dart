@@ -142,7 +142,7 @@ class SemanticMediaCategory {
     MediaKind.movie => movieCategories,
     MediaKind.tv => tvCategories,
     MediaKind.sports => sportsCategories,
-    MediaKind.anime => const [all],
+    MediaKind.anime || MediaKind.live => const [all],
   };
 
   static SemanticMediaCategory byId(MediaKind kind, String? id) {

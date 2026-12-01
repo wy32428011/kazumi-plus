@@ -123,6 +123,10 @@ abstract class PlayerPresentationContext {
   PlayerSourceSwitchingFeatures? get sourceSwitchingFeatures => null;
   MediaKind? get mediaKind => null;
   bool get isMovie => mediaKind == MediaKind.movie;
+  bool get isLive => mediaKind == MediaKind.live;
+  String? get liveProgramSummary => null;
+  String get nextSelectionTooltip => isLive ? '下一个频道' : '下一集';
+  String get sidePanelTooltip => isLive ? '频道列表' : '选集面板';
   String get title;
   String get src;
   List<Road> get roadList;

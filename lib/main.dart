@@ -23,6 +23,7 @@ import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/navigation.dart';
+import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
 
@@ -85,6 +86,11 @@ void main() async {
       ),
     );
     return;
+  }
+  try {
+    await LiveRepository.instance.init();
+  } catch (e) {
+    debugPrint('LiveRepository initialization failed: $e');
   }
   await DownloadDirectoryService().restoreAccess();
   final showWindowButton = DesktopWindowConfig.showWindowButton;

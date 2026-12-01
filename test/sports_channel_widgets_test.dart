@@ -30,7 +30,7 @@ void main() {
       Plugin.fromJson(jsonDecode(sportsRuleJson) as Map<String, dynamic>);
 
   for (final textScale in [1.0, 2.0]) {
-    testWidgets('320dp 宽度、$textScale 倍字号可点击四个频道并搜索体育', (tester) async {
+    testWidgets('320dp 宽度、$textScale 倍字号可点击五个频道并搜索体育与直播', (tester) async {
       var selected = MediaKind.anime;
       MediaKind? searched;
       await tester.pumpWidget(
@@ -71,13 +71,17 @@ void main() {
         await tester.pump();
         expect(selected, kind);
       }
+      await tester.tap(find.byTooltip('搜索直播'));
+      expect(searched, MediaKind.live);
+      await tester.tap(find.text(MediaKind.sports.label).hitTestable());
+      await tester.pump();
       await tester.tap(find.byTooltip('搜索体育'));
       expect(searched, MediaKind.sports);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('电视遥控器能从电影切到体育并打开体育搜索', (tester) async {
+  testWidgets('电视遥控器能从电影切到体育再切到直播并打开搜索', (tester) async {
     final original = PlatformEnvironmentService.formFactor;
     PlatformEnvironmentService.setFormFactorForTesting(
       AppDeviceFormFactor.television,
@@ -117,6 +121,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, MediaKind.sports);
     expect(find.text('搜索体育'), findsOneWidget);
+    // 跳过「直播」到达搜索按钮，确认仍触发体育搜索。
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.select);

@@ -25,7 +25,7 @@ class MediaKindFilter extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          for (final kind in <MediaKind?>[null, ...MediaKind.values])
+          for (final kind in <MediaKind?>[null, ...MediaKind.vodValues])
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: TvFocusFrame(

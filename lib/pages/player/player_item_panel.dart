@@ -58,6 +58,7 @@ class PlayerItemPanel extends StatefulWidget {
     required this.showSyncPlayPanel,
     required this.pauseForTimedShutdown,
     this.onOpenSkipSettings,
+    this.onReloadLive,
     this.disableAnimations = false,
   });
 
@@ -87,6 +88,7 @@ class PlayerItemPanel extends StatefulWidget {
   final VoidCallback showSyncPlayPanel;
   final VoidCallback pauseForTimedShutdown;
   final VoidCallback? onOpenSkipSettings;
+  final VoidCallback? onReloadLive;
   final bool disableAnimations;
 
   @override
@@ -826,128 +828,191 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
   Widget get _danmakuSettingsMenuItem =>
       KazumiMenuItem(onPressed: _showDanmakuSettings, label: '弹幕设置');
 
-  Widget get _wideControls => Row(
-    children: [
-      if (_desktop)
-        Expanded(
-          child: _danmaku == null
-              ? const SizedBox.shrink()
-              : _desktopDanmakuControls,
-        ),
-      if (!_desktop && _danmaku != null) ...[
-        _buildDanmakuToggleButton(context),
-        Expanded(
-          child: Observer(
-            builder: (context) {
-              if (!_danmaku!.danmaku.danmakuOn) {
-                return const SizedBox.shrink();
-              }
-              return Row(
-                children: [
-                  _danmakuSettingsButton,
-                  Expanded(child: _danmakuTextField),
-                ],
-              );
-            },
+  Widget get _wideControls {
+    final isLive = videoPageController.isLive;
+    return Row(
+      children: [
+        if (_desktop)
+          Expanded(
+            child: _danmaku == null
+                ? const SizedBox.shrink()
+                : _desktopDanmakuControls,
           ),
+        if (!_desktop && _danmaku != null) ...[
+          _buildDanmakuToggleButton(context),
+          Expanded(
+            child: Observer(
+              builder: (context) {
+                if (!_danmaku!.danmaku.danmakuOn) {
+                  return const SizedBox.shrink();
+                }
+                return Row(
+                  children: [
+                    _danmakuSettingsButton,
+                    Expanded(child: _danmakuTextField),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+        if (!_desktop && _danmaku == null) const Spacer(),
+        _buildSourceQualityButton(),
+        _buildSuperResolutionPill(context, compact: false),
+        if (!isLive)
+          _menuButton(
+            child: Text(
+              playerController.playback.playerSpeed == 1
+                  ? '倍速'
+                  : '${playerController.playback.playerSpeed}x',
+              style: const TextStyle(color: Colors.white),
+            ),
+            items: _speedItems,
+          ),
+        _menuButton(
+          child: const Icon(Icons.aspect_ratio_rounded, color: Colors.white),
+          tooltip: '视频比例',
+          items: _aspectRatioItems,
         ),
+        if (widget.onToggleSidePanel != null)
+          IconButton(
+            color: Colors.white,
+            icon: const Icon(Icons.menu_open_rounded),
+            tooltip: videoPageController.sidePanelTooltip,
+            onPressed: widget.onToggleSidePanel,
+          ),
       ],
-      if (!_desktop && _danmaku == null) const Spacer(),
-      _buildSourceQualityButton(),
-      _buildSuperResolutionPill(context, compact: false),
-      _menuButton(
-        child: Text(
-          playerController.playback.playerSpeed == 1
-              ? '倍速'
-              : '${playerController.playback.playerSpeed}x',
-          style: const TextStyle(color: Colors.white),
-        ),
-        items: _speedItems,
-      ),
-      _menuButton(
-        child: const Icon(Icons.aspect_ratio_rounded, color: Colors.white),
-        tooltip: '视频比例',
-        items: _aspectRatioItems,
-      ),
-      if (widget.onToggleSidePanel != null)
-        IconButton(
-          color: Colors.white,
-          icon: const Icon(Icons.menu_open_rounded),
-          tooltip: '选集面板',
-          onPressed: widget.onToggleSidePanel,
-        ),
-    ],
-  );
+    );
+  }
 
-  Widget _buildBottomControls(bool compact) => SafeArea(
-    top: false,
-    bottom: !compact && widget.fillsWindow,
-    left: !compact && widget.fillsWindow,
-    right: !compact && widget.fillsWindow,
-    child: PlayerPanelHoldMouseRegion(
-      acquirePlayerPanelHold: widget.acquirePlayerPanelHold,
-      cursor:
-          (videoPageController.isFullscreen &&
-              !playerController.panel.showVideoController)
-          ? SystemMouseCursors.none
-          : SystemMouseCursors.basic,
-      child: PlayerTransportBar(
-        compact: compact,
-        timePlacement: PlayerTimeLabelPlacement.forViewport(
-          MediaQuery.sizeOf(context),
-          desktop: _desktop,
-        ),
-        playPause: IconButton(
-          tooltip: playerController.playback.playing ? '暂停' : '播放',
-          onPressed: () => playerController.playOrPause(),
-          icon: PlayPauseIcon(
-            iconColor: Colors.white,
-            playing: playerController.playback.playing,
+  Widget _buildLiveStatusIndicator(bool compact) {
+    final summary = videoPageController.liveProgramSummary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xCC191C22),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: const Color(0xFFD8A85B).withValues(alpha: 0.55),
+            ),
           ),
-        ),
-        nextEpisode: videoPageController.isMovie
-            ? const SizedBox.shrink()
-            : IconButton(
-                color: Colors.white,
-                icon: const Icon(Icons.skip_next_rounded),
-                tooltip: '下一集',
-                onPressed: widget.onNextEpisode,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.circle, size: 7, color: Color(0xFF4ADE80)),
+              SizedBox(width: 5),
+              Text(
+                '直播',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-        // Playback ticks only rebuild the progress bar and its time labels.
-        progressBuilder: (location) => Observer(
-          builder: (context) => ProgressBar(
-            thumbRadius: 8,
-            thumbGlowRadius: 18,
-            timeLabelLocation: location,
-            timeLabelTextStyle: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-            progress: playerController.playback.currentPosition,
-            buffered: playerController.playback.buffer,
-            total: playerController.playback.duration,
-            onSeek: widget.handleProgressBarSeek,
-            onDragStart: (_) => widget.handleProgressBarDragStart(),
-            onDragUpdate: (details) => playerController.seeking
-                .updateInteractiveSeek(details.timeStamp),
+            ],
           ),
         ),
-        timeLabel: Observer(
-          builder: (context) => Text(
-            '${compact ? '    ' : ''}${durationToString(playerController.playback.currentPosition)} / ${durationToString(playerController.playback.duration)}',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: !compact && _desktop ? 16 : 12,
-              fontFeatures: [FontFeature.tabularFigures()],
+        if (!compact && summary != null && summary.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 200),
+            child: Text(
+              summary,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBottomControls(bool compact) {
+    final isLive = videoPageController.isLive;
+    return SafeArea(
+      top: false,
+      bottom: !compact && widget.fillsWindow,
+      left: !compact && widget.fillsWindow,
+      right: !compact && widget.fillsWindow,
+      child: PlayerPanelHoldMouseRegion(
+        acquirePlayerPanelHold: widget.acquirePlayerPanelHold,
+        cursor:
+            (videoPageController.isFullscreen &&
+                !playerController.panel.showVideoController)
+            ? SystemMouseCursors.none
+            : SystemMouseCursors.basic,
+        child: PlayerTransportBar(
+          compact: compact,
+          isLive: isLive,
+          liveIndicator: isLive ? _buildLiveStatusIndicator(compact) : null,
+          reloadButton: isLive && widget.onReloadLive != null
+              ? IconButton(
+                  color: Colors.white,
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: '重新加载直播',
+                  onPressed: widget.onReloadLive,
+                )
+              : null,
+          timePlacement: PlayerTimeLabelPlacement.forViewport(
+            MediaQuery.sizeOf(context),
+            desktop: _desktop,
+          ),
+          playPause: IconButton(
+            tooltip: playerController.playback.playing ? '暂停' : '播放',
+            onPressed: () => playerController.playOrPause(),
+            icon: PlayPauseIcon(
+              iconColor: Colors.white,
+              playing: playerController.playback.playing,
+            ),
+          ),
+          nextEpisode: videoPageController.isMovie
+              ? const SizedBox.shrink()
+              : IconButton(
+                  color: Colors.white,
+                  icon: const Icon(Icons.skip_next_rounded),
+                  tooltip: videoPageController.nextSelectionTooltip,
+                  onPressed: widget.onNextEpisode,
+                ),
+          // Playback ticks only rebuild the progress bar and its time labels.
+          progressBuilder: (location) => Observer(
+            builder: (context) => ProgressBar(
+              thumbRadius: 8,
+              thumbGlowRadius: 18,
+              timeLabelLocation: location,
+              timeLabelTextStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+              progress: playerController.playback.currentPosition,
+              buffered: playerController.playback.buffer,
+              total: playerController.playback.duration,
+              onSeek: widget.handleProgressBarSeek,
+              onDragStart: (_) => widget.handleProgressBarDragStart(),
+              onDragUpdate: (details) => playerController.seeking
+                  .updateInteractiveSeek(details.timeStamp),
+            ),
+          ),
+          timeLabel: Observer(
+            builder: (context) => Text(
+              '${compact ? '    ' : ''}${durationToString(playerController.playback.currentPosition)} / ${durationToString(playerController.playback.duration)}',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: !compact && _desktop ? 16 : 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          controls: compact ? const SizedBox.shrink() : _wideControls,
+          fullscreen: _buildFullscreenButton(compact),
         ),
-        controls: compact ? const SizedBox.shrink() : _wideControls,
-        fullscreen: _buildFullscreenButton(compact),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildFullscreenButton(bool compact) {
     if (videoPageController.isPip) {
@@ -969,6 +1034,13 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
   }
 
   Widget _buildTopControls(bool compact) {
+    final isLive = videoPageController.isLive;
+    final liveProgram = videoPageController.liveProgramSummary;
+    final topTitle = isLive
+        ? (liveProgram != null && liveProgram.isNotEmpty
+              ? ' ${videoPageController.title} · $liveProgram'
+              : ' ${videoPageController.title}')
+        : ' ${videoPageController.title} [${videoPageController.episodeTitle(videoPageController.selectedEpisode)}]';
     return EmbeddedNativeControlArea(
       requireOffset: compact || !videoPageController.isFullscreen,
       child: SafeArea(
@@ -996,7 +1068,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                   child: compact
                       ? const SizedBox(height: 40)
                       : Text(
-                          ' ${videoPageController.title} [${videoPageController.episodeTitle(videoPageController.selectedEpisode)}]',
+                          topTitle,
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: Theme.of(
@@ -1007,7 +1079,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                         ),
                 ),
               ),
-              _forwardButton(),
+              if (!isLive) _forwardButton(),
               if (_desktop)
                 PlayerScreenshotControls(
                   controller: playerController.screenshots,
@@ -1068,10 +1140,11 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                       menuChildren: _aspectRatioItems,
                       child: const Text('视频比例'),
                     ),
-                    SubmenuButton(
-                      menuChildren: _speedItems,
-                      child: const Text('倍速'),
-                    ),
+                    if (!isLive)
+                      SubmenuButton(
+                        menuChildren: _speedItems,
+                        child: const Text('倍速'),
+                      ),
                     Observer(
                       builder: (context) => KazumiMenuItem(
                         onPressed: _showSuperResolutionSheet,
@@ -1089,7 +1162,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                       label: '弹幕切换',
                     ),
                   if (compact && _danmaku != null) _danmakuSettingsMenuItem,
-                  if (widget.onOpenSkipSettings != null)
+                  if (!isLive && widget.onOpenSkipSettings != null)
                     KazumiMenuItem(
                       onPressed: widget.onOpenSkipSettings!,
                       label: '跳过片头/片尾',

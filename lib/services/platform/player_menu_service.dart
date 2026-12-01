@@ -18,13 +18,17 @@ class PlayerMenuService {
   }
 
   static Future<void> initialize(
-    Map<String, FutureOr<void> Function()> actions,
-  ) async {
+    Map<String, FutureOr<void> Function()> actions, {
+    bool seekAvailable = true,
+    bool speedAvailable = true,
+  }) async {
     if (!Platform.isMacOS) return;
     await _appMenuChannel.invokeMethod('setMenuEnabled', {
       'menu': 'PlayerMenu',
       'enable': true,
       'danmakuAvailable': actions.containsKey('toggledanmaku'),
+      'seekAvailable': seekAvailable,
+      'speedAvailable': speedAvailable,
     });
     _appMenuChannel.setMethodCallHandler((call) async {
       final action = actions[call.method];

@@ -61,6 +61,7 @@ class PipUtils {
     required bool playing,
     required bool danmakuEnabled,
     bool danmakuAvailable = true,
+    bool seekAvailable = true,
     int width = 16,
     int height = 9,
     Rect? sourceRect,
@@ -75,6 +76,7 @@ class PipUtils {
         'playing': playing,
         'danmakuEnabled': danmakuEnabled,
         'danmakuAvailable': danmakuAvailable,
+        'seekAvailable': seekAvailable,
         'width': aspectSize.width.toInt(),
         'height': aspectSize.height.toInt(),
         if (sourceRect != null) ...{

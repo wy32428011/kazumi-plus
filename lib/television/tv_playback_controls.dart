@@ -51,6 +51,9 @@ class TvPlaybackControls extends StatefulWidget {
     required this.onRate,
     required this.onExit,
     this.loading = false,
+    this.isLive = false,
+    this.liveSubtitle,
+    this.onReload,
     this.roads = const [],
     this.roadIndex = 0,
     this.episodeIndex = 0,
@@ -66,6 +69,9 @@ class TvPlaybackControls extends StatefulWidget {
   final Duration duration;
   final bool playing;
   final bool loading;
+  final bool isLive;
+  final String? liveSubtitle;
+  final VoidCallback? onReload;
   final double rate;
   final Future<void> Function() onToggle;
   final Future<void> Function() onPlay;
@@ -194,8 +200,9 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
   KeyEventResult _handleRemote(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
 
-    // HUD 隐藏时支持 D-pad 左右免唤起直达寻址（±10s，连按加速至 ±30s）。
-    if (!widget.controller.visible &&
+    // HUD 隐藏时支持 D-pad 左右免唤起直达寻址（±10s，连按加速至 ±30s）。直播禁用寻址。
+    if (!widget.isLive &&
+        !widget.controller.visible &&
         (key == LogicalKeyboardKey.arrowLeft ||
             key == LogicalKeyboardKey.arrowRight)) {
       return _handleDirectSeek(event, key == LogicalKeyboardKey.arrowRight);
@@ -226,13 +233,39 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.mediaTrackNext ||
-        key == LogicalKeyboardKey.mediaTrackPrevious) {
-      _stepEpisode(key == LogicalKeyboardKey.mediaTrackNext ? 1 : -1);
+        key == LogicalKeyboardKey.mediaTrackPrevious ||
+        key == LogicalKeyboardKey.channelUp ||
+        key == LogicalKeyboardKey.channelDown) {
+      final delta =
+          (key == LogicalKeyboardKey.mediaTrackNext ||
+              key == LogicalKeyboardKey.channelDown)
+          ? 1
+          : -1;
+      _stepEpisode(delta);
       return KeyEventResult.handled;
     }
 
-    // HUD 隐藏时按上键 1 步拉起右侧片源与清晰度抽屉；关闭后焦点回归播放区。
-    if (!widget.controller.visible &&
+    if (widget.isLive && !widget.controller.visible) {
+      if (key == LogicalKeyboardKey.arrowUp) {
+        _stepEpisode(-1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        _stepEpisode(1);
+        return KeyEventResult.handled;
+      }
+      if ((key == LogicalKeyboardKey.arrowLeft ||
+              key == LogicalKeyboardKey.arrowRight) &&
+          !widget.loading &&
+          widget.onQuickOpenDrawer != null) {
+        unawaited(_openQuickDrawer());
+        return KeyEventResult.handled;
+      }
+    }
+
+    // 点播 HUD 隐藏时按上键 1 步拉起右侧片源与清晰度抽屉；关闭后焦点回归播放区。
+    if (!widget.isLive &&
+        !widget.controller.visible &&
         key == LogicalKeyboardKey.arrowUp &&
         !widget.loading &&
         widget.onQuickOpenDrawer != null) {
@@ -410,6 +443,7 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
           roads: widget.roads,
           road: widget.roadIndex,
           episode: widget.episodeIndex,
+          isLive: widget.isLive,
         ),
       );
       if (selection != null && mounted) {
@@ -582,65 +616,110 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                             ],
                           ),
                           const Spacer(),
-                          Focus(
-                            focusNode: _progressFocus,
-                            onKeyEvent: _handleProgress,
-                            onFocusChange: (value) {
-                              setState(() => _progressFocused = value);
-                              _syncAutoHideTimer();
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 100),
-                              padding: const EdgeInsets.all(16),
+                          if (widget.isLive)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
                               decoration: BoxDecoration(
                                 color: _darkroomSurface,
                                 borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _progressFocused
-                                      ? kTvFocusRingColor
-                                      : _darkroomHairline,
-                                  width: _progressFocused
-                                      ? kTvFocusBorderWidth
-                                      : 1,
-                                ),
+                                border: Border.all(color: _darkroomHairline),
                               ),
-                              child: Column(
+                              child: Row(
                                 children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        '${_time(position)} / ${_time(widget.duration)}',
+                                  const Icon(
+                                    Icons.circle,
+                                    size: 10,
+                                    color: Color(0xFF4ADE80),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    '直播中',
+                                    style: TextStyle(
+                                      color: Color(0xFFF3F4F6),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (widget.liveSubtitle != null &&
+                                      widget.liveSubtitle!.isNotEmpty) ...[
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        widget.liveSubtitle!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          color: Color(0xFFF3F4F6),
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      const Text(
-                                        '左右 ±10s · 长按 ±30s',
-                                        style: TextStyle(
                                           color: Color(0xFFA1A7B3),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(3),
-                                    child: LinearProgressIndicator(
-                                      value: fraction,
-                                      minHeight: 5,
-                                      color: _tungstenAccent,
-                                      backgroundColor: const Color(0x33FFFFFF),
                                     ),
-                                  ),
+                                  ] else
+                                    const Spacer(),
                                 ],
                               ),
+                            )
+                          else
+                            Focus(
+                              focusNode: _progressFocus,
+                              onKeyEvent: _handleProgress,
+                              onFocusChange: (value) {
+                                setState(() => _progressFocused = value);
+                                _syncAutoHideTimer();
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 100),
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: _darkroomSurface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _progressFocused
+                                        ? kTvFocusRingColor
+                                        : _darkroomHairline,
+                                    width: _progressFocused
+                                        ? kTvFocusBorderWidth
+                                        : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                          '${_time(position)} / ${_time(widget.duration)}',
+                                          style: const TextStyle(
+                                            color: Color(0xFFF3F4F6),
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        const Text(
+                                          '左右 ±10s · 长按 ±30s',
+                                          style: TextStyle(
+                                            color: Color(0xFFA1A7B3),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(3),
+                                      child: LinearProgressIndicator(
+                                        value: fraction,
+                                        minHeight: 5,
+                                        color: _tungstenAccent,
+                                        backgroundColor: const Color(0x33FFFFFF),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
                           const SizedBox(height: 16),
                           Wrap(
                             alignment: WrapAlignment.center,
@@ -685,6 +764,13 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                                   ),
                                 ),
                               ),
+                              if (widget.isLive && widget.onReload != null)
+                                OutlinedButton(
+                                  onPressed: widget.loading
+                                      ? null
+                                      : widget.onReload,
+                                  child: const Text('刷新信号'),
+                                ),
                               if (widget.onEpisodeSelected != null &&
                                   widget.roads.isNotEmpty) ...[
                                 OutlinedButton(
@@ -692,7 +778,7 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                                       widget.loading || widget.episodeIndex == 0
                                       ? null
                                       : () => _stepEpisode(-1),
-                                  child: const Text('上一集'),
+                                  child: Text(widget.isLive ? '上一台' : '上一集'),
                                 ),
                                 OutlinedButton(
                                   onPressed:
@@ -704,40 +790,47 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                                                   .length
                                       ? null
                                       : () => _stepEpisode(1),
-                                  child: const Text('下一集'),
+                                  child: Text(widget.isLive ? '下一台' : '下一集'),
                                 ),
                                 OutlinedButton(
                                   onPressed: widget.loading
                                       ? null
                                       : _selectEpisode,
-                                  child: const Text('线路 / 选集'),
+                                  child: Text(
+                                    widget.isLive ? '频道列表' : '线路 / 选集',
+                                  ),
                                 ),
                               ],
-                              TvSelect<double>(
-                                label: '速度',
-                                value: widget.rate,
-                                options: const [
-                                  (0.75, '0.75x'),
-                                  (1.0, '1.0x'),
-                                  (1.25, '1.25x'),
-                                  (1.5, '1.5x'),
-                                  (2.0, '2.0x'),
-                                ],
-                                onChanged: widget.loading
-                                    ? null
-                                    : (value) {
-                                        _syncAutoHideTimer();
-                                        unawaited(widget.onRate(value));
-                                      },
-                              ),
+                              if (!widget.isLive)
+                                TvSelect<double>(
+                                  label: '速度',
+                                  value: widget.rate,
+                                  options: const [
+                                    (0.75, '0.75x'),
+                                    (1.0, '1.0x'),
+                                    (1.25, '1.25x'),
+                                    (1.5, '1.5x'),
+                                    (2.0, '2.0x'),
+                                  ],
+                                  onChanged: widget.loading
+                                      ? null
+                                      : (value) {
+                                          _syncAutoHideTimer();
+                                          unawaited(widget.onRate(value));
+                                        },
+                                ),
                               ...widget.extraActions,
                             ],
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            widget.onQuickOpenDrawer != null
-                                ? '无操作 5 秒隐藏 · 左右免唤起快进 · 上键直达片源抽屉 · 返回先收起再退出'
-                                : '无操作 5 秒隐藏 · 左右免唤起快进 · 确认执行操作 · 返回先收起再退出',
+                            widget.isLive
+                                ? (widget.onQuickOpenDrawer != null
+                                      ? '无操作 5 秒隐藏 · 上下键换台 · 左右键切线路 · 返回先收起再退出'
+                                      : '无操作 5 秒隐藏 · 上下键换台 · 确认执行操作 · 返回先收起再退出')
+                                : (widget.onQuickOpenDrawer != null
+                                      ? '无操作 5 秒隐藏 · 左右免唤起快进 · 上键直达片源抽屉 · 返回先收起再退出'
+                                      : '无操作 5 秒隐藏 · 左右免唤起快进 · 确认执行操作 · 返回先收起再退出'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               color: Color(0xFFA1A7B3),
@@ -762,10 +855,12 @@ class _TvEpisodePicker extends StatefulWidget {
     required this.roads,
     required this.road,
     required this.episode,
+    this.isLive = false,
   });
   final List<TvPlaybackRoad> roads;
   final int road;
   final int episode;
+  final bool isLive;
   @override
   State<_TvEpisodePicker> createState() => _TvEpisodePickerState();
 }
@@ -774,14 +869,14 @@ class _TvEpisodePickerState extends State<_TvEpisodePicker> {
   late int _road = widget.road;
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('播放线路与选集'),
+    title: Text(widget.isLive ? '分组与频道选择' : '播放线路与选集'),
     content: SizedBox(
       width: 720,
       height: 360,
       child: Column(
         children: [
           TvSelect<int>(
-            label: '线路',
+            label: widget.isLive ? '分组' : '线路',
             value: _road,
             autofocus: true,
             options: [

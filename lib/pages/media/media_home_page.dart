@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/pages/live/live_browse_page.dart';
 import 'package:kazumi/pages/media/source_browse_page.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
 import 'package:kazumi/pages/popular/popular_page.dart';
@@ -47,6 +48,8 @@ class _MediaHomePageState extends State<MediaHomePage> {
   void _openSearch() {
     if (_kind == MediaKind.anime) {
       context.pushNamed('/search/');
+    } else if (_kind.isLive) {
+      context.pushNamed('/live/search');
     } else {
       context.pushNamed(
         '/media/search',
@@ -81,6 +84,8 @@ class _MediaHomePageState extends State<MediaHomePage> {
                           ? const SizedBox.shrink()
                           : kind == MediaKind.anime
                           ? PopularPage(controller: widget.animeController)
+                          : kind.isLive
+                          ? const LiveBrowsePage()
                           : SourceBrowsePage(key: ValueKey(kind), kind: kind),
                     ),
                 ],
@@ -269,6 +274,8 @@ class MediaChannelBar extends StatelessWidget {
                     Text(
                       selected == MediaKind.anime
                           ? '搜索番剧名称…'
+                          : selected.isLive
+                          ? '搜索电视频道或节目…'
                           : '全源聚合搜索${selected.label}…',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,

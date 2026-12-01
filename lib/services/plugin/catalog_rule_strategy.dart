@@ -30,7 +30,7 @@ class CatalogRuleStrategy {
       throw const FormatException('资料规则至少需要一个频道');
     }
     for (final entry in config.channels.entries) {
-      if (!MediaKind.names.contains(entry.key)) {
+      if (!MediaKind.vodNames.contains(entry.key)) {
         throw FormatException('不支持的资料频道：${entry.key}');
       }
       final channel = entry.value;

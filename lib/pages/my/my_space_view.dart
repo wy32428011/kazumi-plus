@@ -31,14 +31,14 @@ class _SourceFootprint {
 
   factory _SourceFootprint.from(List<SourceHistory> histories) {
     final counts = {
-      for (final kind in MediaKind.values)
+      for (final kind in MediaKind.vodValues)
         if (kind != MediaKind.anime) kind: 0,
     };
     final seen = <String>{};
     SourceHistory? latest;
     for (final history in histories) {
       final ref = history.media.ref;
-      if (ref.kind == MediaKind.anime) continue;
+      if (ref.kind == MediaKind.anime || ref.kind.isLive) continue;
       if (seen.add(ref.key)) {
         counts.update(ref.kind, (count) => count + 1);
       }

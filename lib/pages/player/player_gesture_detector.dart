@@ -6,6 +6,7 @@ class PlayerGestureDetector extends StatefulWidget {
     required this.onSeekStart,
     required this.onSeekUpdate,
     required this.onSeekEnd,
+    this.seekEnabled = true,
     this.onVerticalDragUpdate,
     this.onVerticalDragEnd,
     this.onVerticalDragCancel,
@@ -14,6 +15,7 @@ class PlayerGestureDetector extends StatefulWidget {
   final VoidCallback onSeekStart;
   final void Function(double delta, bool cancelPending) onSeekUpdate;
   final void Function(bool cancelled) onSeekEnd;
+  final bool seekEnabled;
   final GestureDragUpdateCallback? onVerticalDragUpdate;
   final GestureDragEndCallback? onVerticalDragEnd;
   final GestureDragCancelCallback? onVerticalDragCancel;
@@ -47,20 +49,24 @@ class _PlayerGestureDetectorState extends State<PlayerGestureDetector> {
           // Flutter reports pointer cancellation as onEnd for accepted drags.
           onPointerCancel: (_) => _endSeek(cancelled: true),
           child: GestureDetector(
-            onHorizontalDragStart: (details) {
-              _cancelPending = isAtEdge(details.localPosition);
-              widget.onSeekStart();
-            },
-            onHorizontalDragUpdate: (details) {
-              final wasCancelPending = _cancelPending;
-              if (wasCancelPending == null) return;
-              final cancelPending = isAtEdge(details.localPosition);
-              final delta =
-                  cancelPending || wasCancelPending ? 0.0 : details.delta.dx;
-              _cancelPending = cancelPending;
-              widget.onSeekUpdate(delta, cancelPending);
-            },
-            onHorizontalDragEnd: (_) => _endSeek(),
+            onHorizontalDragStart: widget.seekEnabled
+                ? (details) {
+                    _cancelPending = isAtEdge(details.localPosition);
+                    widget.onSeekStart();
+                  }
+                : null,
+            onHorizontalDragUpdate: widget.seekEnabled
+                ? (details) {
+                    final wasCancelPending = _cancelPending;
+                    if (wasCancelPending == null) return;
+                    final cancelPending = isAtEdge(details.localPosition);
+                    final delta =
+                        cancelPending || wasCancelPending ? 0.0 : details.delta.dx;
+                    _cancelPending = cancelPending;
+                    widget.onSeekUpdate(delta, cancelPending);
+                  }
+                : null,
+            onHorizontalDragEnd: widget.seekEnabled ? (_) => _endSeek() : null,
             onVerticalDragUpdate: widget.onVerticalDragUpdate,
             onVerticalDragEnd: widget.onVerticalDragEnd,
             onVerticalDragCancel: widget.onVerticalDragCancel,

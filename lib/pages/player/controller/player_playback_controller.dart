@@ -393,12 +393,14 @@ abstract class _PlayerPlaybackController with Store {
     }
 
     final rawVideoUrl = videoUrl();
+    final isLive = mediaKind == MediaKind.live;
     final isHls =
         videoSourceFormat == VideoSourceFormat.hls ||
         Uri.tryParse(rawVideoUrl)?.path.toLowerCase().endsWith('.m3u8') == true;
 
     HlsProxyPreparedSession? preparedHls;
-    if (!isLocalPlayback() && isHls) {
+    // 直播流为持续滑动窗口，直接交由 libmpv 原生拉取，避免额外清单请求与 VOD 预取干扰。
+    if (!isLocalPlayback() && isHls && !isLive) {
       preparedHls = await HlsProxyService.instance.prepareSession(
         url: rawVideoUrl,
         headers: httpHeaders,
@@ -426,7 +428,9 @@ abstract class _PlayerPlaybackController with Store {
         ? const <String, String>{}
         : httpHeaders;
     final bool effectiveAdBlocker =
-        adBlockerEnabled && !(preparedHls?.adFilteredByProxy ?? false);
+        !isLive &&
+        adBlockerEnabled &&
+        !(preparedHls?.adFilteredByProxy ?? false);
 
     String? videoRenderer;
     if (Platform.isAndroid) {
@@ -516,12 +520,21 @@ abstract class _PlayerPlaybackController with Store {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 起播/Seek 先预热短缓冲再出画，卡顿后恢复阈值控制在 3 秒以平衡流畅度与等待时长。
+      // 起播/Seek 先预热短缓冲再出画，卡顿后恢复阈值控制在 3 秒（直播进一步收紧至 1.5 秒以加快出画）。
       await pp.setProperty("cache-pause", "yes");
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
-      await pp.setProperty("cache-pause-wait", "3");
+      await pp.setProperty("cache-pause-wait", isLive ? "1.5" : "3");
+      if (!isCurrentPlayer(player)) {
+        return await _discardIfNotCurrent(candidate);
+      }
+      if (isLive) {
+        await pp.setProperty("force-seekable", "no");
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
+      }
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
@@ -712,7 +725,7 @@ abstract class _PlayerPlaybackController with Store {
       await player.open(
         Media(
           effectiveVideoUrl,
-          start: Duration(seconds: offset),
+          start: !isLive && offset > 0 ? Duration(seconds: offset) : null,
           httpHeaders: effectiveHeaders,
         ),
         play: autoPlay,

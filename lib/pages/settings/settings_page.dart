@@ -69,6 +69,12 @@ const List<_SettingsGroup> _settingsGroups = [
         path: '/settings/plugin',
       ),
       _SettingsCategory(
+        label: '直播源管理',
+        description: '电视频道订阅、导入与 EPG 节目单',
+        icon: Icons.live_tv_rounded,
+        path: '/settings/live-sources',
+      ),
+      _SettingsCategory(
         label: '下载设置',
         description: '并发数与弹幕缓存',
         icon: Icons.downloading_rounded,

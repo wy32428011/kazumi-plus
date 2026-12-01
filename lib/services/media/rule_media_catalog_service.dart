@@ -120,7 +120,7 @@ class RuleMediaProvider implements MediaProvider {
   String get ruleId => plugin.ruleId;
 
   @override
-  List<MediaKind> get supportedKinds => MediaKind.values
+  List<MediaKind> get supportedKinds => MediaKind.vodValues
       .where(
         (kind) =>
             plugin.supportedMediaTypes.contains(kind.name) &&

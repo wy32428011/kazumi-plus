@@ -233,8 +233,8 @@ class Plugin {
   /// 导入与编辑共用校验，旧动漫规则没有资料块时保持原有行为。
   void validateCatalog() {
     if (supportedMediaTypes.isEmpty ||
-        !MediaKind.names.containsAll(supportedMediaTypes)) {
-      throw FormatException('支持类型必须是 ${MediaKind.names.join('、')} 之一');
+        !MediaKind.vodNames.containsAll(supportedMediaTypes)) {
+      throw FormatException('支持类型必须是 ${MediaKind.vodNames.join('、')} 之一');
     }
     if (catalog == null) return;
     if (ruleId.trim().isEmpty || plusSchemaVersion != 1) {

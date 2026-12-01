@@ -4,10 +4,11 @@
 
 ## 项目概览
 
-Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育** 四个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
+Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育**、**直播** 五个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
 
 - **动漫**：保留 Bangumi 目录/搜索/详情、原有 XPath/API 规则、弹幕、SyncPlay、下载与 WebDAV 同步。
 - **电视剧 / 电影 / 体育**：由影视规则（`plusSchemaVersion: 1`）提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，按频道独立保存本地片单、历史与续播。体育预置仅收录按来源编号核验过的纪录片，不整类导入赛事或综合纪录片。
+- **直播**：聚合公开 M3U/TXT 国内电视频道订阅（内置高可用 IPv4 源及可选 IPv6 源，支持自定义远程链接与本地文件导入），支持异步 XMLTV 节目单（EPG）与播中自动换线容灾；共用统一播放器并按能力隐藏进度条/倍速/快进/弹幕等点播专属入口，数据独立保存于本机 `plus_live_sources_v1` 与 `plus_live_state_v1`，不进入点播四表、规则管理或动漫 WebDAV 同步。
 
 ## 技术栈与目录结构
 
@@ -22,6 +23,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 - **关键目录**：
   - `lib/pages/player/`：统一播放器层（`PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 等）与动漫包装层 `PlayerController`。
   - `lib/pages/media/`：电视剧、电影和体育频道的浏览、详情、搜索与来源播放页。
+  - `lib/pages/live/` & `lib/services/live/`：直播频道大厅、换台播放、源与 EPG 管理、M3U/TXT 解析与归一化聚合。
   - `lib/pages/video/`、`lib/pages/popular/`、`lib/pages/download/`：动漫播放、推荐、离线下载等页面。
   - `lib/plugins/`：规则模型（`api_rule_config.dart`、`catalog_rule_config.dart`、`anti_crawler_config.dart`）与 `PluginsController`。
   - `lib/services/media/`：影视目录服务、恢复会话与本地媒体库。
@@ -97,6 +99,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 ## 权威参考文档
 
 - [docs/media-rules.md](docs/media-rules.md) — 影视资料规则协议与预置源清单
+- [docs/live-tv-sources.md](docs/live-tv-sources.md) — 国内电视直播源核验与架构说明
 - [docs/unified-player-implementation.md](docs/unified-player-implementation.md) — 三类内容统一播放器架构与验收边界
 - [docs/multi-platform-implementation.md](docs/multi-platform-implementation.md) — 多平台构建与运行限制
 - [docs/kazumi-plus-implementation.md](docs/kazumi-plus-implementation.md) — 首版实施与数据边界记录
