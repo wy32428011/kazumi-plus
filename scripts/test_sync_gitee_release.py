@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from email.parser import BytesParser
 from email.policy import default as email_default_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +32,10 @@ class MockGiteeState:
         self.requests: list[tuple[str, str, dict[str, object] | None]] = []
         self.force_500_with_token = False
         self.reject_non_tag_commitish = False
+        self.page_limit = 100
+        self.fail_page: tuple[str, int] | None = None
+        self.deletes_before_failure: int | None = None
+        self.keep_deleted_files = False
         self.upload_status_sequence: list[int] = []
         self.upload_attempts = 0
 
@@ -40,13 +45,43 @@ def make_handler(state: MockGiteeState):
         def log_message(self, format: str, *args: object) -> None:
             return
 
-        def _send_json(self, code: int, payload: object) -> None:
+        def _send_json(
+            self, code: int, payload: object, headers: dict[str, str] | None = None
+        ) -> None:
             body = json.dumps(payload).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
+
+        def _send_page(
+            self, parsed: urllib.parse.ParseResult, items: list[dict[str, object]]
+        ) -> None:
+            query = urllib.parse.parse_qs(parsed.query)
+            page = int(query.get("page", ["1"])[0])
+            per_page = int(query.get("per_page", ["20"])[0])
+            if page < 1 or per_page < 1:
+                self._send_json(400, {"message": "Invalid pagination"})
+                return
+            details: dict[str, object] = {"page": page, "per_page": per_page}
+            state.requests.append(("GET", parsed.path, details))
+            if state.fail_page == (parsed.path, page):
+                self._send_json(503, {"message": "Page unavailable"})
+                return
+
+            size = min(per_page, state.page_limit)
+            start = (page - 1) * size
+            page_items = items[start : start + size]
+            details["count"] = len(page_items)
+            last_page = max(1, (len(items) + size - 1) // size)
+            headers = {"total_page": str(last_page), "total_count": str(len(items))}
+            if page < last_page:
+                base = f"http://{self.headers['Host']}{parsed.path}?per_page={per_page}&page="
+                headers["Link"] = f'<{base}{page + 1}>; rel="next", <{base}{last_page}>; rel="last"'
+            self._send_json(200, page_items, headers)
 
         def _check_auth(self) -> bool:
             auth = self.headers.get("Authorization", "")
@@ -72,8 +107,14 @@ def make_handler(state: MockGiteeState):
                     )
                     return
 
+                # /api/v5/repos/{owner}/{repo}/releases
+                if len(parts) == 6 and parts[5] == "releases":
+                    self._send_page(parsed, list(state.releases.values()))
+                    return
+
                 # /api/v5/repos/{owner}/{repo}/releases/tags/{tag}
                 if len(parts) == 8 and parts[5] == "releases" and parts[6] == "tags":
+                    state.requests.append(("GET", parsed.path, None))
                     tag = urllib.parse.unquote(parts[7])
                     for rel in state.releases.values():
                         if rel.get("tag_name") == tag:
@@ -85,11 +126,14 @@ def make_handler(state: MockGiteeState):
                 # /api/v5/repos/{owner}/{repo}/releases/{id}/attach_files
                 if len(parts) == 8 and parts[5] == "releases" and parts[7] == "attach_files":
                     rel_id = int(parts[6])
+                    if rel_id not in state.releases:
+                        self._send_json(404, {"message": "Release not found"})
+                        return
                     items = [
                         {"id": att["id"], "name": att["name"], "size": att["size"]}
                         for att in state.attachments.get(rel_id, [])
                     ]
-                    self._send_json(200, items)
+                    self._send_page(parsed, items)
                     return
 
             self._send_json(404, {"message": "Unknown GET path"})
@@ -97,14 +141,13 @@ def make_handler(state: MockGiteeState):
         def do_POST(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             parts = [p for p in parsed.path.split("/") if p]
-            raw = self._read_body()
 
             # /api/v5/repos/{owner}/{repo}/releases
             if len(parts) == 6 and parts[5] == "releases":
                 if not self._check_auth():
                     self._send_json(401, {"message": "Unauthorized"})
                     return
-                payload = json.loads(raw.decode("utf-8"))
+                payload = json.loads(self._read_body().decode("utf-8"))
                 with state.lock:
                     state.requests.append(("POST", parsed.path, payload))
                     if (
@@ -130,6 +173,11 @@ def make_handler(state: MockGiteeState):
 
             # /api/v5/repos/{owner}/{repo}/releases/{id}/attach_files
             if len(parts) == 8 and parts[5] == "releases" and parts[7] == "attach_files":
+                # Record arrival before reading the multipart body so request order is observable.
+                upload: dict[str, object] = {}
+                with state.lock:
+                    state.requests.append(("POST_FILE", parsed.path, upload))
+                    state.upload_attempts += 1
                 if not self._check_auth():
                     self._send_json(401, {"message": "Unauthorized"})
                     return
@@ -139,7 +187,7 @@ def make_handler(state: MockGiteeState):
                     f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n"
                 ).encode("utf-8")
                 msg = BytesParser(policy=email_default_policy).parsebytes(
-                    header_bytes + raw
+                    header_bytes + self._read_body()
                 )
                 form_token = None
                 uploaded_name = None
@@ -159,20 +207,14 @@ def make_handler(state: MockGiteeState):
                     return
 
                 with state.lock:
-                    state.upload_attempts += 1
+                    upload.update(name=uploaded_name, size=len(uploaded_bytes))
                     forced_status = (
                         state.upload_status_sequence.pop(0)
                         if state.upload_status_sequence
                         else None
                     )
                     if forced_status is not None and forced_status >= 400:
-                        state.requests.append(
-                            (
-                                "POST_FILE_ERR",
-                                parsed.path,
-                                {"name": uploaded_name, "status": forced_status},
-                            )
-                        )
+                        upload["status"] = forced_status
                         self._send_json(
                             forced_status,
                             {"message": f"Forced error {forced_status} token={state.expected_token}"},
@@ -188,13 +230,6 @@ def make_handler(state: MockGiteeState):
                         "content": uploaded_bytes,
                     }
                     state.attachments.setdefault(rel_id, []).append(att)
-                    state.requests.append(
-                        (
-                            "POST_FILE",
-                            parsed.path,
-                            {"name": uploaded_name, "size": len(uploaded_bytes)},
-                        )
-                    )
                 self._send_json(201, {"id": file_id, "name": uploaded_name})
                 return
 
@@ -243,19 +278,31 @@ def make_handler(state: MockGiteeState):
                 file_id = int(parts[8])
                 with state.lock:
                     state.requests.append(("DELETE", parsed.path, {"file_id": file_id}))
+                    if state.deletes_before_failure == 0:
+                        self._send_json(403, {"message": "Delete forbidden"})
+                        return
                     current = state.attachments.get(rel_id, [])
-                    state.attachments[rel_id] = [
-                        att for att in current if att["id"] != file_id
-                    ]
+                    remaining = [att for att in current if att["id"] != file_id]
+                    if len(remaining) == len(current):
+                        self._send_json(404, {"message": "Attachment not found"})
+                        return
+                    if state.deletes_before_failure is not None:
+                        state.deletes_before_failure -= 1
+                    if not state.keep_deleted_files:
+                        state.attachments[rel_id] = remaining
                 self.send_response(204)
                 self.end_headers()
                 return
+            with state.lock:
+                state.requests.append(("DELETE", parsed.path, None))
             self._send_json(404, {"message": "Unknown DELETE path"})
 
     return MockGiteeHandler
 
 
 class SyncGiteeReleaseTest(unittest.TestCase):
+    releases_path = "/api/v5/repos/ZoomEnterprise/kazumi-plus/releases"
+
     def setUp(self) -> None:
         self.token = "secret-gitee-token-12345"
         self.state = MockGiteeState(self.token)
@@ -269,6 +316,194 @@ class SyncGiteeReleaseTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
+
+    def seed_release(self, release_id: int, tag: str, *filenames: str) -> None:
+        self.state.releases[release_id] = {
+            "id": release_id,
+            "tag_name": tag,
+            "name": f"Release {tag}",
+            "body": f"Original notes for {tag}",
+            "target_commitish": tag,
+            "prerelease": False,
+            "assets": [
+                {
+                    "name": f"Source code ({ext})",
+                    "browser_download_url": f"{self.api_base}/archive/{tag}.{ext}",
+                }
+                for ext in ("zip", "tar.gz")
+            ],
+        }
+        self.state.attachments[release_id] = []
+        for name in filenames:
+            content = name.encode("utf-8")
+            self.state.attachments[release_id].append({
+                "id": self.state.next_file_id,
+                "name": name,
+                "size": len(content),
+                "content": content,
+            })
+            self.state.next_file_id += 1
+
+    def make_assets(self, *names: str) -> Path:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        assets = Path(temporary.name)
+        for name in names:
+            (assets / name).write_bytes(name.encode("utf-8"))
+        return assets
+
+    def sync(self, assets_dir: Path | None, tag: str = "v0.2.10") -> None:
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}):
+            sgr.sync_release(
+                owner="ZoomEnterprise",
+                repo="kazumi-plus",
+                tag=tag,
+                title=f"Release {tag}",
+                notes_file=None,
+                body=f"Updated notes for {tag}",
+                target_commitish=tag,
+                prerelease=False,
+                assets_dir=assets_dir,
+                api_base=self.api_base,
+            )
+
+    def test_prunes_all_historical_attachments_and_verifies_before_upload(self) -> None:
+        self.state.page_limit = 1
+        self.seed_release(9, "v0.2.9", "app.apk", "app.apk", "SHA256SUMS.txt")
+        self.seed_release(8, "v0.2.8", "app.apk", "portable.zip")
+        old_releases = deepcopy(self.state.releases)
+        self.seed_release(10, "v0.2.10", "keep.zip")
+        keep = deepcopy(self.state.attachments[10][0])
+        expected_deletes = [
+            f"{self.releases_path}/{release_id}/attach_files/{attachment['id']}"
+            for release_id in old_releases
+            for attachment in self.state.attachments[release_id]
+        ]
+
+        self.sync(self.make_assets("app.apk", "SHA256SUMS.txt"))
+
+        self.assertEqual(set(self.state.releases), {8, 9, 10})
+        self.assertIn(keep, self.state.attachments[10])
+        self.assertCountEqual(
+            [file["name"] for file in self.state.attachments[10]],
+            ["keep.zip", "app.apk", "SHA256SUMS.txt"],
+        )
+        requests = self.state.requests
+        deletes = [path for method, path, _ in requests if method == "DELETE"]
+        self.assertCountEqual(deletes, expected_deletes)
+        first_upload = [method for method, _, _ in requests].index("POST_FILE")
+        pages = {
+            (path, data["page"])
+            for method, path, data in requests[:first_upload]
+            if method == "GET" and data
+        }
+        self.assertIn((self.releases_path, 2), pages)
+        for release_id, original in old_releases.items():
+            with self.subTest(tag=original["tag_name"]):
+                self.assertEqual(self.state.releases[release_id], original)
+                self.assertEqual(self.state.attachments[release_id], [])
+                path = f"{self.releases_path}/{release_id}/attach_files"
+                self.assertIn((path, 2), pages)
+                last_delete = max(
+                    i for i, (method, url, _) in enumerate(requests)
+                    if method == "DELETE" and url.startswith(path + "/")
+                )
+                verified_pages = [
+                    (data["page"], data["count"])
+                    for method, url, data in requests[last_delete + 1 : first_upload]
+                    if method == "GET" and url == path
+                ]
+                self.assertIn((1, 0), verified_pages, f"{path} must be empty before upload")
+
+    def test_late_or_manual_historical_sync_keeps_newer_assets_without_backfill(self) -> None:
+        self.state.page_limit = 1
+        self.seed_release(8, "v0.2.8")
+        self.seed_release(10, "v0.2.10", "app.apk")
+        newer_release = deepcopy(self.state.releases[10])
+        newer_files = deepcopy(self.state.attachments[10])
+        assets = self.make_assets("app.apk")
+
+        for historical_tag in ("v0.2.9", "v0.2.8"):
+            with self.subTest(tag=historical_tag):
+                self.sync(assets, tag=historical_tag)
+                self.assertEqual(self.state.releases[10], newer_release)
+                self.assertEqual(self.state.attachments[10], newer_files)
+                self.assertEqual(self.state.upload_attempts, 0)
+                self.assertTrue(all(method == "GET" for method, _, _ in self.state.requests))
+
+    def assert_failed_cleanup_can_retry(
+        self, *, expected_remaining: int | None = None, **failure: object
+    ) -> None:
+        self.state.page_limit = 1
+        self.seed_release(9, "v0.2.9", "app.apk", "checksums.txt")
+        self.seed_release(8, "v0.2.8", "portable.zip")
+        assets = self.make_assets("new.apk")
+        with mock.patch.multiple(self.state, **failure):
+            with self.assertRaises(RuntimeError):
+                self.sync(assets)
+        self.assertEqual(self.state.upload_attempts, 0)
+        if expected_remaining is not None:
+            remaining = sum(len(self.state.attachments[release_id]) for release_id in (9, 8))
+            self.assertEqual(remaining, expected_remaining)
+
+        self.sync(assets)
+
+        files_by_tag = {
+            release["tag_name"]: [item["name"] for item in self.state.attachments[release_id]]
+            for release_id, release in self.state.releases.items()
+        }
+        self.assertEqual(files_by_tag, {"v0.2.8": [], "v0.2.9": [], "v0.2.10": ["new.apk"]})
+
+    def test_repeated_or_malformed_page_is_not_an_empty_inventory(self) -> None:
+        for pages in (([{"id": 1}], [{"id": 1}]), ([{"id": False}],), (None,)):
+            with self.subTest(pages=pages), mock.patch.object(sgr, "api_request", side_effect=pages) as api:
+                with self.assertRaises(RuntimeError):
+                    sgr.list_pages(self.releases_path, self.token)
+                self.assertTrue(all(call.args[0] == "GET" for call in api.call_args_list))
+
+    def test_later_release_page_failure_blocks_upload_until_rerun(self) -> None:
+        self.assert_failed_cleanup_can_retry(fail_page=(self.releases_path, 2), expected_remaining=3)
+
+    def test_later_attachment_page_failure_blocks_upload_until_rerun(self) -> None:
+        self.assert_failed_cleanup_can_retry(
+            fail_page=(f"{self.releases_path}/9/attach_files", 2), expected_remaining=3,
+        )
+
+    def test_partial_delete_failure_blocks_upload_until_rerun(self) -> None:
+        self.assert_failed_cleanup_can_retry(deletes_before_failure=1, expected_remaining=2)
+
+    def test_successful_delete_with_remaining_files_blocks_upload_until_rerun(self) -> None:
+        self.assert_failed_cleanup_can_retry(
+            keep_deleted_files=True, deletes_before_failure=3, expected_remaining=3
+        )
+
+    def test_delete_404_requires_confirmation_that_the_file_is_gone(self) -> None:
+        self.seed_release(9, "v0.2.9", "old.apk")
+        assets = self.make_assets("new.apk")
+        missing = sgr.GiteeApiError(404, "Not Found", self.releases_path)
+        with mock.patch.object(sgr, "delete_attachment", side_effect=missing):
+            with self.assertRaisesRegex(RuntimeError, "still lists historical attachments"):
+                self.sync(assets)
+        self.assertEqual(self.state.upload_attempts, 0)
+
+        def already_removed(**kwargs):
+            self.state.attachments[kwargs["release_id"]].clear()
+            raise missing
+
+        with mock.patch.object(sgr, "delete_attachment", side_effect=already_removed):
+            self.sync(assets)
+        self.assertEqual(self.state.upload_attempts, 1)
+
+    def test_empty_assets_or_metadata_only_leave_historical_attachments_intact(self) -> None:
+        self.seed_release(9, "v0.2.9", "app.apk")
+        old_files = deepcopy(self.state.attachments[9])
+        with self.assertRaises(RuntimeError):
+            self.sync(self.make_assets())
+        self.sync(None)
+
+        self.assertEqual(self.state.attachments[9], old_files)
+        self.assertEqual(self.state.upload_attempts, 0)
+        self.assertFalse(any(method == "DELETE" for method, _, _ in self.state.requests))
 
     def test_create_new_release_and_upload_assets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -520,17 +755,9 @@ class SyncGiteeReleaseTest(unittest.TestCase):
         self.assertEqual([r for r in self.state.requests if r[0] == "DELETE"], [])
 
     def test_check_missing_assets_file_exit_codes(self) -> None:
-        self.state.releases[30] = {
-            "id": 30,
-            "tag_name": "v0.2.5",
-            "name": "Kazumi Plus v0.2.5",
-            "body": "Notes",
-            "target_commitish": "v0.2.5",
-            "prerelease": False,
-        }
-        self.state.attachments[30] = [
-            {"id": 920, "name": "SHA256SUMS.txt", "size": 10, "content": b"1234567890"},
-        ]
+        self.state.page_limit = 1
+        self.seed_release(29, "v0.2.4", "keep.zip")
+        self.seed_release(30, "v0.2.5", "SHA256SUMS.txt")
 
         with tempfile.TemporaryDirectory() as tmp:
             expected = Path(tmp) / "expected.txt"
@@ -571,6 +798,125 @@ class SyncGiteeReleaseTest(unittest.TestCase):
                     ]
                 )
                 self.assertEqual(rc_ok, 0)
+
+        self.assertEqual({method for method, _, _ in self.state.requests}, {"GET"})
+
+    def test_cleanup_check_detects_history_even_when_current_assets_are_complete(self) -> None:
+        self.seed_release(9, "v0.2.9", "old.apk")
+        self.seed_release(10, "v0.2.10", "app.apk")
+        expected = self.make_assets() / "expected.txt"
+        expected.write_text("app.apk\n", encoding="utf-8")
+        args = ["--owner", "owner", "--repo", "repo", "--api-base", self.api_base,
+                "--tag", "v0.2.10", "--check-sync-needed-file", str(expected)]
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}):
+            self.assertEqual(sgr.main(args), 2)
+            self.assertTrue(all(method == "GET" for method, _, _ in self.state.requests))
+            self.state.attachments[9].clear()
+            self.assertEqual(sgr.main(args), 0)
+
+    def test_preview_and_final_each_replace_the_previous_set_of_attachments(self) -> None:
+        self.seed_release(8, "nightly", "custom.zip")
+        self.seed_release(9, "v0.2.9", "stable.apk")
+        assets = self.make_assets("app.apk")
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}):
+            preview = sgr.sync_release(
+                owner="owner", repo="repo", tag="v1.0.0-rc.1", title="Preview",
+                notes_file=None, body="Notes", target_commitish="v1.0.0-rc.1",
+                prerelease=True, assets_dir=assets, api_base=self.api_base,
+            )
+        self.assertEqual(preview.uploaded_files, ["app.apk"])
+        self.assertFalse(self.state.attachments[9])
+        self.sync(assets, tag="v0.2.9")
+        self.assertEqual(self.state.attachments[preview.release_id][0]["name"], "app.apk")
+        self.sync(assets, tag="v1.0.0")
+        self.assertFalse(self.state.attachments[preview.release_id])
+        self.assertEqual(self.state.attachments[8][0]["name"], "custom.zip")
+
+    def test_newer_published_version_protects_mirror_even_before_it_is_synced(self) -> None:
+        self.seed_release(8, "v0.2.8", "app.apk")
+        self.seed_release(9, "v0.2.9")
+        published = [[{"tag_name": "v0.2.9", "prerelease": False, "draft": False}],
+                     [{"tag_name": "v0.2.10", "prerelease": False, "draft": False}]]
+        args = ["--owner", "owner", "--repo", "repo", "--api-base", self.api_base,
+                "--tag", "v0.2.9", "--target-commitish", "v0.2.9", "--github-repo", "owner/repo",
+                "--assets-dir", str(self.make_assets("app.apk"))]
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}), \
+                mock.patch.object(sgr.subprocess, "check_output", return_value=json.dumps(published)) as gh:
+            self.assertEqual(sgr.main(args), 0)
+        gh.assert_called_once_with(
+            ["gh", "api", "--paginate", "--slurp", "repos/owner/repo/releases?per_page=100"],
+            text=True, encoding="utf-8",
+        )
+        self.assertEqual(len(self.state.attachments[8]), 1)
+        self.assertFalse(self.state.attachments[9])
+        self.assertFalse(any(method in ("DELETE", "POST_FILE") for method, _, _ in self.state.requests))
+
+    def test_incomplete_download_cannot_prune_the_previous_release(self) -> None:
+        self.seed_release(9, "v0.2.9", "old.apk")
+        files = self.make_assets("SHA256SUMS.txt")
+        upstream = {"v0.2.10": {"prerelease": False, "assets": [
+            {"name": "SHA256SUMS.txt", "size": (files / "SHA256SUMS.txt").stat().st_size},
+            {"name": "app.apk", "size": 100},
+        ]}}
+        with mock.patch.object(sgr, "published_github_releases", return_value=upstream), \
+                mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}):
+            with self.assertRaisesRegex(RuntimeError, "Staged files"):
+                sgr.sync_release(owner="owner", repo="repo", tag="v0.2.10", title="New release",
+                                 notes_file=None, body="Notes", target_commitish="v0.2.10", prerelease=False,
+                                 assets_dir=files, github_repo="owner/repo", api_base=self.api_base)
+        with self.assertRaisesRegex(RuntimeError, "Only the checksum manifest"):
+            self.sync(files)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.state.requests))
+
+    def test_withdrawn_newer_release_recovers_only_if_its_mirror_is_empty(self) -> None:
+        self.seed_release(8, "v0.2.8", "old.apk")
+        self.seed_release(10, "v0.2.10", "keep.apk")
+        source = {"v0.2.9": {"prerelease": False, "assets": [{"name": "app.apk", "size": 7}]}}
+        args = ["--owner", "owner", "--repo", "repo", "--api-base", self.api_base,
+                "--tag", "v0.2.9", "--github-repo", "owner/repo", "--target-commitish", "v0.2.9",
+                "--assets-dir", str(self.make_assets("app.apk"))]
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}), \
+                mock.patch.object(sgr, "published_github_releases", return_value=source):
+            self.assertEqual(sgr.main(args), 1)
+            self.assertTrue(all(method == "GET" for method, _, _ in self.state.requests))
+            self.state.attachments[10].clear()
+            self.assertEqual(sgr.main(args), 0)
+        self.assertEqual(self.state.upload_attempts, 1)
+        self.assertFalse(self.state.attachments[8])
+
+    def test_check_flags_release_status_change_duplicate_or_wrong_size(self) -> None:
+        self.seed_release(9, "v0.2.9", "app.apk")
+        expected = self.make_assets() / "expected.txt"
+        expected.write_text("app.apk", encoding="utf-8")
+        source = {"v0.2.9": {"prerelease": False, "assets": [{"name": "app.apk", "size": 7}]}}
+        args = ["--owner", "owner", "--repo", "repo", "--api-base", self.api_base,
+                "--tag", "v0.2.9", "--github-repo", "owner/repo", "--check-sync-needed-file", str(expected)]
+        with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}), \
+                mock.patch.object(sgr, "published_github_releases", return_value=source):
+            self.assertEqual(sgr.main(args), 0)
+            self.state.releases[9]["prerelease"] = True
+            self.assertEqual(sgr.main(args), 2)
+            self.state.releases[9]["prerelease"] = False
+            self.state.attachments[9][0]["size"] = 1
+            self.assertEqual(sgr.main(args), 2)
+            self.state.attachments[9].append(dict(self.state.attachments[9][0], id=999, size=7))
+            self.assertEqual(sgr.main(args), 2)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.state.requests))
+
+    def test_release_selection_excludes_drafts_and_orders_prereleases_numerically(self) -> None:
+        published = [[
+            {"tag_name": "v1.0.0-rc.9", "prerelease": True, "draft": False},
+            {"tag_name": "v1.0.0-rc.10", "prerelease": True, "draft": False},
+            {"tag_name": "v9.0.0", "prerelease": False, "draft": True},
+            {"tag_name": "nightly", "prerelease": False, "draft": False},
+        ]]
+        with mock.patch.object(sgr.subprocess, "check_output", return_value=json.dumps(published)):
+            releases = sgr.published_github_releases("owner/repo")
+        self.assertEqual(sgr.retained_asset_tag(releases), "v1.0.0-rc.10")
+        releases["v0.9.0"] = False
+        self.assertEqual(sgr.retained_asset_tag(releases), "v1.0.0-rc.10")
+        releases["v1.0.0"] = False
+        self.assertEqual(sgr.retained_asset_tag(releases), "v1.0.0")
 
     def test_parse_upload_metrics_and_failure_progress_diagnostic(self) -> None:
         body, status, summary = sgr._parse_upload_metrics(

@@ -459,6 +459,9 @@ jobs:
           fi
 
   sync-gitee-release:
+    concurrency:
+      group: gitee-release-attachments-${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}-${{ vars.GITEE_REPO || 'kazumi-plus' }}
+      queue: max
     needs: [validate, publish-release]
     if: ${{ needs.validate.outputs.is_draft != 'true' }}
     runs-on: ubuntu-24.04
@@ -515,11 +518,13 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
+          (cd release-assets && sha256sum --check --strict SHA256SUMS.txt)
           ls -lh release-assets
 
-      - name: Sync Release and assets to Gitee
+      - name: Prune historical Gitee attachments and sync Release
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
           NOTES_PATH: ${{ needs.validate.outputs.notes_path }}
@@ -531,6 +536,7 @@ jobs:
           python3 -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
+            --github-repo "$GITHUB_REPOSITORY" \
             --tag "$RELEASE_TAG" \
             --title "Kazumi Plus $RELEASE_TAG" \
             --notes-file release-notes.md \
@@ -539,10 +545,3 @@ jobs:
             --max-workers 6 \
             --max-time 2400 \
             --assets-dir release-assets
-          {
-            echo "### Gitee Release 同步完成"
-            echo "- Tag: \`$RELEASE_TAG\`"
-            echo "- URL: https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/tag/${RELEASE_TAG}"
-            echo "- 同步附件:"
-            ls -1 release-assets | sed 's/^/  - /'
-          } >> "$GITHUB_STEP_SUMMARY"

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -38,10 +40,20 @@ class GiteeApiError(RuntimeError):
 
 @dataclass(frozen=True)
 class SyncResult:
-    release_id: int
+    release_id: int | None
     action: str
     release_url: str
     uploaded_files: list[str]
+    retained_tag: str
+    removed_files: int = 0
+
+
+@dataclass(frozen=True)
+class RetentionPlan:
+    retained_tag: str
+    historical: dict[int, str]
+    expected_sizes: dict[str, int] | None = None
+    needs_metadata_update: bool = False
 
 
 def sanitize_text(text: str, token: str) -> str:
@@ -69,6 +81,7 @@ def api_request(
     url: str,
     token: str,
     payload: dict[str, object] | None = None,
+    *, response_headers: dict[str, str] | None = None,
 ) -> object:
     """Perform a JSON/REST request against Gitee API v5."""
     headers = {
@@ -84,6 +97,8 @@ def api_request(
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
+            if response_headers is not None:
+                response_headers.update((k.lower(), v) for k, v in response.headers.items())
             raw = response.read().decode("utf-8", errors="replace").strip()
             if not raw:
                 return None
@@ -129,9 +144,10 @@ def get_release_by_tag(
         if exc.status_code == 404:
             return None
         raise
-    if isinstance(existing, dict) and isinstance(existing.get("id"), int):
-        return existing
-    return None
+    if (not isinstance(existing, dict) or type(existing.get("id")) is not int
+            or existing["id"] <= 0 or existing.get("tag_name") != tag):
+        raise RuntimeError(f"Invalid Gitee release identity for {tag}")
+    return existing
 
 
 def upsert_release(
@@ -145,20 +161,14 @@ def upsert_release(
     target_commitish: str,
     prerelease: bool,
     token: str,
+    existing_id: int | None,
 ) -> tuple[int, str]:
     """Create or update the Gitee Release for the given tag."""
     base = api_base.rstrip("/")
     releases_url = f"{base}/repos/{owner}/{repo}/releases"
-    existing = get_release_by_tag(
-        api_base=api_base,
-        owner=owner,
-        repo=repo,
-        tag=tag,
-        token=token,
-    )
 
-    if existing is not None:
-        release_id = int(existing["id"])
+    if existing_id is not None:
+        release_id = existing_id
         patch_url = f"{releases_url}/{release_id}"
         patch_payload: dict[str, object] = {
             "access_token": token,
@@ -168,8 +178,8 @@ def upsert_release(
             "prerelease": prerelease,
         }
         updated = api_request("PATCH", patch_url, token, patch_payload)
-        if isinstance(updated, dict) and isinstance(updated.get("id"), int):
-            release_id = updated["id"]
+        if updated is not None and (not isinstance(updated, dict) or updated.get("id") != release_id):
+            raise RuntimeError(f"Gitee returned a different release after updating {tag}")
         return release_id, "updated"
 
     create_payload: dict[str, object] = {
@@ -189,9 +199,144 @@ def upsert_release(
             created = api_request("POST", releases_url, token, fallback_payload)
         else:
             raise
-    if not isinstance(created, dict) or not isinstance(created.get("id"), int):
-        raise RuntimeError(f"Unexpected Gitee create release response: {created!r}")
+    if (not isinstance(created, dict) or type(created.get("id")) is not int
+            or created["id"] <= 0 or created.get("tag_name") != tag):
+        raise RuntimeError(f"Invalid Gitee release identity after creating {tag}")
     return created["id"], "created"
+
+
+def list_pages(url: str, token: str) -> list[dict[str, object]]:
+    """Snapshot every page before deleting anything; never treat a broken page as empty."""
+    items: list[dict[str, object]] = []
+    seen_ids: set[int] = set()
+    page = 1
+    while True:
+        headers: dict[str, str] = {}
+        batch = api_request("GET", f"{url}?page={page}&per_page=100&direction=asc", token,
+                            response_headers=headers)
+        if not isinstance(batch, list):
+            raise RuntimeError(f"Expected a list from {url} on page {page}")
+        for item in batch:
+            item_id = item.get("id") if isinstance(item, dict) else None
+            if type(item_id) is not int or item_id <= 0 or item_id in seen_ids:
+                raise RuntimeError(f"Invalid or repeated ID from {url} on page {page}")
+            seen_ids.add(item_id)
+            items.append(item)
+        last_page = int(headers["total_page"]) if "total_page" in headers else None
+        if not batch or last_page == page:
+            if last_page is not None and page < last_page:
+                raise RuntimeError(f"Empty intermediate page from {url}")
+            if "total_count" in headers and len(items) != int(headers["total_count"]):
+                raise RuntimeError(f"Incomplete paginated inventory from {url}")
+            return items
+        page += 1
+
+
+def version_key(tag: str) -> tuple | None:
+    """Order project tags numerically, including SemVer prerelease identifiers."""
+    match = re.fullmatch(
+        r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+        r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", tag,
+    )
+    if not match:
+        return None
+    major, minor, patch, suffix = match.groups()
+    identifiers = []
+    for part in suffix.split(".") if suffix else ():
+        if part.isdigit() and len(part) > 1 and part.startswith("0"):
+            return None
+        identifiers.append((0, int(part)) if part.isdigit() else (1, part))
+    return int(major), int(minor), int(patch), suffix is None, tuple(identifiers)
+
+
+def published_github_releases(repository: str) -> dict[str, dict]:
+    """Return published releases keyed by tag, including their source asset inventory."""
+    raw = subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repository}/releases?per_page=100"],
+        text=True, encoding="utf-8",
+    )
+    published = {}
+    for page in json.loads(raw):
+        for row in page:
+            if type(row["draft"]) is not bool or type(row["prerelease"]) is not bool:
+                raise ValueError("Invalid GitHub release status")
+            if not row["draft"]:
+                published[row["tag_name"]] = row
+    return published
+
+
+def retained_asset_tag(tags: Iterable[str]) -> str | None:
+    """Keep one published version, including prereleases supported by the release workflow."""
+    candidates = []
+    for tag in tags:
+        version = version_key(tag)
+        if version is not None:
+            candidates.append((version, tag))
+    return max(candidates)[1] if candidates else None
+
+
+def attachment_retention_plan(
+    *, api_base: str, owner: str, repo: str, token: str, tag: str,
+    prerelease: bool, github_repo: str | None,
+) -> RetentionPlan:
+    target_version = version_key(tag)
+    if target_version is None:
+        raise ValueError(f"Cannot determine release order for {tag!r}; expected vMAJOR.MINOR.PATCH")
+    url = f"{api_base.rstrip('/')}/repos/{owner}/{repo}/releases"
+    releases = list_pages(url, token)
+    mirrored = {}
+    for release in releases:
+        name = release.get("tag_name")
+        if not isinstance(name, str) or not name or name in mirrored:
+            raise RuntimeError("Invalid or duplicate tag in Gitee release list")
+        mirrored[name] = release
+
+    # A queued backfill can be stale even before the newer release reaches Gitee.
+    # --latest is mutable on GitHub, so compare published tags, excluding drafts.
+    published = published_github_releases(github_repo) if github_repo else None
+    if published is not None:
+        if tag not in published or published[tag]["prerelease"] != prerelease:
+            raise RuntimeError(f"Could not confirm published GitHub Release {tag} and its release status")
+        retained = retained_asset_tag(published)
+    else:
+        retained = retained_asset_tag({*mirrored, tag})
+    if retained is None:
+        raise RuntimeError("Cannot identify the release to retain")
+    if retained != tag:
+        return RetentionPlan(retained, {})
+
+    target = mirrored.get(tag)
+    needs_metadata_update = target is None or target.get("prerelease") != prerelease
+    historical = {}
+    newer_empty_release = False
+    for name, release in mirrored.items():
+        version = version_key(name)
+        if version is None or name == tag:
+            continue
+        if version < target_version:
+            historical[release["id"]] = name
+        else:
+            # A release was withdrawn on GitHub. Preserve a newer populated mirror;
+            # an empty record from an interrupted sync must not block recovery.
+            if list_attachments(api_base=api_base, owner=owner, repo=repo,
+                                release_id=release["id"], token=token):
+                raise RuntimeError(f"Newer Gitee release {name} still has attachments; refusing to roll back to {tag}")
+            newer_empty_release = True
+    if newer_empty_release and not needs_metadata_update:
+        latest = api_request("GET", f"{url}/latest", token)
+        if not isinstance(latest, dict) or not isinstance(latest.get("tag_name"), str):
+            raise RuntimeError("Invalid latest Gitee release metadata")
+        needs_metadata_update = latest["tag_name"] != tag
+
+    sizes = None
+    if published is not None:
+        sizes = {}
+        for asset in published[tag]["assets"]:
+            name, size = asset["name"], asset["size"]
+            if not isinstance(name, str) or not name or type(size) is not int or size < 0 or name in sizes:
+                raise ValueError(f"Invalid GitHub attachment inventory for {tag}")
+            sizes[name] = size
+    return RetentionPlan(retained, historical, sizes, needs_metadata_update)
 
 
 def list_attachments(
@@ -203,13 +348,13 @@ def list_attachments(
     token: str,
 ) -> list[dict[str, object]]:
     base = api_base.rstrip("/")
-    url = f"{base}/repos/{owner}/{repo}/releases/{release_id}/attach_files?per_page=100"
-    data = api_request("GET", url, token)
-    if data is None:
-        return []
-    if not isinstance(data, list):
-        raise RuntimeError(f"Unexpected attach_files response: {data!r}")
-    return [item for item in data if isinstance(item, dict)]
+    url = f"{base}/repos/{owner}/{repo}/releases/{release_id}/attach_files"
+    # Release.assets also includes Gitee's generated source archives. Only the
+    # dedicated attach_files endpoint identifies user-uploaded files for DELETE.
+    attachments = list_pages(url, token)
+    if any(not isinstance(item.get("name"), str) or not item["name"] for item in attachments):
+        raise RuntimeError(f"Invalid attachment name for Gitee release {release_id}")
+    return attachments
 
 
 def delete_attachment(
@@ -224,6 +369,41 @@ def delete_attachment(
     base = api_base.rstrip("/")
     url = f"{base}/repos/{owner}/{repo}/releases/{release_id}/attach_files/{file_id}"
     api_request("DELETE", url, token)
+
+
+def prune_historical_attachments(
+    *, api_base: str, owner: str, repo: str, token: str, historical: dict[int, str],
+    target_id: int | None,
+) -> int:
+    if target_id is not None and target_id in historical:
+        raise RuntimeError("Release ID conflict: target release also listed as historical")
+    # Resolve the complete deletion set first, including later releases/pages.
+    # A malformed or inaccessible list must fail before the first DELETE.
+    pending = {
+        release_id: list_attachments(
+            api_base=api_base, owner=owner, repo=repo, release_id=release_id, token=token,
+        )
+        for release_id in historical
+    }
+    removed = 0
+    for release_id, attachments in pending.items():
+        if not attachments:
+            continue
+        tag = historical[release_id]
+        for item in attachments:
+            print(f"Removing historical attachment {tag}/{item['name']} (id={item['id']})", flush=True)
+            try:
+                delete_attachment(
+                    api_base=api_base, owner=owner, repo=repo, token=token,
+                    release_id=release_id, file_id=item["id"],
+                )
+                removed += 1
+            except GiteeApiError as exc:
+                if exc.status_code != 404:
+                    raise
+        if list_attachments(api_base=api_base, owner=owner, repo=repo, release_id=release_id, token=token):
+            raise RuntimeError(f"Gitee still lists historical attachments for {tag}; stopping before upload")
+    return removed
 
 
 def _format_transfer_progress(
@@ -376,36 +556,39 @@ def upload_single_attachment(
         time.sleep(delay)
 
 
+def collect_asset_files(assets_dir: Path) -> list[Path]:
+    if not assets_dir.is_dir():
+        raise FileNotFoundError(f"Assets directory not found: {assets_dir}")
+    files = sorted(
+        (p for p in assets_dir.iterdir() if p.is_file()),
+        key=lambda p: (p.stat().st_size, p.name),
+    )
+    if not files:
+        raise RuntimeError(f"No asset files found in {assets_dir}")
+    return files
+
+
+def mismatched_files(attachments: list[dict[str, object]], expected_sizes: dict[str, int]) -> list[str]:
+    sizes_by_name = {}
+    for item in attachments:
+        sizes_by_name.setdefault(item["name"], []).append(item.get("size"))
+    return [name for name, size in expected_sizes.items() if sizes_by_name.get(name) != [size]]
+
+
 def sync_assets(
     *,
     api_base: str,
     owner: str,
     repo: str,
     release_id: int,
-    assets_dir: Path,
+    local_files: list[Path],
+    existing: list[dict[str, object]],
     token: str,
     curl_bin: str,
     max_workers: int = 6,
     skip_existing_same_size: bool = False,
     max_time: int = DEFAULT_MAX_TIME,
 ) -> list[str]:
-    if not assets_dir.is_dir():
-        raise FileNotFoundError(f"Assets directory not found: {assets_dir}")
-
-    local_files = sorted(
-        (p for p in assets_dir.iterdir() if p.is_file()),
-        key=lambda p: (p.stat().st_size, p.name),
-    )
-    if not local_files:
-        raise RuntimeError(f"No asset files found in {assets_dir}")
-
-    existing = list_attachments(
-        api_base=api_base,
-        owner=owner,
-        repo=repo,
-        release_id=release_id,
-        token=token,
-    )
     existing_by_name: dict[str, list[tuple[int, int | None]]] = {}
     for item in existing:
         name = item.get("name")
@@ -496,14 +679,9 @@ def sync_assets(
         release_id=release_id,
         token=token,
     )
-    remote_names = {
-        item.get("name") for item in verified if isinstance(item.get("name"), str)
-    }
-    missing = [name for name in synced_names if name not in remote_names]
-    if missing:
-        raise RuntimeError(
-            f"Uploaded files missing after verification on Gitee: {', '.join(missing)}"
-        )
+    mismatched = mismatched_files(verified, {path.name: path.stat().st_size for path in local_files})
+    if mismatched:
+        raise RuntimeError(f"Gitee attachment verification failed for: {', '.join(mismatched)}")
 
     return sorted(synced_names)
 
@@ -516,6 +694,7 @@ def check_missing_assets(
     tag: str,
     expected_names: list[str],
     token: str,
+    expected_sizes: dict[str, int] | None = None,
 ) -> list[str]:
     """Return expected asset filenames missing from the Gitee release."""
     existing = get_release_by_tag(
@@ -536,9 +715,9 @@ def check_missing_assets(
         release_id=release_id,
         token=token,
     )
-    remote_names = {
-        item.get("name") for item in attachments if isinstance(item.get("name"), str)
-    }
+    if expected_sizes is not None:
+        return mismatched_files(attachments, expected_sizes)
+    remote_names = {item["name"] for item in attachments}
     return [name for name in expected_names if name not in remote_names]
 
 
@@ -559,6 +738,7 @@ def sync_release(
     max_workers: int = 6,
     skip_existing_same_size: bool = False,
     max_time: int = DEFAULT_MAX_TIME,
+    github_repo: str | None = None,
 ) -> SyncResult:
     token = os.environ.get(token_env, "").strip()
     if not token:
@@ -568,6 +748,37 @@ def sync_release(
         )
 
     resolved_body = resolve_release_body(title, notes_file, body)
+    release_url = f"https://gitee.com/{owner}/{repo}/releases/tag/{tag}"
+    local_files = collect_asset_files(assets_dir) if assets_dir is not None else []
+    plan = attachment_retention_plan(
+        api_base=api_base, owner=owner, repo=repo, token=token,
+        tag=tag, prerelease=prerelease, github_repo=github_repo,
+    )
+    if plan.retained_tag != tag:
+        # Gitee documents /latest as the last updated release. Even a notes-only
+        # PATCH on a historical tag could send clients to a release without files.
+        return SyncResult(None, "skipped", release_url, [], plan.retained_tag)
+    if local_files:
+        staged = {path.name: path.stat().st_size for path in local_files}
+        if plan.expected_sizes is not None and staged != plan.expected_sizes:
+            raise RuntimeError(f"Staged files do not match the published GitHub attachments for {tag}")
+        if plan.historical and staged.keys() == {"SHA256SUMS.txt"}:
+            raise RuntimeError("Only the checksum manifest was staged; refusing to prune historical packages")
+
+    current = get_release_by_tag(api_base=api_base, owner=owner, repo=repo, tag=tag, token=token)
+    current_id = int(current["id"]) if current is not None else None
+    existing = []
+    removed_files = 0
+    if local_files:
+        if current_id is not None:
+            existing = list_attachments(
+                api_base=api_base, owner=owner, repo=repo, release_id=current_id, token=token,
+            )
+        removed_files = prune_historical_attachments(
+            api_base=api_base, owner=owner, repo=repo, token=token,
+            historical=plan.historical, target_id=current_id,
+        )
+
     release_id, action = upsert_release(
         api_base=api_base,
         owner=owner,
@@ -578,17 +789,19 @@ def sync_release(
         target_commitish=target_commitish,
         prerelease=prerelease,
         token=token,
+        existing_id=current_id,
     )
     print(f"Gitee release {action}: id={release_id}, tag={tag}", flush=True)
 
     uploaded_files: list[str] = []
-    if assets_dir is not None:
+    if local_files:
         uploaded_files = sync_assets(
             api_base=api_base,
             owner=owner,
             repo=repo,
             release_id=release_id,
-            assets_dir=assets_dir,
+            local_files=local_files,
+            existing=existing,
             token=token,
             curl_bin=curl_bin,
             max_workers=max_workers,
@@ -596,12 +809,9 @@ def sync_release(
             max_time=max_time,
         )
 
-    release_url = f"https://gitee.com/{owner}/{repo}/releases/tag/{tag}"
     return SyncResult(
-        release_id=release_id,
-        action=action,
-        release_url=release_url,
-        uploaded_files=uploaded_files,
+        release_id=release_id, action=action, release_url=release_url, uploaded_files=uploaded_files,
+        retained_tag=plan.retained_tag, removed_files=removed_files,
     )
 
 
@@ -663,6 +873,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip uploading an asset if Gitee already has it with the exact same byte size.",
     )
     parser.add_argument(
+        "--github-repo", help="Also check published versions from this source repository via gh."
+    )
+    check = parser.add_mutually_exclusive_group()
+    check.add_argument(
+        "--check-sync-needed-file", type=Path,
+        help="Read-only: exit 2 if the current release needs uploads or historical attachment cleanup.",
+    )
+    check.add_argument(
         "--check-missing-assets-file",
         type=Path,
         default=None,
@@ -690,22 +908,38 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.check_missing_assets_file is not None:
+    expected_file = args.check_missing_assets_file or args.check_sync_needed_file
+    if expected_file is not None:
         try:
             token = os.environ.get(args.token_env, "").strip()
             if not token:
                 raise RuntimeError(
                     f"Environment variable {args.token_env} is empty or not set."
                 )
-            if not args.check_missing_assets_file.is_file():
-                raise FileNotFoundError(
-                    f"Expected assets file not found: {args.check_missing_assets_file}"
-                )
             expected_names = [
-                line.strip()
-                for line in args.check_missing_assets_file.read_text(encoding="utf-8").splitlines()
+                line.strip() for line in expected_file.read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
+            expected_sizes = None
+            if args.check_sync_needed_file:
+                if not expected_names:
+                    raise ValueError(f"No expected attachment names in {expected_file}")
+                plan = attachment_retention_plan(
+                    api_base=args.api_base, owner=args.owner, repo=args.repo, token=token,
+                    tag=args.tag, prerelease=args.prerelease, github_repo=args.github_repo,
+                )
+                if plan.retained_tag != args.tag:
+                    print(f"Skipping attachment backfill for {args.tag}; retaining {plan.retained_tag}.")
+                    return 0
+                if plan.needs_metadata_update:
+                    print(f"Gitee release metadata needs synchronization for {args.tag}.")
+                    return 2
+                expected_sizes = plan.expected_sizes
+                for release_id, old_tag in plan.historical.items():
+                    if list_attachments(api_base=args.api_base, owner=args.owner, repo=args.repo,
+                                        release_id=release_id, token=token):
+                        print(f"Historical attachments on {old_tag} need cleanup before syncing {args.tag}.")
+                        return 2
             missing = check_missing_assets(
                 api_base=args.api_base,
                 owner=args.owner,
@@ -713,6 +947,7 @@ def main(argv: list[str] | None = None) -> int:
                 tag=args.tag,
                 expected_names=expected_names,
                 token=token,
+                expected_sizes=expected_sizes,
             )
             if missing:
                 print(
@@ -751,16 +986,30 @@ def main(argv: list[str] | None = None) -> int:
             max_workers=args.max_workers,
             skip_existing_same_size=args.skip_existing_same_size,
             max_time=args.max_time,
+            github_repo=args.github_repo,
         )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr, flush=True)
         return 1
 
-    print(
-        f"Successfully {result.action} Gitee release id={result.release_id}: "
-        f"{result.release_url} ({len(result.uploaded_files)} assets synced)",
-        flush=True,
-    )
+    if result.retained_tag != args.tag:
+        message = f"已跳过 {args.tag} 的附件同步，Gitee 附件配额留给 {result.retained_tag}。"
+    else:
+        message = (f"Gitee {args.tag} 同步完成。已清理 {result.removed_files} 个历史附件，"
+                   f"已同步并核对 {len(result.uploaded_files)} 个目标附件。")
+    print(message, flush=True)
+    if result.release_id is not None:
+        print(f"Gitee release {result.release_id}: {result.release_url}", flush=True)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as output:
+            print(message, file=output)
+            if result.release_id is not None:
+                print(f"\n[Gitee Release]({result.release_url})", file=output)
+            if result.uploaded_files:
+                print(file=output)
+                for filename in result.uploaded_files:
+                    print(f"- `{filename}`", file=output)
+
     return 0
 
 
