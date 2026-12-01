@@ -18,6 +18,14 @@ on:
         type: string
         required: false
         default: ''
+      runner_mode:
+        description: 执行节点：默认国内自托管 Runner，离线时可临时切回 GitHub 云端
+        type: choice
+        required: false
+        default: self-hosted
+        options:
+          - self-hosted
+          - github-hosted
 
 permissions:
   contents: read
@@ -32,7 +40,7 @@ jobs:
       group: sync-gitee
       queue: max
     if: ${{ github.event_name == 'push' || inputs.sync_all_refs }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_mode == 'github-hosted') && 'ubuntu-24.04' || fromJSON('["self-hosted","gitee-sync"]') }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -57,33 +65,50 @@ jobs:
             exit 1
           fi
 
-          askpass="$(mktemp)"
-          trap 'rm -f "$askpass"' EXIT
-          cat <<'EOF' > "$askpass"
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'oauth2' ;;
-            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$askpass"
-
+          gitee_auth="$(printf 'oauth2:%s' "$GITEE_TOKEN" | base64 | tr -d '\r\n')"
           gitee_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
           export GIT_TERMINAL_PROMPT=0
-          export GIT_ASKPASS="$askpass"
+
+          git_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [[ "$attempt" -lt 3 ]]; then
+                sleep "$((attempt * 3))"
+              fi
+            done
+            return 1
+          }
+
+          gitee_push() {
+            git_retry env \
+              GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader' \
+              GIT_CONFIG_VALUE_0="Authorization: Basic ${gitee_auth}" \
+              GIT_CONFIG_KEY_1='credential.helper' \
+              GIT_CONFIG_VALUE_1='' \
+              git push --force "$gitee_url" "$@"
+          }
 
           if [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
             if [[ "$GITHUB_REF_TYPE" == 'tag' ]]; then
-              git push --force "$gitee_url" "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+              gitee_push "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
             else
-              git push --force "$gitee_url" "HEAD:refs/heads/${GITHUB_REF_NAME}"
+              gitee_push "HEAD:refs/heads/${GITHUB_REF_NAME}"
             fi
           else
-            basic_auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic_auth}" \
-              fetch --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
-            git push --force "$gitee_url" 'refs/remotes/origin/*:refs/heads/*'
-            git push --force "$gitee_url" 'refs/tags/*:refs/tags/*'
+            gh_auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+            git_retry env \
+              GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+              GIT_CONFIG_VALUE_0="Authorization: Basic ${gh_auth}" \
+              GIT_CONFIG_KEY_1='credential.helper' \
+              GIT_CONFIG_VALUE_1='' \
+              git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+            gitee_push 'refs/remotes/origin/*:refs/heads/*'
+            gitee_push 'refs/tags/*:refs/tags/*'
           fi
 
   sync-latest-release-if-missing:
@@ -92,8 +117,8 @@ jobs:
     concurrency:
       group: gitee-release-attachments-${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}-${{ vars.GITEE_REPO || 'kazumi-plus' }}
       queue: max
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_mode == 'github-hosted') && 'ubuntu-24.04' || fromJSON('["self-hosted","gitee-sync"]') }}
+    timeout-minutes: 60
     steps:
       - name: Checkout repository and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,7 +144,8 @@ jobs:
             exit 1
           fi
 
-          tag="$(python3 - <<'PY'
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
+          tag="$(PYTHONPATH=. "$PYTHON_BIN" - <<'PY'
           import os
           from scripts.sync_gitee_release import published_github_releases, retained_asset_tag
           releases = published_github_releases(os.environ['GITHUB_REPOSITORY'])
@@ -132,7 +158,7 @@ jobs:
           fi
           meta_json="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,name,body,isDraft,isPrerelease,assets)"
 
-          python3 - "$meta_json" <<'PY' > latest-meta.env
+          "$PYTHON_BIN" - "$meta_json" <<'PY' > latest-meta.env
           import json, sys
           from pathlib import Path
 
@@ -165,7 +191,8 @@ jobs:
           IS_PRERELEASE: ${{ steps.gh_latest.outputs.is_prerelease }}
         run: |
           set +e
-          python3 -u scripts/sync_gitee_release.py \
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
+          "$PYTHON_BIN" -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --github-repo "$GITHUB_REPOSITORY" \
@@ -195,29 +222,33 @@ jobs:
           set -euo pipefail
           git rev-parse --verify "refs/tags/${RELEASE_TAG}" >/dev/null
 
-          askpass="$(mktemp)"
-          trap 'rm -f "$askpass"' EXIT
-          cat <<'EOF' > "$askpass"
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'oauth2' ;;
-            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$askpass"
-
+          gitee_auth="$(printf 'oauth2:%s' "$GITEE_TOKEN" | base64 | tr -d '\r\n')"
           gitee_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
           export GIT_TERMINAL_PROMPT=0
-          export GIT_ASKPASS="$askpass"
-          git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          for attempt in 1 2 3; do
+            if env \
+              GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader' \
+              GIT_CONFIG_VALUE_0="Authorization: Basic ${gitee_auth}" \
+              GIT_CONFIG_KEY_1='credential.helper' \
+              GIT_CONFIG_VALUE_1='' \
+              git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 3))"
+          done
 
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
-          (cd release-assets && sha256sum --check --strict SHA256SUMS.txt)
+          (cd release-assets && tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict -)
           ls -lh release-assets
 
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
           target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
-          python3 -u scripts/sync_gitee_release.py \
+          "$PYTHON_BIN" -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --github-repo "$GITHUB_REPOSITORY" \
@@ -226,8 +257,8 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
-            --max-workers 6 \
-            --max-time 2400 \
+            --max-workers 3 \
+            --max-time 900 \
             --skip-existing-same-size \
             --assets-dir release-assets
 
@@ -238,8 +269,8 @@ jobs:
     concurrency:
       group: gitee-release-attachments-${{ vars.GITEE_OWNER || 'ZoomEnterprise' }}-${{ vars.GITEE_REPO || 'kazumi-plus' }}
       queue: max
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner_mode == 'github-hosted') && 'ubuntu-24.04' || fromJSON('["self-hosted","gitee-sync"]') }}
+    timeout-minutes: 60
     steps:
       - name: Checkout repository and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -265,7 +296,8 @@ jobs:
             echo 'Missing GITEE_TOKEN secret. Create a Gitee personal access token (projects scope) and store it in GitHub Secrets as GITEE_TOKEN.' >&2
             exit 1
           fi
-          retained="$(python3 - <<'PY'
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
+          retained="$(PYTHONPATH=. "$PYTHON_BIN" - <<'PY'
           import os
           from scripts.sync_gitee_release import published_github_releases, retained_asset_tag
           releases = published_github_releases(os.environ['GITHUB_REPOSITORY'])
@@ -282,21 +314,24 @@ jobs:
           echo 'sync=true' >> "$GITHUB_OUTPUT"
           git rev-parse --verify "refs/tags/${RELEASE_TAG}" >/dev/null
 
-          askpass="$(mktemp)"
-          trap 'rm -f "$askpass"' EXIT
-          cat <<'EOF' > "$askpass"
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'oauth2' ;;
-            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$askpass"
-
+          gitee_auth="$(printf 'oauth2:%s' "$GITEE_TOKEN" | base64 | tr -d '\r\n')"
           gitee_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
           export GIT_TERMINAL_PROMPT=0
-          export GIT_ASKPASS="$askpass"
-          git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          for attempt in 1 2 3; do
+            if env \
+              GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader' \
+              GIT_CONFIG_VALUE_0="Authorization: Basic ${gitee_auth}" \
+              GIT_CONFIG_KEY_1='credential.helper' \
+              GIT_CONFIG_VALUE_1='' \
+              git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 3))"
+          done
 
       - name: Download GitHub Release metadata and assets
         if: ${{ steps.target.outputs.sync == 'true' }}
@@ -307,8 +342,9 @@ jobs:
           RELEASE_TAG: ${{ inputs.sync_release_tag }}
         run: |
           set -euo pipefail
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
           meta_json="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json name,body,isDraft,isPrerelease)"
-          python3 - "$meta_json" <<'PY' > release-meta.env
+          "$PYTHON_BIN" - "$meta_json" <<'PY' > release-meta.env
           import json, sys
           from pathlib import Path
           meta = json.loads(sys.argv[1])
@@ -324,7 +360,7 @@ jobs:
 
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
-          (cd release-assets && sha256sum --check --strict SHA256SUMS.txt)
+          (cd release-assets && tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict -)
           ls -lh release-assets
 
       - name: Reconcile Gitee release notes and retained assets
@@ -338,8 +374,9 @@ jobs:
           IS_PRERELEASE: ${{ steps.gh_release.outputs.is_prerelease }}
         run: |
           set -euo pipefail
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
           target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
-          python3 -u scripts/sync_gitee_release.py \
+          "$PYTHON_BIN" -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --github-repo "$GITHUB_REPOSITORY" \
@@ -348,7 +385,7 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
-            --max-workers 6 \
-            --max-time 2400 \
+            --max-workers 3 \
+            --max-time 900 \
             --skip-existing-same-size \
             --assets-dir release-assets

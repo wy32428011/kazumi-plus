@@ -464,8 +464,8 @@ jobs:
       queue: max
     needs: [validate, publish-release]
     if: ${{ needs.validate.outputs.is_draft != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: [self-hosted, gitee-sync]
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -493,21 +493,24 @@ jobs:
           fi
           git rev-parse --verify "refs/tags/${RELEASE_TAG}" >/dev/null
 
-          askpass="$(mktemp)"
-          trap 'rm -f "$askpass"' EXIT
-          cat <<'EOF' > "$askpass"
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'oauth2' ;;
-            *Password*) printf '%s\n' "$GITEE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$askpass"
-
+          gitee_auth="$(printf 'oauth2:%s' "$GITEE_TOKEN" | base64 | tr -d '\r\n')"
           gitee_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
           export GIT_TERMINAL_PROMPT=0
-          export GIT_ASKPASS="$askpass"
-          git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          for attempt in 1 2 3; do
+            if env \
+              GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0='http.https://gitee.com/.extraheader' \
+              GIT_CONFIG_VALUE_0="Authorization: Basic ${gitee_auth}" \
+              GIT_CONFIG_KEY_1='credential.helper' \
+              GIT_CONFIG_VALUE_1='' \
+              git push --force "$gitee_url" "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 3))"
+          done
 
       - name: Download published GitHub Release assets
         shell: bash
@@ -518,7 +521,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --clobber
-          (cd release-assets && sha256sum --check --strict SHA256SUMS.txt)
+          (cd release-assets && tr -d '\r' < SHA256SUMS.txt | sha256sum --check --strict -)
           ls -lh release-assets
 
       - name: Prune historical Gitee attachments and sync Release
@@ -531,9 +534,10 @@ jobs:
           IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
         run: |
           set -euo pipefail
+          PYTHON_BIN="$(command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1 && echo python3 || echo python)"
           target_sha="$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")"
           git show "refs/tags/${RELEASE_TAG}:${NOTES_PATH}" > release-notes.md
-          python3 -u scripts/sync_gitee_release.py \
+          "$PYTHON_BIN" -u scripts/sync_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             --github-repo "$GITHUB_REPOSITORY" \
@@ -542,6 +546,7 @@ jobs:
             --notes-file release-notes.md \
             --target-commitish "$target_sha" \
             --prerelease "$IS_PRERELEASE" \
-            --max-workers 6 \
-            --max-time 2400 \
+            --max-workers 3 \
+            --max-time 900 \
+            --skip-existing-same-size \
             --assets-dir release-assets
