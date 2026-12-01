@@ -1,0 +1,48 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "红牛影视体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.hongniu-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://www.hongniuzy2.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["19"], "defaultCategoryId": "19",
+    "curatedWorks": {
+      "195761": ["F1", "赛车", "Formula 1", "迈克尔·舒马赫", "Schumacher"],
+      "119238": ["NBA", "篮球", "先发五人", "Starting 5", "杜兰特", "杰伦·布朗", "亚历山大", "哈利伯顿", "哈登"],
+      "72500": ["NBA", "篮球", "比尔·拉塞尔", "凯尔特人", "Bill Russell"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}

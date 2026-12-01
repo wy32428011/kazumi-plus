@@ -1,0 +1,48 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "爱奇艺影视体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.iqiyi-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://iqiyizyapi.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["24"], "defaultCategoryId": "24",
+    "curatedWorks": {
+      "32690": ["F1", "赛车", "Formula 1", "迈克尔·舒马赫", "Schumacher"],
+      "76316": ["NBA", "篮球", "波特兰开拓者", "Untold", "Jail Blazers"],
+      "50705": ["NBA", "篮球", "阿里纳斯", "克里坦顿", "Untold", "Shooting Guards"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://iqiyizyapi.com/api.php/provide/vod/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}

@@ -142,10 +142,8 @@ class FederatedCatalogPage {
   final List<Plugin> captchaPlugins;
 }
 
-/// K=3 动态跨 CDN 锚点联邦发现协调器 + 电影频道 `4K-AV` 独立异步补充轨。
-///
-/// 绝不对全部 14 源并发轰炸，而是按健康分与 CDN 多样性动态挑选 K=3 个独立锚点源拉取，
-/// 经 `WorkClusterMatcher` 防误并聚簇与 `SourceScoringEngine` 排序后输出去重作品墙。
+/// 联邦发现按健康分与 CDN 多样性选择锚点，体育频道还会补齐单页精选来源。
+/// 每页最多并发 [anchorCount] 个锚点，电影频道另有独立的 `4K-AV` 补充轨。
 class FederatedCatalogCoordinator {
   FederatedCatalogCoordinator({
     required MediaCatalogService catalog,
@@ -179,27 +177,20 @@ class FederatedCatalogCoordinator {
   /// 缓存各源的分类列表，避免翻页重复拉分类接口。
   final Map<String, List<MediaCategory>> _categoryCache = {};
 
-  /// 按健康状态 + 跨 CDN 多样性动态选择 K=3 个锚点（排除已熔断/CAPTCHA 冷却/`4kav` 独立轨）。
-  List<MediaProvider> selectAnchors(MediaKind kind, {DateTime? now}) {
-    final clockNow = now ?? _health.currentTime;
-    final providers = _catalog
-        .providersFor(kind)
-        .where((p) => p.ruleId != fourKavRuleId)
-        .toList();
-    if (providers.isEmpty) return const [];
+  bool _canQuery(MediaProvider provider, MediaKind kind, DateTime now) {
+    final key = SourceHealthRepository.pluginIdentityKey(provider.plugin);
+    return provider.plugin.enabled &&
+        !_health.isSourceInCaptchaCooldown(key, kind, now: now) &&
+        _health.healthFor(key, kind)?.isCircuitOpen(now) != true;
+  }
 
-    final pool = <MediaProvider>[];
-    for (final provider in providers) {
-      final identityKey = SourceHealthRepository.pluginIdentityKey(
-        provider.plugin,
-      );
-      if (_health.isSourceInCaptchaCooldown(identityKey, kind, now: clockNow)) {
-        continue;
-      }
-      final health = _health.healthFor(identityKey, kind);
-      if (health != null && health.isCircuitOpen(clockNow)) continue;
-      pool.add(provider);
-    }
+  /// 先选择跨 CDN 锚点，再补齐体育频道中各自持有独立片单的精选来源。
+  List<MediaProvider> selectAnchors(MediaKind kind, {DateTime? now}) {
+    if (anchorCount <= 0) return const [];
+    final clockNow = now ?? _health.currentTime;
+    final pool = _catalog.providersFor(kind).where((p) {
+      return p.ruleId != fourKavRuleId && _canQuery(p, kind, clockNow);
+    }).toList();
 
     // 排序：实测综合分优先；冷启动无实测记录时优先选 3 个验证过的独立 1080P 锚点。
     pool.sort((a, b) {
@@ -241,6 +232,15 @@ class FederatedCatalogCoordinator {
       if (selected.length >= anchorCount) break;
       selected.add(provider);
     }
+    if (kind == MediaKind.sports) {
+      final selectedIds = selected.map((p) => p.ruleId).toSet();
+      for (final provider in pool) {
+        final channel = provider.plugin.catalog?.channels[kind.name];
+        if (channel?.curatedWorks != null && selectedIds.add(provider.ruleId)) {
+          selected.add(provider);
+        }
+      }
+    }
     return selected;
   }
 
@@ -271,9 +271,11 @@ class FederatedCatalogCoordinator {
     var succeeded = 0;
     var anyHasMore = false;
 
-    await Future.wait(
-      anchors.map((provider) async {
-        if (cancelToken?.isCancelled == true) return;
+    final pending = anchors.iterator;
+    Future<void> loadAnchors() async {
+      while (cancelToken?.isCancelled != true && pending.moveNext()) {
+        final provider = pending.current;
+        if (!_canQuery(provider, kind, _health.currentTime)) continue;
         final identityKey = SourceHealthRepository.pluginIdentityKey(
           provider.plugin,
         );
@@ -295,7 +297,7 @@ class FederatedCatalogCoordinator {
           if (cancelToken?.isCancelled == true) return;
           if (sportsTopic && curated == null && categoryId == null) {
             succeeded++;
-            return;
+            continue;
           }
           final result = await provider.queryDiscover(
             kind, page: page, categoryId: categoryId, sort: sort,
@@ -323,6 +325,7 @@ class FederatedCatalogCoordinator {
           }
         } on CaptchaRequiredException {
           sw.stop();
+          if (cancelToken?.isCancelled == true) return;
           _health.recordFailure(
             pluginIdentityKey: identityKey,
             kind: kind,
@@ -334,8 +337,11 @@ class FederatedCatalogCoordinator {
           sw.stop();
           if (!localCancel.isCancelled) localCancel.cancel('anchor error');
         }
-      }),
-    );
+      }
+    }
+
+    final workerCount = anchorCount.clamp(0, anchors.length);
+    await Future.wait(List.generate(workerCount, (_) => loadAnchors()));
 
     final rawClusters = _matcher.cluster(collected);
     final rankedClusters = rawClusters

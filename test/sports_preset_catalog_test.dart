@@ -24,12 +24,33 @@ import 'package:kazumi/services/media/source_scoring_engine.dart';
 import 'package:kazumi/services/media/vod_payload_cache.dart';
 import 'package:kazumi/services/plugin/api_rule_engine.dart';
 
-// 只保留四份真实条目的目录结构和集数；测试媒体 URL 不可联网。
-const _rows = [
-  (52104, 24, '一级方程式：疾速争胜第七季', 10),
-  (32946, 24, '救赎之队：2008美国男篮奥运梦', 1),
-  (88303, 27, '体坛秘史：奥本山宫殿斗殴', 1),
-  (92177, 37, '一级方程式：疾速争胜第八季', 8),
+// 按来源保存抽查条目的编号、分类、标题、播放项数和题材。媒体 URL 仅用于离线测试。
+const _rows = {
+  'modu': [
+    (52104, 24, '一级方程式：疾速争胜第七季', 10, 'f1'),
+    (32946, 24, '救赎之队：2008美国男篮奥运梦', 1, 'basketball'),
+  ],
+  'zy360': [
+    (88303, 27, '体坛秘史：奥本山宫殿斗殴', 1, 'basketball'),
+    (92177, 37, '一级方程式：疾速争胜第八季', 8, 'f1'),
+  ],
+  'iqiyi': [
+    (32690, 24, '舒马赫', 1, 'f1'),
+    (76316, 24, '体坛秘史：监狱拓荒者', 1, 'basketball'),
+    (50705, 24, '体坛秘史：枪狂后卫', 1, 'basketball'),
+  ],
+  'hongniu': [
+    (195761, 19, '舒马赫1994：传奇诞生', 1, 'f1'),
+    (119238, 19, '先发五虎 第二季', 8, 'basketball'),
+    (72500, 19, '比尔·拉塞尔：传奇中锋', 2, 'basketball'),
+  ],
+};
+
+List<(String, String)> _expectedWorks(String topic) => [
+  for (final entry in _rows.entries)
+    for (final row in entry.value)
+      if (topic == 'all' || row.$5 == topic)
+        ('kazumi-plus.${entry.key}-sports', '${row.$1}'),
 ];
 
 class _Catalog implements MediaCatalogService {
@@ -44,6 +65,9 @@ class _Catalog implements MediaCatalogService {
 }
 
 class _SampleExecutor implements RuleRequestExecutor {
+  _SampleExecutor([this.source = 'modu']);
+  final String source;
+
   @override
   Future<String> execute(
     PreparedRuleRequest request,
@@ -52,21 +76,23 @@ class _SampleExecutor implements RuleRequestExecutor {
   }) async {
     final ids = (request.query['ids'] as String).split(',');
     expect(request.query['ac'], 'videolist');
-    expect(request.url, '${config.baseUrl}/api.php/provide/vod/');
+    final route = source == 'hongniu' ? 'from/hnm3u8/' : '';
+    expect(request.url, '${config.baseUrl}/api.php/provide/vod/$route');
     return jsonEncode({
       'list': [
-        for (final (id, category, title, count) in _rows)
+        for (final (id, category, title, count, _) in _rows[source]!)
           if (ids.contains('$id'))
             {
               'vod_id': id,
               'type_id': category,
               'vod_name': title,
-              // 两季可能拿到相同的系列级豆瓣编号。
-              if (count > 1) 'vod_douban_id': 1234567,
+              // 这两个赛季可能拿到相同的系列级豆瓣编号。
+              if (id == 52104 || id == 92177) 'vod_douban_id': 1234567,
+              if (count == 1) 'vod_remarks': '正片',
               'vod_play_from': 'source',
               'vod_play_url': [
                 for (var n = 1; n <= count; n++)
-                  '${count == 1 ? '正片' : '第${n.toString().padLeft(2, '0')}集'}\$https://media.invalid/$id/$n.m3u8',
+                  '${count == 1 && id != 32690 ? '正片' : '第${n.toString().padLeft(2, '0')}集'}\$https://media.invalid/$source/$id/$n.m3u8',
               ].join('#'),
             },
       ],
@@ -90,14 +116,16 @@ void main() {
     final health = SourceHealthRepository();
     final scoring = SourceScoringEngine(healthRepository: health);
     final catalog = _Catalog([
-      for (final slug in ['modu-sports', 'zy360-sports'])
+      for (final source in _rows.keys)
         RuleMediaProvider(
           Plugin.fromJson(
-            jsonDecode(File('assets/plugins/$slug.json').readAsStringSync())
+            jsonDecode(
+                  File('assets/plugins/$source-sports.json').readAsStringSync(),
+                )
                 as Map<String, dynamic>,
           ),
           engine: RuleEngine(
-            requestExecutor: _SampleExecutor(),
+            requestExecutor: _SampleExecutor(source),
             logFailures: false,
           ),
           payloadCache: cache,
@@ -121,11 +149,8 @@ void main() {
       scoringEngine: scoring,
       payloadCache: cache,
     );
-    for (final (category, expected) in [
-      ('all', ['52104', '32946', '88303', '92177']),
-      ('f1', ['52104', '92177']),
-      ('basketball', ['32946', '88303']),
-    ]) {
+    for (final category in ['all', 'f1', 'basketball']) {
+      final expected = _expectedWorks(category);
       final page = await browser.loadFederatedPage(
         kind: MediaKind.sports,
         category: SemanticMediaCategory.byId(MediaKind.sports, category),
@@ -137,7 +162,10 @@ void main() {
         hasLength(expected.length),
       );
       expect(
-        page.clusters.map((c) => c.candidates.single.summary.ref.id),
+        page.clusters.map((c) {
+          final ref = c.candidates.single.summary.ref;
+          return (ref.ruleId, ref.id);
+        }),
         unorderedEquals(expected),
       );
       for (final cluster in page.clusters) {
@@ -150,9 +178,14 @@ void main() {
         expect(detail.summary.ref, item.ref);
         expect(detail.seasons, isEmpty);
         final road = (await provider.queryPlaylist(item)).roads.single;
-        final count = _rows.singleWhere((r) => '${r.$1}' == item.ref.id).$4;
-        expect(road.episodes.length, count);
-        expect(road.episodes.first.id, count == 1 ? 'feature' : 'episode:1');
+        final source = _rows.keys.singleWhere(
+          (s) => 'kazumi-plus.$s-sports' == item.ref.ruleId,
+        );
+        final row = _rows[source]!.singleWhere((r) => '${r.$1}' == item.ref.id);
+        expect(road.episodes.length, row.$4);
+        // 《舒马赫》的唯一播放项由源站明确标作「第01集」。
+        final feature = row.$4 == 1 && row.$1 != 32690;
+        expect(road.episodes.first.id, feature ? 'feature' : 'episode:1');
       }
     }
     final search = SourceFanOutService(
@@ -166,8 +199,11 @@ void main() {
       keyword: 'nba',
     );
     expect(
-      nba.clusters.map((c) => c.candidates.single.summary.ref.id),
-      unorderedEquals(['32946', '88303']),
+      nba.clusters.map((c) {
+        final ref = c.candidates.single.summary.ref;
+        return (ref.ruleId, ref.id);
+      }),
+      unorderedEquals(_expectedWorks('basketball')),
     );
     expect(
       nba.clusters.every((c) => c.candidates.single.streamProfile == null),

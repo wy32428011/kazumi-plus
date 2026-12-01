@@ -105,12 +105,16 @@ abstract class _PluginsController with Store {
     'kazumi-plus.4kav': 'assets/plugins/4kav.json',
     'kazumi-plus.modu-sports': 'assets/plugins/modu-sports.json',
     'kazumi-plus.zy360-sports': 'assets/plugins/zy360-sports.json',
+    'kazumi-plus.iqiyi-sports': 'assets/plugins/iqiyi-sports.json',
+    'kazumi-plus.hongniu-sports': 'assets/plugins/hongniu-sports.json',
   };
 
   // 精选目录有独立的启停/删除决定。首次提供时先尊重同站原规则的选择。
   static const _presetOrigins = {
     'kazumi-plus.modu-sports': 'kazumi-plus.modu',
     'kazumi-plus.zy360-sports': 'kazumi-plus.zy360',
+    'kazumi-plus.iqiyi-sports': 'kazumi-plus.iqiyi',
+    'kazumi-plus.hongniu-sports': 'kazumi-plus.hongniu',
   };
 
   @observable

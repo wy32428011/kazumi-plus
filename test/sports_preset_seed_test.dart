@@ -33,7 +33,7 @@ void main() {
   });
 
   test(
-    'fresh install offers both sports catalogs and respects later deletion',
+    'fresh install offers four sports catalogs and respects later deletion',
     () async {
       final controller = PluginsController();
       await controller.init();
@@ -43,6 +43,8 @@ void main() {
         unorderedEquals([
           'kazumi-plus.modu-sports',
           'kazumi-plus.zy360-sports',
+          'kazumi-plus.iqiyi-sports',
+          'kazumi-plus.hongniu-sports',
         ]),
       );
       for (final kind in [MediaKind.movie, MediaKind.tv, MediaKind.anime]) {
@@ -60,7 +62,11 @@ void main() {
         RuleMediaCatalogService(
           restarted,
         ).providersFor(MediaKind.sports).map((p) => p.ruleId),
-        ['kazumi-plus.zy360-sports'],
+        unorderedEquals([
+          'kazumi-plus.zy360-sports',
+          'kazumi-plus.iqiyi-sports',
+          'kazumi-plus.hongniu-sports',
+        ]),
       );
     },
   );
@@ -94,8 +100,49 @@ void main() {
       containsAll(['kazumi-plus.modu-sports', 'kazumi-plus.zy360-sports']),
     );
     expect(
+      RuleMediaCatalogService(
+        controller,
+      ).providersFor(MediaKind.sports).map((p) => p.ruleId),
+      unorderedEquals([
+        'kazumi-plus.iqiyi-sports',
+        'kazumi-plus.hongniu-sports',
+      ]),
+    );
+  });
+
+  test('已有体育频道升级时尊重新来源的删除和改站决定', () async {
+    await marker.parent.create(recursive: true);
+    await marker.writeAsString(
+      jsonEncode({
+        'version': 1,
+        'ruleIds': [
+          'kazumi-plus.modu-sports',
+          'kazumi-plus.zy360-sports',
+          'kazumi-plus.iqiyi',
+          'kazumi-plus.hongniu',
+        ],
+      }),
+    );
+    final changed =
+        jsonDecode(File('assets/plugins/hongniu.json').readAsStringSync())
+            as Map;
+    changed['baseURL'] = 'https://changed.invalid';
+    await File(
+      '${marker.parent.path}/plugins.json',
+    ).writeAsString(jsonEncode([changed]));
+    final controller = PluginsController();
+    await controller.init();
+    final byId = {for (final p in controller.pluginList) p.ruleId: p};
+    expect(byId.containsKey('kazumi-plus.iqiyi-sports'), isFalse);
+    expect(byId['kazumi-plus.hongniu-sports']!.enabled, isFalse);
+    expect(byId['kazumi-plus.hongniu']!.baseUrl, 'https://changed.invalid');
+    expect(
       RuleMediaCatalogService(controller).providersFor(MediaKind.sports),
       isEmpty,
+    );
+    expect(
+      (jsonDecode(await marker.readAsString()) as Map)['ruleIds'],
+      containsAll(['kazumi-plus.iqiyi-sports', 'kazumi-plus.hongniu-sports']),
     );
   });
 }
