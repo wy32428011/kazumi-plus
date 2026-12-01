@@ -75,6 +75,20 @@ class LiveChannelNormalizer {
     'cctv.com',
   ];
 
+  /// 已知长期断链的台标镜像域名，跳过以避免浏览页 TLS 错误刷屏。
+  static const List<String> _brokenLogoHosts = ['livecdn.zbds.org'];
+
+  static bool isKnownFastCdn(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return host.isNotEmpty && _knownCdnHosts.any(host.contains);
+  }
+
+  static bool _isUsableLogoUrl(String url) {
+    if (url.isEmpty) return false;
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return !_brokenLogoHosts.any(host.contains);
+  }
+
   static final RegExp _cctvNumberRx = RegExp(
     r'\bCCTV[-_\s]*(4K|8K|5\+|1[0-7]|[1-9])(?:\b|[^\d+]|$)',
     caseSensitive: false,
@@ -232,6 +246,7 @@ class LiveChannelNormalizer {
     sources,
     bool Function(String url)? isCoolingDown,
     int? Function(String url)? latencyProvider,
+    int? Function(String url)? throughputProvider,
     String? Function(String channelId)? pinnedLineProvider,
     bool hideIpv6WhenUnavailable = false,
     bool hasIpv6Connectivity = true,
@@ -251,22 +266,25 @@ class LiveChannelNormalizer {
           rawGroup: entry.group,
           rawEpgId: entry.epgId,
         );
+        final usableEntryLogo = _isUsableLogoUrl(entry.logoUrl)
+            ? entry.logoUrl
+            : '';
         final builder = builders.putIfAbsent(
           norm.id,
           () => _ChannelBuilder(
             id: norm.id,
             name: norm.name,
             group: norm.group,
-            logoUrl: entry.logoUrl.isNotEmpty
-                ? entry.logoUrl
+            logoUrl: usableEntryLogo.isNotEmpty
+                ? usableEntryLogo
                 : norm.fallbackLogo,
             epgId: norm.epgId,
           ),
         );
-        if (builder.logoUrl.isEmpty && entry.logoUrl.isNotEmpty) {
-          builder.logoUrl = entry.logoUrl;
-        }
-        if (builder.logoUrl.isEmpty && norm.fallbackLogo.isNotEmpty) {
+        if (builder.logoUrl.isEmpty && usableEntryLogo.isNotEmpty) {
+          builder.logoUrl = usableEntryLogo;
+        } else if (norm.fallbackLogo.isNotEmpty &&
+            !_isUsableLogoUrl(builder.logoUrl)) {
           builder.logoUrl = norm.fallbackLogo;
         }
         builder.addLine(
@@ -293,6 +311,7 @@ class LiveChannelNormalizer {
           pinnedUrl: pinnedUrl,
           isCoolingDown: isCoolingDown,
           latencyProvider: latencyProvider,
+          throughputProvider: throughputProvider,
         ),
       );
     }
@@ -340,6 +359,7 @@ class LiveChannelNormalizer {
     required String? pinnedUrl,
     required bool Function(String url)? isCoolingDown,
     required int? Function(String url)? latencyProvider,
+    required int? Function(String url)? throughputProvider,
   }) {
     final line = candidate.line;
     var score = 0;
@@ -348,6 +368,18 @@ class LiveChannelNormalizer {
     }
     if (isCoolingDown?.call(line.url) == true) {
       score -= 50000;
+    }
+    final kbps = throughputProvider?.call(line.url);
+    if (kbps != null) {
+      if (kbps >= 550) {
+        score += 8000;
+      } else if (kbps >= 350) {
+        score += 5000;
+      } else if (kbps < 180) {
+        score -= 30000;
+      } else {
+        score += kbps * 4;
+      }
     }
     if (!line.isIpv6) {
       score += 5000;
@@ -402,6 +434,7 @@ class _ChannelBuilder {
     required String? pinnedUrl,
     required bool Function(String url)? isCoolingDown,
     required int? Function(String url)? latencyProvider,
+    required int? Function(String url)? throughputProvider,
   }) {
     final list = _byUrl.values.toList(growable: false);
     list.sort((a, b) {
@@ -410,12 +443,14 @@ class _ChannelBuilder {
         pinnedUrl: pinnedUrl,
         isCoolingDown: isCoolingDown,
         latencyProvider: latencyProvider,
+        throughputProvider: throughputProvider,
       );
       final sa = LiveChannelNormalizer._lineScore(
         a,
         pinnedUrl: pinnedUrl,
         isCoolingDown: isCoolingDown,
         latencyProvider: latencyProvider,
+        throughputProvider: throughputProvider,
       );
       return sb.compareTo(sa);
     });

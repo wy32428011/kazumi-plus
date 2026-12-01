@@ -95,5 +95,35 @@ https://c.example.com/3.m3u8
       expect(lines.first.url, 'https://c.example.com/3.m3u8');
       expect(lines.last.url, 'https://a.example.com/1.m3u8');
     });
+
+    test('实测高吞吐线路优先排在首位并过滤失效台标域 livecdn.zbds.org', () {
+      const sub = LiveSubscription(
+        id: 'sub',
+        name: '综合源',
+        url: 'https://test.example.com/m.m3u',
+      );
+      final channels = LiveChannelNormalizer.aggregate(
+        sources: [
+          (
+            subscription: sub,
+            playlist: LivePlaylistParser.parse('''
+#EXTM3U
+#EXTINF:-1 tvg-logo="https://livecdn.zbds.org/logo/CCTV1.png" group-title="央视频道",CCTV1
+http://slow.example.com:12810/live.m3u8
+#EXTINF:-1 group-title="央视频道",CCTV-1
+http://fast.example.com:9901/live.m3u8
+'''),
+          ),
+        ],
+        throughputProvider: (url) =>
+            url.contains('fast.example.com') ? 820 : 11,
+      );
+
+      expect(channels, hasLength(1));
+      final cctv1 = channels.single;
+      expect(cctv1.lines.first.url, 'http://fast.example.com:9901/live.m3u8');
+      expect(cctv1.logoUrl, contains('cdn.jsdelivr.net'));
+      expect(cctv1.logoUrl, isNot(contains('livecdn.zbds.org')));
+    });
   });
 }

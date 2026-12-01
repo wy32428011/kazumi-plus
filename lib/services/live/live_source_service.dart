@@ -296,6 +296,7 @@ class LiveSourceService extends ChangeNotifier {
       sources: sources,
       isCoolingDown: (url) => _repository.isLineCoolingDown(url),
       latencyProvider: (url) => _repository.lineLatencyMs(url),
+      throughputProvider: (url) => _repository.lineThroughputKbps(url),
       pinnedLineProvider: (channelId) => _repository.pinnedLineUrl(channelId),
       hideIpv6WhenUnavailable: _repository.hideIpv6WhenUnavailable,
     );

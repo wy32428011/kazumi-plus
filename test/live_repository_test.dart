@@ -117,4 +117,38 @@ void main() {
     expect(repo2.pinnedLineUrl('cctv-1'), 'https://cdn.example.com/1.m3u8');
     expect(repo2.subscriptions.any((s) => s.id == 'custom.1'), isTrue);
   });
+
+  test('测速遥测记录吞吐量并在低速或过期后正确冷却或失效', () async {
+    final repo = LiveRepository(sourcesBox: sourcesBox, stateBox: stateBox);
+    await repo.init(forceReinit: true);
+
+    final t0 = DateTime(2026, 12, 1, 21, 0);
+    repo.recordLineProbe(
+      'http://slow.example.com/live.m3u8',
+      reachable: true,
+      ttfbMs: 800,
+      throughputKbps: 15,
+      now: t0,
+    );
+    expect(repo.isLineCoolingDown('http://slow.example.com/live.m3u8', now: t0), isTrue);
+    expect(repo.lineThroughputKbps('http://slow.example.com/live.m3u8', now: t0), 15);
+    expect(repo.hasFreshFastProbe('http://slow.example.com/live.m3u8', now: t0), isFalse);
+
+    repo.recordLineProbe(
+      'http://fast.example.com/live.m3u8',
+      reachable: true,
+      ttfbMs: 70,
+      throughputKbps: 920,
+      now: t0,
+    );
+    expect(repo.isLineCoolingDown('http://fast.example.com/live.m3u8', now: t0), isFalse);
+    expect(repo.hasFreshFastProbe('http://fast.example.com/live.m3u8', now: t0), isTrue);
+    expect(
+      repo.lineThroughputKbps(
+        'http://fast.example.com/live.m3u8',
+        now: t0.add(const Duration(minutes: 11)),
+      ),
+      isNull,
+    );
+  });
 }

@@ -88,16 +88,27 @@ void main() {
   test('HLS demuxer-lavf-o enables persistent, multiple, and reconnect options', () {
     final disabled = buildHlsDemuxerLavfOptions(adBlockerEnabled: false);
     expect(disabled, contains('seg_max_retry=8'));
+    expect(disabled, contains('reconnect_delay_max=5'));
     expect(disabled, contains('http_persistent=1'));
     expect(disabled, contains('http_multiple=1'));
     expect(disabled, contains('tcp_nodelay=1'));
     expect(disabled, contains('reconnect=1'));
-    expect(disabled, contains('reconnect_on_http_error=429,5xx'));
+    expect(disabled, contains('reconnect_on_http_error=[429,5xx]'));
+    expect(disabled, isNot(contains('live_start_index=')));
     expect(disabled, contains('hls_ad_filter=0'));
     expect(disabled, contains('protocol_whitelist=['));
 
     final enabled = buildHlsDemuxerLavfOptions(adBlockerEnabled: true);
     expect(enabled, contains('hls_ad_filter=1'));
+
+    final live = buildHlsDemuxerLavfOptions(
+      adBlockerEnabled: false,
+      isLive: true,
+    );
+    expect(live, contains('seg_max_retry=2'));
+    expect(live, contains('reconnect_delay_max=2'));
+    expect(live, contains('reconnect_on_http_error=[429,5xx]'));
+    expect(live, contains('live_start_index=-2'));
   });
 
   for (final size in [const Size(375, 812), const Size(812, 375)]) {

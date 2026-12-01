@@ -28,6 +28,7 @@ class LiveRepository extends ChangeNotifier {
   static const String _epgCachePrefix = 'epg_cache:';
 
   static const Duration lineFailureCooldown = Duration(minutes: 10);
+  static const Duration throughputFreshness = Duration(minutes: 10);
   static const int maxRecentChannels = 30;
 
   static const List<LiveSubscription> presetSubscriptions = [
@@ -92,9 +93,10 @@ class LiveRepository extends ChangeNotifier {
   String _customEpgUrl = '';
   bool _hideIpv6WhenUnavailable = false;
 
-  // 内存态遥测：记录短期失败冷却与最近成功延迟。
+  // 内存态遥测：记录短期失败冷却、最近成功延迟与实网测速吞吐量。
   final Map<String, DateTime> _failedLineCooldownUntil = {};
   final Map<String, int> _lineLatencyMs = {};
+  final Map<String, ({int kbps, DateTime recordedAt})> _lineThroughput = {};
 
   bool get isInitialized => _initialized;
 
@@ -356,6 +358,7 @@ class LiveRepository extends ChangeNotifier {
   void clearChannelFailures(Iterable<String> urls) {
     for (final url in urls) {
       _failedLineCooldownUntil.remove(url);
+      _lineThroughput.remove(url);
     }
   }
 
@@ -375,6 +378,46 @@ class LiveRepository extends ChangeNotifier {
     if (latencyMs != null && latencyMs >= 0) {
       _lineLatencyMs[url] = latencyMs;
     }
+  }
+
+  void recordLineProbe(
+    String url, {
+    required bool reachable,
+    required int ttfbMs,
+    required int throughputKbps,
+    DateTime? now,
+  }) {
+    final ts = now ?? DateTime.now();
+    if (ttfbMs >= 0 && reachable) {
+      _lineLatencyMs[url] = ttfbMs;
+    }
+    if (!reachable) {
+      _lineThroughput[url] = (kbps: 0, recordedAt: ts);
+      markLineFailed(url, now: ts);
+      return;
+    }
+    _lineThroughput[url] = (kbps: throughputKbps, recordedAt: ts);
+    if (throughputKbps < 180) {
+      markLineFailed(url, now: ts);
+    } else {
+      _failedLineCooldownUntil.remove(url);
+    }
+  }
+
+  int? lineThroughputKbps(String url, {DateTime? now}) {
+    final record = _lineThroughput[url];
+    if (record == null) return null;
+    final current = now ?? DateTime.now();
+    if (current.difference(record.recordedAt) > throughputFreshness) {
+      _lineThroughput.remove(url);
+      return null;
+    }
+    return record.kbps;
+  }
+
+  bool hasFreshFastProbe(String url, {int minKbps = 450, DateTime? now}) {
+    final kbps = lineThroughputKbps(url, now: now);
+    return kbps != null && kbps >= minKbps;
   }
 
   int? lineLatencyMs(String url) => _lineLatencyMs[url];

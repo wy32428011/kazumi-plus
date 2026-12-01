@@ -33,7 +33,7 @@ void main() {
   });
 
   test(
-    'fresh install offers seven sports catalogs and respects later deletion',
+    'fresh install offers eight sports catalogs and respects later deletion',
     () async {
       final controller = PluginsController();
       await controller.init();
@@ -48,6 +48,7 @@ void main() {
           'kazumi-plus.ikun-sports',
           'kazumi-plus.jinying-sports',
           'kazumi-plus.ruyi-sports',
+          'kazumi-plus.zuida-sports',
         ]),
       );
       for (final kind in [MediaKind.movie, MediaKind.tv, MediaKind.anime]) {
@@ -72,6 +73,7 @@ void main() {
           'kazumi-plus.ikun-sports',
           'kazumi-plus.jinying-sports',
           'kazumi-plus.ruyi-sports',
+          'kazumi-plus.zuida-sports',
         ]),
       );
     },
@@ -112,6 +114,7 @@ void main() {
     expect(byId.containsKey('kazumi-plus.zy360-sports'), isFalse);
     expect(byId.containsKey('kazumi-plus.jinying-sports'), isFalse);
     expect(byId['kazumi-plus.ruyi-sports']!.enabled, isTrue);
+    expect(byId['kazumi-plus.zuida-sports']!.enabled, isTrue);
     expect(
       (jsonDecode(await marker.readAsString()) as Map)['ruleIds'],
       containsAll([
@@ -120,6 +123,7 @@ void main() {
         'kazumi-plus.ikun-sports',
         'kazumi-plus.jinying-sports',
         'kazumi-plus.ruyi-sports',
+        'kazumi-plus.zuida-sports',
       ]),
     );
     expect(
@@ -130,6 +134,7 @@ void main() {
         'kazumi-plus.iqiyi-sports',
         'kazumi-plus.hongniu-sports',
         'kazumi-plus.ruyi-sports',
+        'kazumi-plus.zuida-sports',
       ]),
     );
   });
@@ -147,6 +152,7 @@ void main() {
           'kazumi-plus.ikun',
           'kazumi-plus.jinying',
           'kazumi-plus.ruyi-sports',
+          'kazumi-plus.zuida-sports',
         ],
       }),
     );
@@ -164,6 +170,7 @@ void main() {
     expect(byId.containsKey('kazumi-plus.ikun-sports'), isFalse);
     expect(byId.containsKey('kazumi-plus.jinying-sports'), isFalse);
     expect(byId.containsKey('kazumi-plus.ruyi-sports'), isFalse);
+    expect(byId.containsKey('kazumi-plus.zuida-sports'), isFalse);
     expect(byId['kazumi-plus.hongniu-sports']!.enabled, isFalse);
     expect(byId['kazumi-plus.hongniu']!.baseUrl, 'https://changed.invalid');
     expect(

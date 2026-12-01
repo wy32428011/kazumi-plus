@@ -127,6 +127,7 @@ abstract class _PlayerPlaybackController with Store {
     isLocalPlayback: isLocalPlayback,
     currentPlayer: () => mediaPlayer,
     isPrefetchSuspended: () => _prefetchSuspendWanted,
+    isLivePlayback: () => currentMediaKind == MediaKind.live,
     onConstrainedChanged: (constrained) {
       HlsProxyService.instance.setConstrained(
         _ownedPlayer?.hlsProxySessionId,
@@ -508,24 +509,30 @@ abstract class _PlayerPlaybackController with Store {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 保持适中的底层流读取缓冲区（256KiB-1MiB），避免过大导致 Seek 与起播丢弃重读延迟。
-      await pp.setProperty("stream-buffer-size", _streamBufferSize);
+      // 保持适中的底层流读取缓冲区（直播 128KiB，点播 256KiB-1MiB），避免过大导致起播延迟。
+      await pp.setProperty(
+        "stream-buffer-size",
+        isLive ? "131072" : _streamBufferSize,
+      );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 覆盖 media_kit 默认过短的 5 秒硬编码超时，避免弱网瞬时抖动、跨域 CDN 及代理切换引发断流
-      await pp.setProperty("network-timeout", _defaultNetworkTimeout);
+      // 覆盖 media_kit 默认过短的 5 秒硬编码超时；直播缩短至 8 秒加速坏线切出，点播保持 20 秒。
+      await pp.setProperty(
+        "network-timeout",
+        isLive ? "8" : _defaultNetworkTimeout,
+      );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 起播/Seek 先预热短缓冲再出画，卡顿后恢复阈值控制在 3 秒（直播进一步收紧至 1.5 秒以加快出画）。
+      // 点播起播/Seek 先预热短缓冲再出画；直播关闭初始强制停顿，解出首帧即渲染并在 1 秒恢复阈值内续播。
       await pp.setProperty("cache-pause", "yes");
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
-      await pp.setProperty("cache-pause-wait", isLive ? "1.5" : "3");
+      await pp.setProperty("cache-pause-wait", isLive ? "1.0" : "3");
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
@@ -534,11 +541,16 @@ abstract class _PlayerPlaybackController with Store {
         if (!isCurrentPlayer(player)) {
           return await _discardIfNotCurrent(candidate);
         }
+        await pp.setProperty("demuxer-lavf-probesize", "1048576");
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
+        await pp.setProperty("demuxer-lavf-analyzeduration", "1.5");
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
       }
-      if (!isCurrentPlayer(player)) {
-        return await _discardIfNotCurrent(candidate);
-      }
-      await pp.setProperty("cache-pause-initial", "yes");
+      await pp.setProperty("cache-pause-initial", isLive ? "no" : "yes");
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
       }
@@ -549,10 +561,12 @@ abstract class _PlayerPlaybackController with Store {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 配置流协议层断流自动重连与 TCP 无延迟，增强直连流媒体网络鲁棒性
+      // 配置流协议层断流自动重连与 TCP 无延迟，括号转义状态码列表防止 mpv 按逗号拆断后续选项。
       await pp.setProperty(
         "stream-lavf-o",
-        "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,reconnect_on_network_error=1,reconnect_on_http_error=429,5xx,tcp_nodelay=1",
+        isLive
+            ? "reconnect=1,reconnect_streamed=1,reconnect_delay_max=2,reconnect_on_network_error=1,reconnect_on_http_error=[429,5xx],tcp_nodelay=1"
+            : "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,reconnect_on_network_error=1,reconnect_on_http_error=[429,5xx],tcp_nodelay=1",
       );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
@@ -716,7 +730,11 @@ abstract class _PlayerPlaybackController with Store {
       }
 
       if (isHls) {
-        await configureHlsPlayback(pp, adBlockerEnabled: effectiveAdBlocker);
+        await configureHlsPlayback(
+          pp,
+          adBlockerEnabled: effectiveAdBlocker,
+          isLive: isLive,
+        );
         if (!isCurrentPlayer(player)) {
           return await _discardIfNotCurrent(candidate);
         }

@@ -29,6 +29,12 @@ const _rows = {
   'modu': [
     (52104, 24, '一级方程式：疾速争胜第七季', 10, 'f1'),
     (32946, 24, '救赎之队：2008美国男篮奥运梦', 1, 'basketball'),
+    (80783, 24, '体坛秘史：棋逢敌手', 1, 'general_sports'),
+    (73054, 24, '体坛秘史：恶魔交易', 1, 'general_sports'),
+    (55675, 24, '体坛秘史：肝王', 1, 'general_sports'),
+    (28966, 24, '体坛秘史：美洲杯世纪之战', 1, 'general_sports'),
+    (25909, 24, '体坛秘史：暗号大盗', 1, 'general_sports'),
+    (22548, 24, '体坛秘史：传奇四分卫命案', 1, 'general_sports'),
   ],
   'zy360': [
     (88303, 27, '体坛秘史：奥本山宫殿斗殴', 1, 'basketball'),
@@ -93,6 +99,28 @@ const _rows = {
     (13441, 20, '体坛秘史：凯特琳·詹纳', 1, 'general_sports'),
     (45613, 20, '体坛秘史：跌落神坛的明星四分卫', 1, 'general_sports'),
   ],
+  'zuida': [
+    (3576, 20, '永远的车神', 1, 'f1'),
+    (3577, 20, '法拉利：不朽的竞速', 1, 'f1'),
+    (81160, 20, '维修站的历史：两秒发车', 1, 'f1'),
+    (84503, 20, '卡特效应', 1, 'basketball'),
+    (62108, 20, '圣昆廷监狱篮球队', 1, 'basketball'),
+    (3607, 20, '最后机会大学：篮球', 1, 'basketball'),
+    (65477, 20, '体坛秘史：黑哨行动', 1, 'basketball'),
+    (125408, 20, '欢迎来到雷克瑟姆 第五季', 7, 'football'),
+    (67945, 20, '齐心协力：三冠王', 6, 'football'),
+    (3552, 20, '皇家马德里：直到终点', 1, 'football'),
+    (3716, 20, '孤注一掷：阿森纳', 1, 'football'),
+    (81556, 20, 'LALIGA：西甲全纪录', 8, 'football'),
+    (65540, 20, '球王贝利：巴西足球传奇', 1, 'football'),
+    (86349, 20, '天才之击', 1, 'tennis'),
+    (128117, 20, '四分卫 第三季', 7, 'general_sports'),
+    (80847, 20, '外接手', 8, 'general_sports'),
+    (63678, 20, '传奇之师：新英格兰爱国者', 8, 'general_sports'),
+    (81892, 20, '西蒙·拜尔斯：再战奥运', 2, 'general_sports'),
+    (55296, 20, '大谷翔平：超越梦想', 1, 'general_sports'),
+    (62667, 20, '纳斯卡：全速狂飙', 5, 'general_sports'),
+  ],
 };
 
 List<(String, String)> _expectedWorks(String topic) => [
@@ -130,6 +158,7 @@ class _SampleExecutor implements RuleRequestExecutor {
       'ikun' => '${config.baseUrl}/api.php/provide/vod/from/ikm3u8/',
       'jinying' => '${config.baseUrl}/provide/vod/from/jinyingm3u8/',
       'ruyi' => '${config.baseUrl}/api.php/provide/vod/from/rym3u8/',
+      'zuida' => '${config.baseUrl}/api.php/provide/vod/from/zuidam3u8/',
       _ => '${config.baseUrl}/api.php/provide/vod/',
     };
     expect(request.url, expectedUrl);
@@ -285,8 +314,8 @@ void main() {
       keyword: '费德勒',
     );
     expect(
-      federer.clusters.single.candidates.single.summary.ref.id,
-      '60614',
+      federer.clusters.map((c) => c.candidates.single.summary.ref.id),
+      unorderedEquals(['60614', '86349']),
     );
     final tour = await search.searchClustered(
       kind: MediaKind.sports,

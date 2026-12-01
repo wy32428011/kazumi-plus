@@ -10,9 +10,12 @@ import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_panel_hold.dart';
 import 'package:kazumi/pages/player/player_presentation_context.dart';
 import 'package:kazumi/pages/video/video_fullscreen_controller.dart';
+import 'package:kazumi/services/live/live_channel_normalizer.dart';
 import 'package:kazumi/services/live/live_epg_service.dart';
 import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/live/live_source_service.dart';
+import 'package:kazumi/services/live/live_stall_detector.dart';
+import 'package:kazumi/services/live/live_stream_prober.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/media/failover_controller.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
@@ -32,7 +35,11 @@ class LivePlaybackSession extends PlayerPresentationContext
     required this.args,
     required this.controls,
     required LiveSourceService sourceService,
-  }) : _sourceService = sourceService {
+    LiveStreamProber? prober,
+    LiveStallDetector? stallDetector,
+  }) : _sourceService = sourceService,
+       _prober = prober ?? LiveStreamProber(),
+       _stallDetector = stallDetector ?? LiveStallDetector() {
     controls.canInteract = () => canInteract;
     _autoFailoverEnabled = _readSettingOrDefault(
       SettingsKeys.autoFailoverEnabled,
@@ -47,6 +54,8 @@ class LivePlaybackSession extends PlayerPresentationContext
   @override
   final PlayerControlsController controls;
   final LiveSourceService _sourceService;
+  final LiveStreamProber _prober;
+  final LiveStallDetector _stallDetector;
 
   LiveRepository get _repository => _sourceService.repository;
   LiveEpgService get _epg => _sourceService.epgService;
@@ -70,6 +79,8 @@ class LivePlaybackSession extends PlayerPresentationContext
   Timer? _epgRefreshTimer;
   StreamSubscription<VideoParams>? _videoParamsSub;
   StreamSubscription<bool>? _completedSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<bool>? _playingSub;
   Future<void>? _closeFuture;
   DateTime? _lineStartedAt;
 
@@ -315,9 +326,18 @@ class LivePlaybackSession extends PlayerPresentationContext
         _repository.isLineCoolingDown(line.url);
     final cdn = SourceHealthRepository.normalizeCdnGroup(line.url);
     final host = line.hostLabel;
+    final kbps = _repository.lineThroughputKbps(line.url);
+    final String? speedLabel = (kbps != null && kbps > 0)
+        ? (kbps >= 1024
+              ? '${(kbps / 1024).toStringAsFixed(1)} MB/s'
+              : kbps < 180
+              ? '低速 $kbps KB/s'
+              : '$kbps KB/s')
+        : null;
     final summaryParts = <String>[
       if (line.subscriptionName.isNotEmpty) line.subscriptionName,
       if (host.isNotEmpty) host,
+      ?speedLabel,
       if (line.isIpv6) 'IPv6',
     ];
     return PlayerSourceOption(
@@ -441,7 +461,10 @@ class LivePlaybackSession extends PlayerPresentationContext
       const Duration(minutes: 1),
       (_) => _notify(),
     );
-    await _startLine(_lineIndex);
+    await _startLine(
+      _lineIndex,
+      allowPreRace: args.initialLineIndex == null,
+    );
   }
 
   @override
@@ -464,7 +487,7 @@ class LivePlaybackSession extends PlayerPresentationContext
     _failoverBanner = null;
     _lastLineIndexBeforeFailover = null;
     _lineIndex = _pickInitialLineIndex(null);
-    await _startLine(_lineIndex);
+    await _startLine(_lineIndex, allowPreRace: true);
   }
 
   @override
@@ -480,7 +503,31 @@ class LivePlaybackSession extends PlayerPresentationContext
     await _startLine(_lineIndex, isManual: true);
   }
 
-  Future<void> _startLine(int targetLineIndex, {bool isManual = false}) async {
+  bool _isLinePreverified(LiveStreamLine line) =>
+      LiveChannelNormalizer.isKnownFastCdn(line.url) ||
+      _repository.hasFreshFastProbe(line.url, minKbps: 450);
+
+  List<int> _raceCandidateIndices(List<LiveStreamLine> lines) {
+    final fresh = <int>[];
+    for (var i = 0; i < lines.length; i++) {
+      final url = lines[i].url;
+      if (!_sessionFailedLineUrls.contains(url) &&
+          !_repository.isLineCoolingDown(url)) {
+        fresh.add(i);
+      }
+    }
+    if (fresh.isNotEmpty) return fresh;
+    return [
+      for (var i = 0; i < lines.length; i++)
+        if (!_sessionFailedLineUrls.contains(lines[i].url)) i,
+    ];
+  }
+
+  Future<void> _startLine(
+    int targetLineIndex, {
+    bool isManual = false,
+    bool allowPreRace = false,
+  }) async {
     if (_disposed || _exiting) return;
     final channel = currentChannel;
     if (channel == null || channel.lines.isEmpty) {
@@ -497,10 +544,15 @@ class LivePlaybackSession extends PlayerPresentationContext
     _ready = false;
     _decodedProfile = null;
     _startupWatchdog?.cancel();
+    _stallDetector.stop();
     await _videoParamsSub?.cancel();
     _videoParamsSub = null;
     await _completedSub?.cancel();
     _completedSub = null;
+    await _bufferingSub?.cancel();
+    _bufferingSub = null;
+    await _playingSub?.cancel();
+    _playingSub = null;
 
     await _switches.run(() async {
       if (!_isCurrent(generation)) return;
@@ -508,7 +560,41 @@ class LivePlaybackSession extends PlayerPresentationContext
       await controls.stop();
       if (!_isCurrent(generation)) return;
 
-      _lineIndex = clampedIndex;
+      var resolvedIndex = clampedIndex;
+      final pinnedUrl = _repository.pinnedLineUrl(channel.id);
+      if (allowPreRace &&
+          !isManual &&
+          channel.lines.length > 1 &&
+          pinnedUrl == null &&
+          !_isLinePreverified(channel.lines[resolvedIndex])) {
+        _loading = true;
+        _error = null;
+        _notify();
+        final raceIndices = _raceCandidateIndices(channel.lines);
+        if (raceIndices.length > 1) {
+          final race = await _prober.raceCandidates(
+            channel.lines,
+            candidateIndices: raceIndices,
+            maxCandidates: 6,
+            overallTimeout: const Duration(milliseconds: 2400),
+            onResult: (res) {
+              _repository.recordLineProbe(
+                res.url,
+                reachable: res.reachable,
+                ttfbMs: res.ttfbMs,
+                throughputKbps: res.throughputKbps,
+                now: res.probedAt,
+              );
+            },
+          );
+          if (!_isCurrent(generation)) return;
+          if (race.bestIndex != null) {
+            resolvedIndex = race.bestIndex!;
+          }
+        }
+      }
+
+      _lineIndex = resolvedIndex;
       final line = channel.lines[_lineIndex];
       _currentCdnGroup = SourceHealthRepository.normalizeCdnGroup(line.url);
       _loading = true;
@@ -516,11 +602,11 @@ class LivePlaybackSession extends PlayerPresentationContext
       _lineStartedAt = DateTime.now();
       _notify();
 
-      _startupWatchdog = Timer(const Duration(seconds: 8), () {
+      _startupWatchdog = Timer(const Duration(seconds: 7), () {
         if (!_isCurrent(generation) || _ready) return;
         _handleLineFailure(
           generation,
-          '连接超时（8 秒未出画）',
+          '连接超时（7 秒未出画）',
           allowAutoFailover: _autoFailoverEnabled,
         );
       });
@@ -592,6 +678,8 @@ class LivePlaybackSession extends PlayerPresentationContext
     LiveChannel channel,
   ) {
     unawaited(_videoParamsSub?.cancel());
+    unawaited(_bufferingSub?.cancel());
+    unawaited(_playingSub?.cancel());
     _videoParamsSub = player.stream.videoParams.listen((event) {
       if (!_isCurrent(generation)) return;
       final w = event.dw ?? 0;
@@ -608,16 +696,57 @@ class LivePlaybackSession extends PlayerPresentationContext
         provenance: StreamProfileProvenance.mpvTrackList,
         verifiedAt: DateTime.now(),
       );
-      _repository.markLineSucceeded(line.url, latencyMs: elapsed);
+      final cachedKbps = _repository.lineThroughputKbps(line.url);
+      if (cachedKbps == null || cachedKbps >= 180) {
+        _repository.markLineSucceeded(line.url, latencyMs: elapsed);
+      }
       if (!_ready) {
         _ready = true;
         _readyGeneration = generation;
         _loading = false;
         _error = null;
         _autoFailoverAttempts = 0;
+        _stallDetector.startReady(
+          hasBackupLine:
+              _autoFailoverEnabled &&
+              _findNextCandidateIndex(channel.lines) != null,
+          initialBuffering: player.state.buffering,
+          initialPlaying: player.state.playing,
+          onStallTriggered: (reason) {
+            if (!_isCurrent(generation)) return;
+            if (!_autoFailoverEnabled ||
+                _findNextCandidateIndex(channel.lines) == null) {
+              return;
+            }
+            KazumiLogger().w(
+              'LivePlaybackSession: ${channel.name} 线路 ${_lineIndex + 1} $reason，触发自动换线',
+            );
+            _handleLineFailure(
+              generation,
+              reason,
+              allowAutoFailover: _autoFailoverEnabled,
+            );
+          },
+        );
         unawaited(_repository.recordRecentChannel(channel.id));
       }
       _notify();
+    });
+
+    _bufferingSub = player.stream.buffering.listen((buffering) {
+      if (!_isCurrent(generation) || !_ready) return;
+      _stallDetector.updateHasBackupLine(
+        _autoFailoverEnabled && _findNextCandidateIndex(channel.lines) != null,
+      );
+      _stallDetector.onBufferingChanged(
+        buffering,
+        isPlaying: player.state.playing,
+      );
+    });
+
+    _playingSub = player.stream.playing.listen((playing) {
+      if (!_isCurrent(generation) || !_ready) return;
+      _stallDetector.onPlayingChanged(playing);
     });
 
     _completedSub = player.stream.completed.listen((completed) {
@@ -638,6 +767,11 @@ class LivePlaybackSession extends PlayerPresentationContext
   }) {
     if (!_isCurrent(generation)) return;
     _startupWatchdog?.cancel();
+    _stallDetector.stop();
+    unawaited(_bufferingSub?.cancel());
+    _bufferingSub = null;
+    unawaited(_playingSub?.cancel());
+    _playingSub = null;
 
     final channel = currentChannel;
     final line = currentLine;
@@ -682,20 +816,27 @@ class LivePlaybackSession extends PlayerPresentationContext
   }
 
   int? _findNextCandidateIndex(List<LiveStreamLine> lines) {
+    final primary = <int>[];
+    final fallback = <int>[];
     for (var i = 0; i < lines.length; i++) {
       if (i == _lineIndex) continue;
-      if (!_sessionFailedLineUrls.contains(lines[i].url) &&
-          !_repository.isLineCoolingDown(lines[i].url)) {
-        return i;
+      final url = lines[i].url;
+      if (_sessionFailedLineUrls.contains(url)) continue;
+      if (!_repository.isLineCoolingDown(url)) {
+        primary.add(i);
+      } else {
+        fallback.add(i);
       }
     }
-    for (var i = 0; i < lines.length; i++) {
-      if (i == _lineIndex) continue;
-      if (!_sessionFailedLineUrls.contains(lines[i].url)) {
-        return i;
-      }
-    }
-    return null;
+    final pool = primary.isNotEmpty ? primary : fallback;
+    if (pool.isEmpty) return null;
+    pool.sort((a, b) {
+      final ka = _repository.lineThroughputKbps(lines[a].url) ?? -1;
+      final kb = _repository.lineThroughputKbps(lines[b].url) ?? -1;
+      if (ka != kb) return kb.compareTo(ka);
+      return a.compareTo(b);
+    });
+    return pool.first;
   }
 
   void _showFailoverBanner(FailoverBannerState state) {
@@ -753,6 +894,7 @@ class LivePlaybackSession extends PlayerPresentationContext
     ++_generation;
     _readyGeneration = -1;
     _startupWatchdog?.cancel();
+    _stallDetector.stop();
     _bannerAutoHideTimer?.cancel();
     _epgRefreshTimer?.cancel();
     _notify();
@@ -761,6 +903,10 @@ class LivePlaybackSession extends PlayerPresentationContext
       _videoParamsSub = null;
       await _completedSub?.cancel();
       _completedSub = null;
+      await _bufferingSub?.cancel();
+      _bufferingSub = null;
+      await _playingSub?.cancel();
+      _playingSub = null;
       await _switches.run(controls.stop);
     } catch (error) {
       KazumiLogger().w('直播播放器停止失败，继续释放页面资源', error: error);

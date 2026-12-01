@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart';
 /// 与 `protocol_whitelist`，并补齐分片持久连接、提前建连和断流重连。
 String buildHlsDemuxerLavfOptions({
   required bool adBlockerEnabled,
+  bool isLive = false,
   List<String> protocolWhitelist = const [
     'udp',
     'rtp',
@@ -23,15 +24,16 @@ String buildHlsDemuxerLavfOptions({
   ],
 }) {
   return [
-    'seg_max_retry=8',
+    'seg_max_retry=${isLive ? 2 : 8}',
     'http_persistent=1',
     'http_multiple=1',
     'tcp_nodelay=1',
     'reconnect=1',
     'reconnect_streamed=1',
-    'reconnect_delay_max=5',
+    'reconnect_delay_max=${isLive ? 2 : 5}',
     'reconnect_on_network_error=1',
-    'reconnect_on_http_error=429,5xx',
+    'reconnect_on_http_error=[429,5xx]',
+    if (isLive) 'live_start_index=-2',
     'strict=experimental',
     'allowed_extensions=ALL',
     'hls_ad_filter=${adBlockerEnabled ? 1 : 0}',
@@ -44,6 +46,7 @@ String buildHlsDemuxerLavfOptions({
 Future<void> configureHlsPlayback(
   NativePlayer player, {
   bool adBlockerEnabled = false,
+  bool isLive = false,
   List<String>? protocolWhitelist,
 }) async {
   await player.setProperty('hls-bitrate', 'no');
@@ -53,6 +56,7 @@ Future<void> configureHlsPlayback(
     'demuxer-lavf-o',
     buildHlsDemuxerLavfOptions(
       adBlockerEnabled: adBlockerEnabled,
+      isLive: isLive,
       protocolWhitelist:
           protocolWhitelist ?? const PlayerConfiguration().protocolWhitelist,
     ),

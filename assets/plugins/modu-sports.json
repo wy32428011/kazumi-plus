@@ -22,7 +22,13 @@
     "categoryIds": ["24"], "defaultCategoryId": "24",
     "curatedWorks": {
       "52104": ["F1", "赛车", "Formula 1", "Drive to Survive"],
-      "32946": ["篮球", "NBA球员", "美国男篮", "奥运", "科比", "詹姆斯", "韦德", "The Redeem Team"]
+      "32946": ["篮球", "NBA球员", "美国男篮", "奥运", "科比", "詹姆斯", "韦德", "The Redeem Team"],
+      "80783": ["综合体育", "国际象棋", "体坛秘史", "Untold", "棋逢敌手"],
+      "73054": ["综合体育", "拳击", "体坛秘史", "Untold", "恶魔交易", "Deal with the Devil"],
+      "55675": ["综合体育", "健身", "体坛秘史", "Untold", "肝王", "The Liver King"],
+      "28966": ["综合体育", "帆船", "美洲杯", "体坛秘史", "Untold", "Race of the Century"],
+      "25909": ["综合体育", "橄榄球", "NCAA", "体坛秘史", "Untold", "Sign Stealer"],
+      "22548": ["综合体育", "橄榄球", "NFL", "四分卫", "体坛秘史", "Untold", "Steve McNair"]
     },
     "categories": {
       "mode": "api",

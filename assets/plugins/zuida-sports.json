@@ -1,0 +1,65 @@
+{
+  "api": "9",
+  "type": "sports",
+  "name": "最大体育纪录片",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.zuida-sports",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": ["sports"],
+  "baseURL": "https://api.zuidapi.com",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "videolist", "wd": "@keyword", "pg": 1}},
+    "listPath": "$.list[*]", "namePath": "$.vod_name", "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+    "format": "delimited", "roadNamesPath": "$.list[0].vod_play_from", "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$", "episodeSeparator": "#", "fieldSeparator": "$"
+  },
+  "catalog": {"channels": {"sports": {
+    "categoryIds": ["20"], "defaultCategoryId": "20",
+    "curatedWorks": {
+      "3576": ["F1", "赛车", "一级方程式", "Formula 1", "塞纳", "车神", "Senna"],
+      "3577": ["F1", "赛车", "一级方程式", "Formula 1", "法拉利", "Ferrari"],
+      "81160": ["F1", "赛车", "一级方程式", "Formula 1", "维修站", "Pit Stop"],
+      "84503": ["NBA", "篮球", "文斯·卡特", "猛龙", "Vince Carter", "The Carter Effect"],
+      "62108": ["NBA", "篮球", "杜兰特", "Q Ball"],
+      "3607": ["NBA", "篮球", "NCAA", "最后机会大学", "Last Chance U"],
+      "65477": ["NBA", "篮球", "体坛秘史", "Untold", "黑哨行动", "Operation Flagrant Foul"],
+      "125408": ["足球", "英格兰", "雷克瑟姆", "Welcome to Wrexham", "第五季"],
+      "67945": ["足球", "英超", "欧冠", "曼城", "瓜迪奥拉", "三冠王", "Together: Treble Winners"],
+      "3552": ["足球", "欧冠", "皇马", "皇家马德里", "Real Madrid"],
+      "3716": ["足球", "英超", "阿森纳", "孤注一掷", "All or Nothing", "Arsenal"],
+      "81556": ["足球", "西甲", "皇马", "巴萨", "LaLiga"],
+      "65540": ["足球", "世界杯", "巴西", "贝利", "Pele"],
+      "86349": ["网球", "ATP", "温网", "费德勒", "纳达尔", "Strokes of Genius"],
+      "128117": ["综合体育", "橄榄球", "NFL", "四分卫", "Quarterback", "第三季"],
+      "80847": ["综合体育", "橄榄球", "NFL", "外接手", "Receiver"],
+      "63678": ["综合体育", "橄榄球", "NFL", "新英格兰爱国者", "汤姆·布雷迪", "The Dynasty"],
+      "81892": ["综合体育", "体操", "奥运", "西蒙·拜尔斯", "Simone Biles"],
+      "55296": ["综合体育", "棒球", "MLB", "大谷翔平", "Shohei Ohtani"],
+      "62667": ["综合体育", "赛车", "NASCAR", "纳斯卡", "Full Speed"]
+    },
+    "categories": {
+      "mode": "api", "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "list"}},
+      "listPath": "$.class[*]", "fields": {"id": "$.type_id", "name": "$.type_name"}
+    },
+    "discover": {
+      "mode": "api", "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "search": {
+      "mode": "api", "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks"}
+    },
+    "detail": {
+      "mode": "api", "request": {"method": "GET", "url": "https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/", "query": {"ac": "videolist", "ids": "@source"}},
+      "listPath": "$.list[*]",
+      "fields": {"id": "$.vod_id", "source": "$.vod_id", "categoryId": "$.type_id", "title": "$.vod_name", "aliases": "$.vod_sub", "poster": "$.vod_pic", "year": "$.vod_year", "region": "$.vod_area", "status": "$.vod_remarks", "description": "$.vod_content", "genres": "$.vod_class", "cast": "$.vod_actor"}
+    }
+  }}}
+}

@@ -155,3 +155,49 @@ API 字段可写 JSONPath 字符串；XPath 字段可写路径，或 `{ "path": 
 - 如意站内 `90518`、`77305`、`84982` 的 HLS 地址返回 HTTP 403，已剔除；`21966` 与金鹰 `5942` 重复，保留金鹰条目；`ikun` `68762` 为三合集，保留如意的独立三部条目。
 - 黑木耳、卧龙、华为8、旺旺、海外看、天空、快车、魔爪返回 HTML 页面；豆瓣资源等站点与光速、极速发生 TLS 连接/解密失败；猫眼证书过期；天翼、闪电、牛牛禁用搜索；最大、茅台忽略搜索参数或播放标签为空；电影天堂、非凡5、优酷、优质、樱花、百度 HLS 返回 403；量子、淘片 HLS 返回 404；成人源严格排除。
 - 手机、桌面与电视真机内的完整音画连续播放与快进退仍待端到端手测验收。
+
+### 2026-12-01 TV 端可用性排查与标准 443 端口体育片源扩充
+
+#### 现有 7 个体育来源复测与 TV 端风险诊断
+
+本轮使用 `scripts/inspect_media_sources.dart` 对现有 7 个体育精选来源复测，发现：
+- **间歇性 TLS 握手异常**：`kazumi-plus.zy360-sports`（`360zy.com`）、`kazumi-plus.iqiyi-sports`（`iqiyizyapi.com`）与 `kazumi-plus.ruyi-sports`（`cj.rycjapi.com`）在连续请求时曾出现 `HandshakeException: Connection terminated during handshake`（单次重试可恢复，且 `ruyi` 站内非精选条目 `71704` 返回 HTTP 403）。
+- **非标准端口分片 CDN 占比高**：现有可播来源中，`kazumi-plus.hongniu-sports`（`hnts.ymuuy.com:65`）、`kazumi-plus.ikun-sports`（`kkzycdn.com:65`）、`kazumi-plus.jinying-sports`（`c.baisiweiting.com:18443`）与 `iqiyi`（`play.ly166.com:65`）分片均使用 `:65` 或 `:18443` 非标准端口（部分家庭路由/运营商/电视盒子环境可能拦截非标端口）；此前仅 `modu-sports`（2 部）与 `zy360-sports`（2 部）使用标准 443 端口。
+
+#### 新增与扩充的标准 443 端口体育来源
+
+由于 `curatedWorks` 规则在运行时的发现、搜索与详情均通过 `ac=videolist&ids=@source` 请求，不依赖站点的 `wd=` 模糊搜索，本轮对全网支持 `ids=` 精确回读的公开 MacCMS 接口重新筛查后，新增 1 个独立 CDN 且全程走标准 **443 端口**的体育精选来源（`kazumi-plus.zuida-sports`，精选 20 部不重复体育纪录片，老用户升级可通过 `plus_seed_v1.json` 自动增量安装），并为同为标准 443 端口的 `kazumi-plus.modu-sports` 扩充 6 部《体坛秘史》系列不重复作品（注：已有 `modu-sports` 记录的升级用户因 `plus_seed_v1.json` 不覆写原则不会自动刷新旧条目的 `curatedWorks`，该扩充对新装或重置规则生效）。体育频道总量由 53 部扩充至 **79 部**（覆盖 8 个来源）。
+
+| 随包规则与稳定编号 | 公开目录接口 | 体育分类白名单 / 默认 | 媒体 CDN 与端口 | 收录统计 |
+| --- | --- | --- | --- | --- |
+| [最大体育纪录片](../assets/plugins/zuida-sports.json) · `kazumi-plus.zuida-sports` | `https://api.zuidapi.com/api.php/provide/vod/from/zuidam3u8/` | 20 纪录片 / 20 | `v*.zuidazym3u8.com` / `snv*.tscjzy.com`（**443**） | 新增 **20 部**（F1 3、篮球 4、足球 6、网球 1、综合体育 6） |
+| [魔都体育纪录片](../assets/plugins/modu-sports.json) · `kazumi-plus.modu-sports` | `https://www.mdzyapi.com/api.php/provide/vod/` | 24 记录片 / 24 | `play/bf.modujx*.com`（**443**） | 由 2 部扩充至 **8 部**（新增 6 部《体坛秘史》不重复作品） |
+
+代表性作品 `ffprobe` 实测结果（读取首个播放项完整 HLS 流，使用来源 `Referer`）：
+
+| 来源 / 作品编号 | 作品 | `ffprobe` 视频轨 | `ffprobe` 音轨 | 估算时长（秒） |
+| --- | --- | --- | --- | ---: |
+| `zuida` `3576` | 《永远的车神》（塞纳） | H.264 1280×720 | AAC 44100 Hz | 9767.9 |
+| `zuida` `3577` | 《法拉利：不朽的竞速》 | H.264 1920×1042 | AAC 44100 Hz | 5517.2 |
+| `zuida` `84503` | 《卡特效应》 | H.264 1280×720 | AAC 44100 Hz | 3588.8 |
+| `zuida` `62108` | 《圣昆廷监狱篮球队》 | H.264 1920×1080 | AAC 44100 Hz | 5781.4 |
+| `zuida` `3607` | 《最后机会大学：篮球》 | H.264 1920×1080 | AAC 44100 Hz | 3668.7 |
+| `zuida` `125408` | 《欢迎来到雷克瑟姆 第五季》（第 1 集） | H.264 1920×1080 | AAC 44100 Hz | 2587.3 |
+| `zuida` `67945` | 《齐心协力：三冠王》（第 1 集） | H.264 1920×1080 | AAC 44100 Hz | 2582.5 |
+| `zuida` `3552` | 《皇家马德里：直到终点》 | H.264 1920×1080 | AAC 44100 Hz | 2909.6 |
+| `zuida` `3716` | 《孤注一掷：阿森纳》 | H.264 1920×1080 | AAC 44100 Hz | 3246.8 |
+| `zuida` `65540` | 《球王贝利：巴西足球传奇》 | H.264 1920×1080 | AAC 44100 Hz | 6556.2 |
+| `zuida` `86349` | 《天才之击》 | H.264 1920×1080 | AAC 44100 Hz | 5852.0 |
+| `zuida` `128117` | 《四分卫 第三季》（第 1 集） | H.264 1920×1080 | AAC 44100 Hz | 3126.5 |
+| `zuida` `80847` | 《外接手》（第 1 集） | H.264 1920×1080 | AAC 44100 Hz | 3356.1 |
+| `zuida` `81892` | 《西蒙·拜尔斯：再战奥运》（第 1 集） | H.264 1920×1080 | AAC 44100 Hz | 3358.7 |
+| `zuida` `55296` | 《大谷翔平：超越梦想》 | H.264 1920×800 | AAC 44100 Hz | 5983.5 |
+| `modu` `80783` | 《体坛秘史：棋逢敌手》 | H.264 1920×1080 | AAC 44100 Hz | 4677.5 |
+| `modu` `73054` | 《体坛秘史：恶魔交易》 | H.264 1920×1080 | AAC 44100 Hz | 4789.1 |
+| `modu` `55675` | 《体坛秘史：肝王》 | H.264 1920×1080 | AAC 44100 Hz | 4192.0 |
+
+本轮全网其余候选淘汰与去重记录：
+- 丫丫、索尼、OK 资源（`api.okzyw.net`）与 `zuidapi` 共享完全相同的上游视频路径，但三者的分片 CDN 均返回 HTTP 403，不予收录。
+- `360zyzz.com` 与已有 `360zy.com` 同源、`caiji.moduapi.cc` 与已有 `mdzyapi.com` 同源、`huyaapi.com` 与已有 `jyzyapi.com` 共享 `c.baisiweiting.com:18443` 镜像，不重复建立新规则。
+- 暴风、量子、非凡、U 酷、电影天堂、优质在批量抽样中全部体育纪录片样本均返回 HLS 403/404 或 TLS 握手错误；天涯（`tyyszy`）媒体 CDN 全部 10 秒超时；茅台、快车、闪电、无尽、飞速、酷点、卧龙、豆瓣、蜂巢、新华/ah121、豪华、新浪、速播、光速、极速发生 TLS 握手或 `BAD_DECRYPT` 失败；飘零、樱花、4K-AV 返回 HTTP 403；天空、海外看、旺旺、kczy、老鸭、黑木耳返回 HTML/非 JSON；1080zyk 返回 XML；艾旦、百度云、lzcaiji 超时；极品返回 404；纯成人站点严格排除。
+- 验收边界声明：以上结果均通过命令行解析脚本、HLS 探针与 `ffprobe` 实测取得；Android TV 遥控器选片、长时连续音画播放、拖动与冷启动续播仍需真机实播验收。

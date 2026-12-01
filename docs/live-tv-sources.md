@@ -9,6 +9,10 @@
   - **不写入**点播四表（`plus_source_*`）、规则文件（`plugins.json`）与动漫 WebDAV 目录（`/kazumiPlusSync`）。
 - **预置增量安装**：`LiveRepository` 仅在首次见到预置 ID 时安装，完整尊重用户对预置源的禁用或删除决定，应用升级不强制恢复。
 - **统一播放器直播模式**：`LivePlaybackSession` 复用 `PlayerControlsController` / `PlayerItem` / `VideoPageLayout` / `TvPlaybackControls`，在 `isLive == true` 时跳过本地 VOD `HlsProxyService` 直连 `libmpv`，并按能力隐藏进度条、倍速、快进、跳过片头尾、弹幕、一起看、下载等点播专属入口。
+- **低延迟与防卡顿容灾**（`LiveStreamProber` + `LiveStallDetector`）：
+  - **播放器低延迟参数**：直播收紧 `demuxer-max-bytes` 至 32 MiB、`demuxer-readahead-secs` / `cache-secs` 至 12 秒、`stream-buffer-size` 至 128 KiB、`network-timeout` 至 8 秒、`cache-pause-initial=no`、`cache-pause-wait=1.0`，HLS 携带 `live_start_index=-2` 与修正的 `reconnect_on_http_error=[429,5xx]`。
+  - **播前并发测速竞速**：多线路未预验证时，并发采样最多 6 个不同主机的候选流前段字节（总预算 2.4 秒，命中 `>= 550 KB/s` 且首包 `<= 1200ms` 提前胜出），低速（`< 180 KB/s`）与坏线自动降权冷却。
+  - **播中卡顿换线**：起播 3 秒宽限期后，存在备用线路且处于非暂停状态时，连续缓冲满 6 秒或 30 秒内出现 3 次 `>= 500ms` 卡顿即自动顺延切换最快备用线路。
 
 ---
 

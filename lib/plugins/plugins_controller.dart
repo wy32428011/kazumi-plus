@@ -110,6 +110,7 @@ abstract class _PluginsController with Store {
     'kazumi-plus.ikun-sports': 'assets/plugins/ikun-sports.json',
     'kazumi-plus.jinying-sports': 'assets/plugins/jinying-sports.json',
     'kazumi-plus.ruyi-sports': 'assets/plugins/ruyi-sports.json',
+    'kazumi-plus.zuida-sports': 'assets/plugins/zuida-sports.json',
   };
 
   // 精选目录有独立的启停/删除决定。首次提供时先尊重同站原规则的选择。
