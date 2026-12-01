@@ -3,19 +3,24 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from email.parser import BytesParser
 from email.policy import default as email_default_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
+import ssl
 import sys
 import tempfile
 import threading
 import unittest
 from unittest import mock
+import urllib.error
 import urllib.parse
+import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sync_gitee_release as sgr  # noqa: E402
@@ -473,6 +478,125 @@ class SyncGiteeReleaseTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     sgr.list_pages(self.releases_path, self.token)
                 self.assertTrue(all(call.args[0] == "GET" for call in api.call_args_list))
+
+    @contextmanager
+    def intercept_inventory_reads(self, path, read_page):
+        urlopen = urllib.request.urlopen
+        pages = []
+
+        def open_request(request, *args, **kwargs):
+            url = urllib.parse.urlsplit(request.full_url)
+            if request.get_method() == "GET" and url.path == path:
+                page = int(urllib.parse.parse_qs(url.query)["page"][0])
+                pages.append(page)
+                return read_page(page, pages.count(page), lambda: urlopen(request, *args, **kwargs))
+            return urlopen(request, *args, **kwargs)
+
+        with mock.patch.object(urllib.request, "urlopen", open_request):
+            yield pages
+
+    def test_release_page_timeouts_resume_ordered_backfill(self) -> None:
+        self.state.page_limit = 1
+        self.seed_release(8, "v0.2.8")
+        self.seed_release(10, "v0.2.10", self.priority_assets[0])
+        self.seed_release(9, "v0.2.9", "old.apk")
+        assets = self.make_assets(*self.priority_assets, "extra.zip")
+
+        def read_page(page, attempt, fetch):
+            if page in (2, 3) and attempt == 1:
+                timeout = TimeoutError(f"_ssl.c:983: The handshake operation timed out {self.token}")
+                raise urllib.error.URLError(timeout)
+            response = fetch()
+            if page == 2 and attempt == 2:
+                response.headers.replace_header("total_page", "2")
+                response.read = mock.Mock(side_effect=TimeoutError(f"response body timed out {self.token}"))
+            elif page == 2:
+                # Only the failed response claims page 2 is the last page.
+                del response.headers["total_page"]
+            return response
+
+        log = io.StringIO()
+        with (
+            self.intercept_inventory_reads(self.releases_path, read_page) as pages,
+            mock.patch.object(sgr.time, "sleep") as sleep,
+            redirect_stderr(log), redirect_stdout(log),
+        ):
+            self.sync(assets, skip_existing_same_size=True)
+
+        self.assertEqual(pages, [1, 2, 2, 2, 3, 3])
+        self.assertEqual(sleep.call_args_list, [mock.call(5), mock.call(10), mock.call(5)])
+        self.assertNotIn(self.token, log.getvalue())
+        self.assertEqual(self.state.attachments[9], [])
+        names = [item["name"] for item in self.posted_files()]
+        self.assertEqual(names, [*self.priority_assets[1:], "extra.zip"])
+
+    def test_exhausted_attachment_page_timeout_preserves_all_history(self) -> None:
+        self.state.page_limit = 1
+        self.seed_release(8, "v0.2.8", "pending.zip")
+        self.seed_release(9, "v0.2.9", "old.apk", "portable.zip")
+        original = deepcopy(self.state.attachments)
+        path = f"{self.releases_path}/9/attach_files"
+
+        def read_page(page, _attempt, fetch):
+            if page == 2:
+                raise urllib.error.URLError(TimeoutError(f"read timed out {self.token}"))
+            return fetch()
+
+        log = io.StringIO()
+        with (
+            self.intercept_inventory_reads(path, read_page) as pages,
+            mock.patch.object(sgr.time, "sleep") as sleep,
+            redirect_stderr(log), redirect_stdout(log),
+            self.assertRaises(RuntimeError) as failure,
+        ):
+            self.sync(self.make_assets("new.apk"))
+
+        self.assertIn(f"{path}?page=2", str(failure.exception))
+        self.assertNotIn(self.token, str(failure.exception))
+        self.assertEqual(pages, [1, 2, 2, 2])
+        self.assertEqual(sleep.call_args_list, [mock.call(5), mock.call(10)])
+        self.assertTrue(log.getvalue().strip())
+        self.assertNotIn(self.token, log.getvalue())
+        self.assertEqual(self.state.attachments, original)
+        self.assertEqual({method for method, _, _ in self.state.requests}, {"GET"})
+        self.assertEqual(self.state.upload_attempts, 0)
+
+    def test_inventory_http_and_non_timeout_url_errors_are_not_retried(self) -> None:
+        url = f"http://127.0.0.1:{self.port}{self.releases_path}"
+        for error in (
+            urllib.error.HTTPError(url, 504, "Gateway Timeout", {}, None),
+            urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed")),
+            urllib.error.URLError("timed out"),
+        ):
+            with (
+                self.subTest(error=str(error)),
+                mock.patch.object(urllib.request, "urlopen", side_effect=error) as open_url,
+                mock.patch.object(sgr.time, "sleep") as sleep,
+            ):
+                with self.assertRaises(RuntimeError):
+                    sgr.list_pages(url, self.token)
+                open_url.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_non_inventory_requests_do_not_retry_transport_timeouts(self) -> None:
+        metadata = dict(tag="v0.2.10", title="Release", body="Notes", target_commitish="main", prerelease=False)
+        for method, operation, kwargs in (
+            ("GET", sgr.get_release_by_tag, {"tag": "v0.2.10"}),
+            ("POST", sgr.upsert_release, {**metadata, "existing_id": None}),
+            ("PATCH", sgr.upsert_release, {**metadata, "existing_id": 10}),
+            ("DELETE", sgr.delete_attachment, {"release_id": 9, "file_id": 500}),
+        ):
+            error = urllib.error.URLError(TimeoutError("timed out"))
+            with (
+                self.subTest(method=method),
+                mock.patch.object(urllib.request, "urlopen", side_effect=error) as open_url,
+                mock.patch.object(sgr.time, "sleep") as sleep,
+            ):
+                with self.assertRaises((RuntimeError, TimeoutError)):
+                    operation(api_base=self.api_base, owner="owner", repo="repo", token=self.token, **kwargs)
+                open_url.assert_called_once()
+                self.assertEqual(open_url.call_args.args[0].get_method(), method)
+                sleep.assert_not_called()
 
     def test_later_release_page_failure_blocks_upload_until_rerun(self) -> None:
         self.assert_failed_cleanup_can_retry(fail_page=(self.releases_path, 2), expected_remaining=3)

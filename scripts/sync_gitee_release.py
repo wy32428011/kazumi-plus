@@ -25,6 +25,7 @@ MIB_100 = 100 * 1024 * 1024
 DEFAULT_MAX_TIME = 2400
 DEFAULT_SPEED_LIMIT = 2048
 DEFAULT_SPEED_TIME = 120
+INVENTORY_READ_RETRY_DELAYS = (5, 10)
 UPLOAD_RETRY_DELAYS = (5, 10)
 NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 413, 422})
 
@@ -36,6 +37,10 @@ class GiteeApiError(RuntimeError):
         self.status_code = status_code
         self.url = url
         super().__init__(f"Gitee API {status_code} for {url}: {message}")
+
+
+class GiteeRequestTimeout(RuntimeError):
+    """The transport timed out before receiving a complete Gitee response."""
 
 
 @dataclass(frozen=True)
@@ -107,9 +112,13 @@ def api_request(
         raw_err = exc.read().decode("utf-8", errors="replace").strip()
         safe_err = sanitize_text(raw_err or exc.reason or "HTTP error", token)
         raise GiteeApiError(exc.code, safe_err, url) from exc
-    except urllib.error.URLError as exc:
-        safe_reason = sanitize_text(str(exc.reason), token)
-        raise RuntimeError(f"Network error requesting {url}: {safe_reason}") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        # urlopen wraps connection/handshake timeouts; response.read can raise one directly.
+        reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        message = sanitize_text(f"Network error requesting {url}: {reason}", token)
+        if isinstance(reason, TimeoutError):
+            raise GiteeRequestTimeout(message) from exc
+        raise RuntimeError(message) from exc
 
 
 def resolve_release_body(title: str, notes_file: Path | None, body: str | None) -> str:
@@ -205,15 +214,33 @@ def upsert_release(
     return created["id"], "created"
 
 
+def _read_inventory_page(url: str, token: str) -> tuple[object, dict[str, str]]:
+    """Retry the page GET, not the surrounding cleanup or upload operation."""
+    delays = iter(INVENTORY_READ_RETRY_DELAYS)
+    while True:
+        # A timed-out body can already have supplied stale pagination headers.
+        headers: dict[str, str] = {}
+        try:
+            batch = api_request("GET", url, token, response_headers=headers)
+            return batch, headers
+        except GiteeRequestTimeout as exc:
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            print(
+                f"{exc}. Retrying the same inventory page in {delay}s...",
+                file=sys.stderr, flush=True,
+            )
+            time.sleep(delay)
+
+
 def list_pages(url: str, token: str) -> list[dict[str, object]]:
     """Snapshot every page before deleting anything; never treat a broken page as empty."""
     items: list[dict[str, object]] = []
     seen_ids: set[int] = set()
     page = 1
     while True:
-        headers: dict[str, str] = {}
-        batch = api_request("GET", f"{url}?page={page}&per_page=100&direction=asc", token,
-                            response_headers=headers)
+        batch, headers = _read_inventory_page(f"{url}?page={page}&per_page=100&direction=asc", token)
         if not isinstance(batch, list):
             raise RuntimeError(f"Expected a list from {url} on page {page}")
         for item in batch:

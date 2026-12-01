@@ -36,6 +36,7 @@ Windows、Android 手机版与安卓电视版已完成本地构建和限定运�
 - Gitee 按版本号保留最新发行版的上传附件，预发布标签也参与排序。镜像上传前会清理较早版本的安装包和校验清单，保留标签、源码归档和中文说明。历史安装包可从 [GitHub Releases](https://github.com/wy32428011/kazumi-plus/releases) 下载。
 - Gitee 同步先传 `SHA256SUMS.txt`，再依次传完 **Windows 安装版（EXE）→ Android TV 版 → Android 手机版**，最后并发上传 Windows 便携版（ZIP）、macOS、iOS 等其余附件。
 - 自动和手动补传均沿用上述顺序；同名附件只有一份且字节数匹配时直接跳过。手动补传请从当前发布分支运行 `Sync to Gitee`。附件作业最多运行 180 分钟，单文件每次上传最多 40 分钟。
+- 分页读取 Gitee 发行版或附件清单时，若连接、TLS 握手或读取响应超时，会分别等待 5 秒、10 秒重试同一页。第三次仍超时就停止，不跳页，也不把失败当作空清单。这项重试不适用于写请求。
 
 影视规则协议与完整示例见 [规则说明](docs/media-rules.md) 和 [暴风预置规则](assets/plugins/baofeng.json)。2026-10-12 新增来源与可用性证据见 [来源扩充记录](docs/media-sources-2026-10-12.md)。
 
