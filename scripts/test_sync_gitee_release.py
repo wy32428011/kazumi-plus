@@ -37,6 +37,7 @@ class MockGiteeState:
         self.deletes_before_failure: int | None = None
         self.keep_deleted_files = False
         self.upload_status_sequence: list[int] = []
+        self.upload_errors: dict[str, int] = {}
         self.upload_attempts = 0
 
 
@@ -173,15 +174,17 @@ def make_handler(state: MockGiteeState):
 
             # /api/v5/repos/{owner}/{repo}/releases/{id}/attach_files
             if len(parts) == 8 and parts[5] == "releases" and parts[7] == "attach_files":
-                # Record arrival before reading the multipart body so request order is observable.
-                upload: dict[str, object] = {}
+                # Snapshot completed attachments when the request arrives, before reading its body.
+                rel_id = int(parts[6])
                 with state.lock:
+                    upload: dict[str, object] = {
+                        "attached_at_start": {item["name"] for item in state.attachments.get(rel_id, [])}
+                    }
                     state.requests.append(("POST_FILE", parsed.path, upload))
                     state.upload_attempts += 1
                 if not self._check_auth():
                     self._send_json(401, {"message": "Unauthorized"})
                     return
-                rel_id = int(parts[6])
                 content_type = self.headers.get("Content-Type", "")
                 header_bytes = (
                     f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n"
@@ -211,7 +214,7 @@ def make_handler(state: MockGiteeState):
                     forced_status = (
                         state.upload_status_sequence.pop(0)
                         if state.upload_status_sequence
-                        else None
+                        else state.upload_errors.get(uploaded_name)
                     )
                     if forced_status is not None and forced_status >= 400:
                         upload["status"] = forced_status
@@ -302,6 +305,12 @@ def make_handler(state: MockGiteeState):
 
 class SyncGiteeReleaseTest(unittest.TestCase):
     releases_path = "/api/v5/repos/ZoomEnterprise/kazumi-plus/releases"
+    priority_assets = (
+        "SHA256SUMS.txt",
+        "Kazumi-Plus-v0.2.10-windows-x64-setup.exe",
+        "Kazumi-Plus-v0.2.10-android-tv.apk",
+        "Kazumi-Plus-v0.2.10-android-mobile-arm64.apk",
+    )
 
     def setUp(self) -> None:
         self.token = "secret-gitee-token-12345"
@@ -352,7 +361,10 @@ class SyncGiteeReleaseTest(unittest.TestCase):
             (assets / name).write_bytes(name.encode("utf-8"))
         return assets
 
-    def sync(self, assets_dir: Path | None, tag: str = "v0.2.10") -> None:
+    def posted_files(self) -> list[dict[str, object]]:
+        return [data for method, _, data in self.state.requests if method == "POST_FILE" and data is not None]
+
+    def sync(self, assets_dir: Path | None, tag: str = "v0.2.10", **upload_options) -> None:
         with mock.patch.dict(os.environ, {"GITEE_TOKEN": self.token}):
             sgr.sync_release(
                 owner="ZoomEnterprise",
@@ -365,6 +377,7 @@ class SyncGiteeReleaseTest(unittest.TestCase):
                 prerelease=False,
                 assets_dir=assets_dir,
                 api_base=self.api_base,
+                **upload_options,
             )
 
     def test_prunes_all_historical_attachments_and_verifies_before_upload(self) -> None:
@@ -711,6 +724,59 @@ class SyncGiteeReleaseTest(unittest.TestCase):
         self.assertNotIn(self.token, str(ctx.exception))
         self.assertEqual(self.state.upload_attempts, 1)
         sleep_mock.assert_not_called()
+
+    def test_uploads_manifest_and_priority_packages_before_other_assets(self) -> None:
+        others = (
+            "tiny.txt",
+            "Kazumi-Plus-v0.2.10-windows-x64.zip",
+            "Kazumi-Plus-v0.2.10-ios.ipa",
+            "Kazumi-Plus-v0.2.10-macos.dmg",
+            "Kazumi-Plus-v0.2.9-windows-x64-setup.exe",
+        )
+        assets = self.make_assets(*others)
+        for size, name in enumerate(reversed(self.priority_assets), start=100):
+            (assets / name).write_bytes(b"x" * size)
+
+        self.sync(assets, max_workers=6)
+
+        uploads = self.posted_files()
+        names = tuple(upload["name"] for upload in uploads)
+        self.assertEqual(names[:len(self.priority_assets)], self.priority_assets)
+        self.assertCountEqual(names, self.priority_assets + others)
+        for index, upload in enumerate(uploads):
+            self.assertLessEqual(set(self.priority_assets[:index]), upload["attached_at_start"], upload["name"])
+
+    def test_backfill_skips_matching_priority_assets_and_absent_package(self) -> None:
+        manifest, installer, _, mobile = self.priority_assets
+        self.seed_release(10, "v0.2.10", manifest, installer, mobile, mobile)
+        duplicate_ids = [att["id"] for att in self.state.attachments[10] if att["name"] == mobile]
+        assets = self.make_assets(manifest, installer, mobile, "tiny.txt")
+
+        self.sync(assets, max_workers=6, skip_existing_same_size=True)
+
+        self.assertEqual([upload["name"] for upload in self.posted_files()], [mobile, "tiny.txt"])
+        deletes = [data["file_id"] for method, _, data in self.state.requests if method == "DELETE"]
+        self.assertCountEqual(deletes, duplicate_ids)
+
+    def test_priority_upload_failure_preserves_pending_attachments(self) -> None:
+        names = self.priority_assets + ("tiny.txt",)
+        assets = self.make_assets()
+        for name in names:
+            (assets / name).write_bytes(b"x")
+
+        for index, failed in enumerate(self.priority_assets):
+            with self.subTest(failed=failed):
+                # All later files already exist with the wrong size and need replacement.
+                self.seed_release(10, "v0.2.10", *names[index + 1:])
+                self.state.requests.clear()
+                self.state.upload_errors = {failed: 413}
+                with self.assertRaises(sgr.GiteeApiError) as error:
+                    self.sync(assets, max_workers=6, skip_existing_same_size=True)
+
+                self.assertEqual(error.exception.status_code, 413)
+                attempts = tuple(upload["name"] for upload in self.posted_files())
+                self.assertEqual(attempts, names[:index + 1])
+                self.assertFalse(any(method == "DELETE" for method, _, _ in self.state.requests))
 
     def test_skip_existing_same_size_and_canary_order(self) -> None:
         self.state.releases[20] = {

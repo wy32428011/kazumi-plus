@@ -580,6 +580,7 @@ def sync_assets(
     api_base: str,
     owner: str,
     repo: str,
+    tag: str,
     release_id: int,
     local_files: list[Path],
     existing: list[dict[str, object]],
@@ -603,7 +604,7 @@ def sync_assets(
     upload_url = f"{base}/repos/{owner}/{repo}/releases/{release_id}/attach_files"
 
     synced_names: list[str] = []
-    to_upload: list[Path] = []
+    pending: dict[str, Path] = {}
     for asset_path in local_files:
         local_size = asset_path.stat().st_size
         existing_entries = existing_by_name.get(asset_path.name, [])
@@ -618,7 +619,7 @@ def sync_assets(
             )
             synced_names.append(asset_path.name)
             continue
-        to_upload.append(asset_path)
+        pending[asset_path.name] = asset_path
 
     def _prepare_and_upload(asset_path: Path) -> str:
         for old_id, _ in existing_by_name.get(asset_path.name, []):
@@ -654,23 +655,31 @@ def sync_assets(
         )
         return asset_path.name
 
-    if to_upload:
-        # Upload the smallest asset first as a quick probe before fanning out.
-        synced_names.append(_prepare_and_upload(to_upload[0]))
-        remaining = to_upload[1:]
-        if remaining:
-            worker_count = max(1, min(max_workers, len(remaining)))
-            if worker_count == 1:
-                for asset_path in remaining:
-                    synced_names.append(_prepare_and_upload(asset_path))
-            else:
-                with ThreadPoolExecutor(max_workers=worker_count) as executor:
-                    futures = [
-                        executor.submit(_prepare_and_upload, asset_path)
-                        for asset_path in remaining
-                    ]
-                    for future in futures:
-                        synced_names.append(future.result())
+    # Wait for each priority upload: queuing them first in a pool still lets
+    # other packages take bandwidth or become available before the installers.
+    prefix = f"Kazumi-Plus-{tag}"
+    priority_names = (
+        "SHA256SUMS.txt",
+        f"{prefix}-windows-x64-setup.exe",
+        f"{prefix}-android-tv.apk",
+        f"{prefix}-android-mobile-arm64.apk",
+    )
+    serial_uploads = [pending.pop(name) for name in priority_names if name in pending]
+    remaining = list(pending.values())
+    if not serial_uploads and remaining:
+        # No priority file to probe with; keep the smallest-file canary.
+        serial_uploads.append(remaining.pop(0))
+    for asset_path in serial_uploads:
+        synced_names.append(_prepare_and_upload(asset_path))
+
+    worker_count = min(max_workers, len(remaining))
+    if worker_count > 1:
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [executor.submit(_prepare_and_upload, path) for path in remaining]
+            synced_names.extend(future.result() for future in futures)
+    else:
+        for asset_path in remaining:
+            synced_names.append(_prepare_and_upload(asset_path))
 
     verified = list_attachments(
         api_base=api_base,
@@ -799,6 +808,7 @@ def sync_release(
             api_base=api_base,
             owner=owner,
             repo=repo,
+            tag=tag,
             release_id=release_id,
             local_files=local_files,
             existing=existing,
@@ -859,7 +869,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-workers",
         type=int,
         default=6,
-        help="Maximum parallel asset uploads after the initial canary file (default: 6).",
+        help="Maximum parallel uploads of remaining assets after priority uploads (default: 6).",
     )
     parser.add_argument(
         "--max-time",
