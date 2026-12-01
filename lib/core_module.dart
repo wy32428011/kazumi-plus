@@ -59,7 +59,7 @@ final coreModule = createModule(
       ..addSingleton<MyController>(MyController.new)
       ..addSingleton<DownloadController>(DownloadController.new)
       // Live TV services (isolated local storage).
-      ..addSingleton<LiveRepository>((_) => LiveRepository.instance)
+      ..addInstance<LiveRepository>(LiveRepository.instance)
       ..addSingleton<LiveEpgService>(
         (LiveRepository repo) => LiveEpgService(repository: repo),
       )

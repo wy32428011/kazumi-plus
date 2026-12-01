@@ -153,6 +153,8 @@ def get_release_by_tag(
         if exc.status_code == 404:
             return None
         raise
+    if existing is None or existing == {} or existing == []:
+        return None
     if (not isinstance(existing, dict) or type(existing.get("id")) is not int
             or existing["id"] <= 0 or existing.get("tag_name") != tag):
         raise RuntimeError(f"Invalid Gitee release identity for {tag}")

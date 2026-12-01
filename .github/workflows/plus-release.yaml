@@ -548,5 +548,4 @@ jobs:
             --prerelease "$IS_PRERELEASE" \
             --max-workers 3 \
             --max-time 900 \
-            --skip-existing-same-size \
             --assets-dir release-assets

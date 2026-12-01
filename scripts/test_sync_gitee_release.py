@@ -1147,6 +1147,36 @@ class SyncGiteeReleaseTest(unittest.TestCase):
         self.assertNotIn(self.token, msg)
         self.assertIn("***", msg)
 
+    def test_get_release_by_tag_treats_200_empty_payload_as_missing(self) -> None:
+        for payload in (None, {}, []):
+            with mock.patch.object(sgr, "api_request", return_value=payload):
+                self.assertIsNone(
+                    sgr.get_release_by_tag(
+                        api_base="https://gitee.com/api/v5",
+                        owner="owner",
+                        repo="repo",
+                        tag="v0.2.11",
+                        token=self.token,
+                    )
+                )
+
+        with mock.patch.object(
+            sgr,
+            "api_request",
+            return_value={"id": 99, "tag_name": "v0.2.10"},
+        ):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Invalid Gitee release identity for v0.2.11",
+            ):
+                sgr.get_release_by_tag(
+                    api_base="https://gitee.com/api/v5",
+                    owner="owner",
+                    repo="repo",
+                    tag="v0.2.11",
+                    token=self.token,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
