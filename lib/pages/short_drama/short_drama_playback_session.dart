@@ -21,6 +21,7 @@ import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
+import 'package:kazumi/utils/http_headers.dart';
 import 'package:media_kit/media_kit.dart' show Player, VideoParams;
 import 'package:mobx/mobx.dart' show Observable, runInAction;
 
@@ -73,6 +74,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   Timer? _startupWatchdog;
   Timer? _bannerAutoHideTimer;
   StreamSubscription<VideoParams>? _videoParamsSub;
+  StreamSubscription<int?>? _widthSub;
+  StreamSubscription<int?>? _heightSub;
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<bool>? _completedSub;
@@ -337,13 +340,15 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
 
     // 分集切合全集，或同为分集之间切源的集数处理
     final nextEpisodeIdx =
-        (!prevLine!.isMergedCollection &&
+        (prevLine != null &&
+            !prevLine.isMergedCollection &&
             !nextLine.isMergedCollection &&
             _episodeIndex < nextLine.episodes.length)
         ? _episodeIndex
         : 0;
     final keepOffset =
-        (prevLine.isMergedCollection == nextLine.isMergedCollection &&
+        (prevLine != null &&
+            prevLine.isMergedCollection == nextLine.isMergedCollection &&
             nextEpisodeIdx == _episodeIndex)
         ? currentPos
         : 0;
@@ -540,14 +545,17 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       _pendingResumeSeconds = deferSeek ? startOffsetSeconds : 0;
       _notify();
 
-      _startupWatchdog = Timer(const Duration(seconds: 10), () {
+      _startupWatchdog = Timer(const Duration(seconds: 22), () {
         if (!_isCurrent(generation) || _ready) return;
         _handleLineFailure(
           generation,
-          '加载超时（10 秒未出画）',
+          '初始化超时（22 秒未就绪）',
           allowAutoFailover: _autoFailoverEnabled,
         );
       });
+
+      final isHls = episode.url.toLowerCase().contains('.m3u8');
+      final headers = <String, String>{'User-Agent': getRandomUA()};
 
       try {
         final initialized = await controls.initialize(
@@ -555,11 +563,13 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
             videoUrl: episode.url,
             offset: deferSeek ? 0 : startOffsetSeconds,
             isLocalPlayback: false,
-            httpHeaders: const {},
+            httpHeaders: headers,
             adBlockerEnabled: false,
             referer: line.referer,
             mediaKind: MediaKind.shortDrama,
-            videoSourceFormat: VideoSourceFormat.hls,
+            videoSourceFormat: isHls
+                ? VideoSourceFormat.hls
+                : VideoSourceFormat.auto,
             failoverAware: _lines.length > 1,
             onPrioritySegmentFailure: (failure) {
               if (_isCurrent(generation) &&
@@ -596,6 +606,16 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
           );
           return;
         }
+        // 初始化（含本地 HLS 代理预拉清单）完成后，重新计时出画看门狗，避免慢清单叠加着色器编译误超时。
+        _startupWatchdog?.cancel();
+        _startupWatchdog = Timer(const Duration(seconds: 18), () {
+          if (!_isCurrent(generation) || _ready) return;
+          _handleLineFailure(
+            generation,
+            '加载超时（18 秒未出画）',
+            allowAutoFailover: _autoFailoverEnabled,
+          );
+        });
         _attachListeners(player, generation, line, episode);
       } catch (err) {
         if (_isCurrent(generation)) {
@@ -609,6 +629,95 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     });
   }
 
+  /// 从 `VideoParams` 与播放器尺寸状态中提取规范化展示分辨率（兼顾旋转与 `dw/dh` 缺失场景）。
+  static ({int width, int height})? extractVideoDimensions(
+    VideoParams params, {
+    int? fallbackWidth,
+    int? fallbackHeight,
+  }) {
+    final rawW = params.dw ?? params.w ?? fallbackWidth ?? 0;
+    final rawH = params.dh ?? params.h ?? fallbackHeight ?? 0;
+    if (rawW <= 0 || rawH <= 0) return null;
+    if (params.rotate == 90 || params.rotate == 270) {
+      return (width: rawH, height: rawW);
+    }
+    return (width: rawW, height: rawH);
+  }
+
+  void _syncDimensionsFromPlayer(
+    Player player,
+    int generation,
+    ShortDramaResolvedLine line,
+    ShortDramaEpisode episode, {
+    VideoParams? overrideParams,
+  }) {
+    if (!_isCurrent(generation)) return;
+    final dims = extractVideoDimensions(
+      overrideParams ?? player.state.videoParams,
+      fallbackWidth: player.state.width,
+      fallbackHeight: player.state.height,
+    );
+    if (dims == null) return;
+    _markVideoOutputReady(
+      player,
+      generation,
+      line,
+      episode,
+      width: dims.width,
+      height: dims.height,
+    );
+  }
+
+  void _markVideoOutputReady(
+    Player player,
+    int generation,
+    ShortDramaResolvedLine line,
+    ShortDramaEpisode episode, {
+    required int width,
+    required int height,
+  }) {
+    if (!_isCurrent(generation)) return;
+    final elapsed = _lineStartedAt != null
+        ? DateTime.now().difference(_lineStartedAt!).inMilliseconds
+        : null;
+    _startupWatchdog?.cancel();
+    _decodedProfile = VerifiedStreamProfile(
+      width: width,
+      height: height,
+      provenance: StreamProfileProvenance.mpvTrackList,
+      verifiedAt: DateTime.now(),
+    );
+    _repository.markLineSucceeded(episode.url, latencyMs: elapsed);
+
+    if (!_ready) {
+      _ready = true;
+      _readyGeneration = generation;
+      _loading = false;
+      _error = null;
+      _autoFailoverAttempts = 0;
+
+      if (_resumePending && _pendingResumeSeconds > 0) {
+        final target = _pendingResumeSeconds;
+        unawaited(_performDeferredAndroidResume(player, generation, target));
+      }
+
+      _stallDetector.startReady(
+        hasBackupLine: _autoFailoverEnabled && _findNextLineIndex() != null,
+        initialBuffering: player.state.buffering,
+        initialPlaying: player.state.playing,
+        onStallTriggered: (reason) {
+          if (!_isCurrent(generation)) return;
+          if (!_autoFailoverEnabled || _findNextLineIndex() == null) return;
+          KazumiLogger().w(
+            'ShortDramaPlaybackSession: ${item.title} ${line.sourceName} $reason，保进度切往备用源',
+          );
+          _handleLineFailure(generation, reason, allowAutoFailover: true);
+        },
+      );
+    }
+    _notify();
+  }
+
   void _attachListeners(
     Player player,
     int generation,
@@ -616,50 +725,25 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     ShortDramaEpisode episode,
   ) {
     _videoParamsSub = player.stream.videoParams.listen((event) {
-      if (!_isCurrent(generation)) return;
-      final w = event.dw ?? 0;
-      final h = event.dh ?? 0;
-      if (w <= 0 || h <= 0) return;
-
-      final elapsed = _lineStartedAt != null
-          ? DateTime.now().difference(_lineStartedAt!).inMilliseconds
-          : null;
-      _startupWatchdog?.cancel();
-      _decodedProfile = VerifiedStreamProfile(
-        width: w,
-        height: h,
-        provenance: StreamProfileProvenance.mpvTrackList,
-        verifiedAt: DateTime.now(),
+      _syncDimensionsFromPlayer(
+        player,
+        generation,
+        line,
+        episode,
+        overrideParams: event,
       );
-      _repository.markLineSucceeded(episode.url, latencyMs: elapsed);
+    });
 
+    _widthSub = player.stream.width.listen((_) {
       if (!_ready) {
-        _ready = true;
-        _readyGeneration = generation;
-        _loading = false;
-        _error = null;
-        _autoFailoverAttempts = 0;
-
-        if (_resumePending && _pendingResumeSeconds > 0) {
-          final target = _pendingResumeSeconds;
-          unawaited(_performDeferredAndroidResume(player, generation, target));
-        }
-
-        _stallDetector.startReady(
-          hasBackupLine: _autoFailoverEnabled && _findNextLineIndex() != null,
-          initialBuffering: player.state.buffering,
-          initialPlaying: player.state.playing,
-          onStallTriggered: (reason) {
-            if (!_isCurrent(generation)) return;
-            if (!_autoFailoverEnabled || _findNextLineIndex() == null) return;
-            KazumiLogger().w(
-              'ShortDramaPlaybackSession: ${item.title} ${line.sourceName} $reason，保进度切往备用源',
-            );
-            _handleLineFailure(generation, reason, allowAutoFailover: true);
-          },
-        );
+        _syncDimensionsFromPlayer(player, generation, line, episode);
       }
-      _notify();
+    });
+
+    _heightSub = player.stream.height.listen((_) {
+      if (!_ready) {
+        _syncDimensionsFromPlayer(player, generation, line, episode);
+      }
     });
 
     _bufferingSub = player.stream.buffering.listen((buffering) {
@@ -674,7 +758,11 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     });
 
     _playingSub = player.stream.playing.listen((playing) {
-      if (!_isCurrent(generation) || !_ready) return;
+      if (!_isCurrent(generation)) return;
+      if (playing && !_ready) {
+        _syncDimensionsFromPlayer(player, generation, line, episode);
+      }
+      if (!_ready) return;
       _stallDetector.onPlayingChanged(playing);
     });
 
@@ -693,6 +781,10 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
         unawaited(changeEpisode(nextOneBased, offset: 0));
       }
     });
+
+    // 关键竞态修复：player.open() 在 initialize() 返回前可能已发出 videoParams，
+    // 广播流不会重放历史事件，挂载监听后须立即同步一次当前播放器状态。
+    _syncDimensionsFromPlayer(player, generation, line, episode);
   }
 
   Future<void> _performDeferredAndroidResume(
@@ -875,6 +967,10 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   Future<void> _cancelPlayerSubs() async {
     await _videoParamsSub?.cancel();
     _videoParamsSub = null;
+    await _widthSub?.cancel();
+    _widthSub = null;
+    await _heightSub?.cancel();
+    _heightSub = null;
     await _bufferingSub?.cancel();
     _bufferingSub = null;
     await _playingSub?.cancel();

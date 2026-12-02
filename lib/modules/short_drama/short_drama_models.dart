@@ -176,6 +176,20 @@ class ShortDramaItem {
 
   bool get isFromHongguo => id.startsWith('hg:');
 
+  /// 红果官方剧集编号（非红果榜单条目返回 null）。
+  String? get hongguoSeriesId {
+    if (!id.startsWith('hg:')) return null;
+    final sid = id.substring(3).trim();
+    return sid.isEmpty ? null : sid;
+  }
+
+  /// 红果官方网页播放页链接（供公开无加密源暂未同步时在外部浏览器查看官方试看/入口）。
+  String? get hongguoWebUrl {
+    final sid = hongguoSeriesId;
+    if (sid == null) return null;
+    return 'https://hongguoduanju.com/player/$sid';
+  }
+
   String get stableStorageKey =>
       sha256.convert(utf8.encode(id)).toString().substring(0, 24);
 

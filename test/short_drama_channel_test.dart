@@ -11,10 +11,13 @@ import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/modules/short_drama/short_drama_models.dart';
 import 'package:kazumi/pages/download/download_target.dart';
 import 'package:kazumi/pages/short_drama/short_drama_browse_page.dart';
+import 'package:kazumi/pages/short_drama/short_drama_detail_page.dart';
+import 'package:kazumi/pages/short_drama/short_drama_playback_session.dart';
 import 'package:kazumi/services/short_drama/hongguo_catalog_service.dart';
 import 'package:kazumi/services/short_drama/short_drama_repository.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
+import 'package:media_kit/media_kit.dart' show VideoParams;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 class _TestPaths extends PathProviderPlatform {
@@ -112,15 +115,31 @@ void main() {
       await repo.init(forceReinit: true);
 
       expect(repo.sources, hasLength(6));
+      final modu = repo.sources.firstWhere(
+        (s) => s.id == 'kazumi-plus.short-drama.modu',
+      );
+      final zy360 = repo.sources.firstWhere(
+        (s) => s.id == 'kazumi-plus.short-drama.zy360',
+      );
       final hongniu = repo.sources.firstWhere(
         (s) => s.id == 'kazumi-plus.short-drama.hongniu',
       );
       final jinying = repo.sources.firstWhere(
         (s) => s.id == 'kazumi-plus.short-drama.jinying',
       );
-      // 严禁包含擦边短剧 ID（红牛 50、金鹰 47）
+      final iqiyi = repo.sources.firstWhere(
+        (s) => s.id == 'kazumi-plus.short-drama.iqiyi',
+      );
+      // 严禁包含擦边短剧 ID（红牛 50、金鹰 47），并补齐 AI 漫剧合法分类
+      expect(modu.allAllowedCategoryIds, containsAll([38, 42]));
+      expect(modu.isStandardPort, isTrue);
+      expect(zy360.isStandardPort, isTrue);
       expect(hongniu.allAllowedCategoryIds, isNot(contains(50)));
+      expect(hongniu.allAllowedCategoryIds, contains(51));
+      expect(hongniu.isStandardPort, isFalse);
       expect(jinying.allAllowedCategoryIds, isNot(contains(47)));
+      expect(jinying.isStandardPort, isFalse);
+      expect(iqiyi.allAllowedCategoryIds, containsAll([38, 43]));
 
       await repo.setSourceEnabled('kazumi-plus.short-drama.iqiyi', false);
       await repo.removeSource('kazumi-plus.short-drama.zy360');
@@ -129,6 +148,11 @@ void main() {
         id: 'hg:7709512254240066584',
         title: '闪婚老公大十岁',
         episodeCount: 90,
+      );
+      expect(drama.hongguoSeriesId, '7709512254240066584');
+      expect(
+        drama.hongguoWebUrl,
+        'https://hongguoduanju.com/player/7709512254240066584',
       );
       await repo.toggleFavorite(drama);
       await repo.saveWatchProgress(
@@ -162,6 +186,66 @@ void main() {
       expect(
         reloaded.pinnedSourceId(drama.id),
         'kazumi-plus.short-drama.ruyi',
+      );
+    });
+
+    test('老版本升级时同步预置源新分类与端口标记，同时保留用户禁用与删除状态', () async {
+      await sourcesBox.put(
+        'sd_seeded_preset_ids_v1',
+        jsonEncode([
+          'kazumi-plus.short-drama.modu',
+          'kazumi-plus.short-drama.hongniu',
+          'kazumi-plus.short-drama.zy360',
+        ]),
+      );
+      await sourcesBox.put(
+        'sd_sources_v1',
+        jsonEncode([
+          const ShortDramaSourceConfig(
+            id: 'kazumi-plus.short-drama.modu',
+            name: '魔都短剧',
+            apiBaseUrl: 'https://www.mdzyapi.com/api.php/provide/vod/',
+            allAllowedCategoryIds: [38],
+            enabled: true,
+            priority: 1,
+            isPreset: true,
+            isStandardPort: true,
+          ).toJson(),
+          const ShortDramaSourceConfig(
+            id: 'kazumi-plus.short-drama.hongniu',
+            name: '红牛短剧',
+            apiBaseUrl:
+                'https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/',
+            allAllowedCategoryIds: [43, 44],
+            enabled: false,
+            priority: 2,
+            isPreset: true,
+            isStandardPort: true,
+          ).toJson(),
+        ]),
+      );
+
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+
+      final modu = repo.sources.firstWhere(
+        (s) => s.id == 'kazumi-plus.short-drama.modu',
+      );
+      final hongniu = repo.sources.firstWhere(
+        (s) => s.id == 'kazumi-plus.short-drama.hongniu',
+      );
+      expect(modu.allAllowedCategoryIds, containsAll([38, 42]));
+      expect(hongniu.enabled, isFalse);
+      expect(hongniu.isStandardPort, isFalse);
+      expect(hongniu.allAllowedCategoryIds, contains(51));
+      expect(hongniu.allAllowedCategoryIds, isNot(contains(50)));
+      // zy360 已在 seeded 中但不在 sources 中（代表用户曾删除），绝不自动重装
+      expect(
+        repo.sources.any((s) => s.id == 'kazumi-plus.short-drama.zy360'),
+        isFalse,
       );
     });
   });
@@ -333,6 +417,196 @@ void main() {
         'std_split',
         'non_std',
       ]);
+    });
+
+    test('剥离采集站尾部噪音标签、支持冒号副标题受限匹配并拒绝近似误配', () async {
+      expect(
+        ShortDramaSourceService.stripTitleNoise('灵葫仙缘    Ai'),
+        '灵葫仙缘',
+      );
+      expect(
+        ShortDramaSourceService.stripTitleNoise('万妖图录传第十五季       漫剧'),
+        '万妖图录传第十五季',
+      );
+      expect(
+        ShortDramaSourceService.extractSequelNumber('万妖图录传第二十一季'),
+        21,
+      );
+      expect(
+        ShortDramaSourceService.isStrictDramaTitleMatch(
+          '万妖图录传第十五季',
+          '万妖图录传第十五季       漫剧',
+        ),
+        isTrue,
+      );
+      expect(
+        ShortDramaSourceService.isStrictDramaTitleMatch(
+          '万妖图录传第十五季',
+          '万妖图录传第十二季',
+        ),
+        isFalse,
+      );
+      expect(
+        ShortDramaSourceService.isSubtitlePrefixTitleMatch(
+          '灵葫仙缘：凡夫问道',
+          '灵葫仙缘    Ai',
+        ),
+        isTrue,
+      );
+      // 严禁把近似剧名误配为同剧
+      expect(
+        ShortDramaSourceService.isSubtitlePrefixTitleMatch(
+          '锦绣家风：岁月温情',
+          '锦绣知夏',
+        ),
+        isFalse,
+      );
+      expect(
+        ShortDramaSourceService.isSubtitlePrefixTitleMatch(
+          '破产当天，亲闺女成了全家靠山',
+          '破产当天，亲人撕碎我的体面',
+        ),
+        isFalse,
+      );
+      expect(
+        ShortDramaSourceService.buildSearchQueries('灵葫仙缘：凡夫问道'),
+        ['灵葫仙缘：凡夫问道', '灵葫仙缘'],
+      );
+
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+
+      final queriesSeen = <String>[];
+      final service = ShortDramaSourceService(
+        repository: repo,
+        textFetcher: (url) async {
+          final uri = Uri.parse(url);
+          final wd = uri.queryParameters['wd'] ?? '';
+          queriesSeen.add(wd);
+          if (uri.host == '360zy.com' && wd == '灵葫仙缘') {
+            return jsonEncode({
+              'list': [
+                {
+                  'vod_id': '999',
+                  'vod_name': '灵葫仙缘    Ai',
+                  'type_id': 46,
+                  'type_name': '爽文短剧',
+                  'vod_pic': 'not-a-valid-url',
+                  'vod_remarks': '全集',
+                  'vod_play_from': '360m3u8',
+                  'vod_play_url': r'全集$https://vod1.maowushi.com/demo.m3u8',
+                },
+              ],
+            });
+          }
+          return jsonEncode({'list': const []});
+        },
+      );
+      addTearDown(service.dispose);
+
+      final lines = await service.resolveLines(
+        const ShortDramaItem(
+          id: 'hg:7703596559572667454',
+          title: '灵葫仙缘：凡夫问道',
+        ),
+      );
+      expect(queriesSeen, contains('灵葫仙缘：凡夫问道'));
+      expect(queriesSeen, contains('灵葫仙缘'));
+      expect(lines, hasLength(1));
+      expect(lines.single.sourceId, 'kazumi-plus.short-drama.zy360');
+      expect(lines.single.coverUrl, isEmpty);
+    });
+  });
+
+  group('ShortDramaPlaybackSession 视频参数解析', () {
+    test('支持 dw/dh、w/h、播放器尺寸回退以及 90/270 度旋转校正', () {
+      expect(
+        ShortDramaPlaybackSession.extractVideoDimensions(
+          const VideoParams(dw: 1080, dh: 1920, rotate: 0),
+        ),
+        (width: 1080, height: 1920),
+      );
+      expect(
+        ShortDramaPlaybackSession.extractVideoDimensions(
+          const VideoParams(w: 720, h: 1280),
+        ),
+        (width: 720, height: 1280),
+      );
+      expect(
+        ShortDramaPlaybackSession.extractVideoDimensions(
+          const VideoParams(),
+          fallbackWidth: 1080,
+          fallbackHeight: 1920,
+        ),
+        (width: 1080, height: 1920),
+      );
+      expect(
+        ShortDramaPlaybackSession.extractVideoDimensions(
+          const VideoParams(dw: 1920, dh: 1080, rotate: 90),
+        ),
+        (width: 1080, height: 1920),
+      );
+      expect(
+        ShortDramaPlaybackSession.extractVideoDimensions(const VideoParams()),
+        isNull,
+      );
+    });
+  });
+
+  group('ShortDramaDetailPage 红果官网外链兜底', () {
+    testWidgets('公开源暂未同步时展示红果官网跳转入口并拉起正确链接', (tester) async {
+      late ShortDramaSourceService sourceService;
+      Uri? launchedUri;
+
+      await tester.runAsync(() async {
+        final repo = ShortDramaRepository(
+          sourcesBox: sourcesBox,
+          stateBox: stateBox,
+        );
+        await repo.init(forceReinit: true);
+        sourceService = ShortDramaSourceService(
+          repository: repo,
+          textFetcher: (_) async => jsonEncode({'list': const []}),
+        );
+      });
+      addTearDown(sourceService.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            extensions: const [KazumiThemeTokens.dark],
+          ),
+          home: ShortDramaDetailPage(
+            item: const ShortDramaItem(
+              id: 'hg:7710503618658454553',
+              title: '初见玫瑰',
+              episodeCount: 78,
+            ),
+            sourceService: sourceService,
+            urlLauncher: (uri) async {
+              launchedUri = uri;
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('公开全集源同步中'), findsOneWidget);
+      expect(find.text('浏览器打开红果官网'), findsOneWidget);
+
+      await tester.tap(find.text('浏览器打开红果官网'));
+      await tester.pump();
+
+      expect(
+        launchedUri,
+        Uri.parse('https://hongguoduanju.com/player/7710503618658454553'),
+      );
     });
   });
 

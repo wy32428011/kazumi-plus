@@ -8,17 +8,20 @@ import 'package:kazumi/modules/short_drama/short_drama_models.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// 红果短剧详情与选集页：实时回源全集可播线路、分段选集网格与断点续播入口。
+/// 红果短剧详情与选集页：实时回源全集可播线路、分段选集网格、断点续播与官方网页外链兜底入口。
 class ShortDramaDetailPage extends StatefulWidget {
   const ShortDramaDetailPage({
     super.key,
     required this.item,
     this.sourceService,
+    this.urlLauncher,
   });
 
   final ShortDramaItem item;
   final ShortDramaSourceService? sourceService;
+  final Future<bool> Function(Uri uri)? urlLauncher;
 
   @override
   State<ShortDramaDetailPage> createState() => _ShortDramaDetailPageState();
@@ -86,6 +89,23 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     );
   }
 
+  Future<void> _openHongguoWeb(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    try {
+      final launched = widget.urlLauncher != null
+          ? await widget.urlLauncher!(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched && mounted) {
+        KazumiDialog.showToast(message: '无法打开外部浏览器，请手动访问红果官网');
+      }
+    } catch (_) {
+      if (mounted) {
+        KazumiDialog.showToast(message: '无法打开外部浏览器，请手动访问红果官网');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
@@ -107,6 +127,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
         final displayCover = item.coverUrl.isNotEmpty
             ? item.coverUrl
             : (currentLine?.coverUrl ?? '');
+        final hongguoUrl = item.hongguoWebUrl;
 
         return Scaffold(
           backgroundColor: tokens.canvas,
@@ -118,6 +139,12 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
+              if (hongguoUrl != null)
+                IconButton(
+                  tooltip: '在浏览器打开红果官网',
+                  onPressed: () => unawaited(_openHongguoWeb(hongguoUrl)),
+                  icon: const Icon(Icons.open_in_new_rounded),
+                ),
               IconButton(
                 tooltip: isFav ? '取消追剧' : '加入追剧',
                 onPressed: () async {
@@ -179,10 +206,15 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                   context,
                   tokens,
                   title: '公开全集源同步中',
-                  message:
-                      '这部剧可能是红果最新上线剧集，公开无加密短剧源暂未收录全集。您可以稍后重试检索或在短剧源管理中添加更多源。',
+                  message: hongguoUrl != null
+                      ? '这部剧可能是红果最新独播剧集，公开无加密短剧源暂未收录全集。您可以稍后重试检索、前往红果官网查看试看与官方入口，或在短剧源管理中添加更多源。'
+                      : '这部剧暂未在已启用的公开无加密短剧源中检索到可播全集。您可以稍后重试检索或在短剧源管理中添加更多源。',
                   actionLabel: '重试检索',
                   onAction: () => unawaited(_loadLines()),
+                  externalActionLabel: hongguoUrl != null ? '浏览器打开红果官网' : null,
+                  onExternalAction: hongguoUrl != null
+                      ? () => unawaited(_openHongguoWeb(hongguoUrl))
+                      : null,
                   secondaryLabel: '管理短剧源',
                   onSecondary: () => context.pushNamed('/short-drama/sources'),
                 )
@@ -284,17 +316,25 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 spacing: 10,
                 runSpacing: 8,
                 children: [
-                  FilledButton.icon(
-                    onPressed: canPlay
-                        ? () => _openPlayer(episodeIndex: resumeEpIdx)
-                        : null,
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(
-                      progress != null && canPlay
-                          ? '继续 · ${progress.episodeTitle}'
-                          : '立即播放',
+                  if (!canPlay && !_loading && item.hongguoWebUrl != null)
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          unawaited(_openHongguoWeb(item.hongguoWebUrl!)),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                      label: const Text('前往红果官网'),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: canPlay
+                          ? () => _openPlayer(episodeIndex: resumeEpIdx)
+                          : null,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text(
+                        progress != null && canPlay
+                            ? '继续 · ${progress.episodeTitle}'
+                            : '立即播放',
+                      ),
                     ),
-                  ),
                   if (progress != null && canPlay)
                     OutlinedButton.icon(
                       onPressed: () => _openPlayer(
@@ -511,6 +551,8 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     required String message,
     required String actionLabel,
     required VoidCallback onAction,
+    String? externalActionLabel,
+    VoidCallback? onExternalAction,
     String? secondaryLabel,
     VoidCallback? onSecondary,
   }) {
@@ -549,6 +591,12 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: Text(actionLabel),
               ),
+              if (externalActionLabel != null && onExternalAction != null)
+                FilledButton.tonalIcon(
+                  onPressed: onExternalAction,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                  label: Text(externalActionLabel),
+                ),
               if (secondaryLabel != null && onSecondary != null)
                 OutlinedButton.icon(
                   onPressed: onSecondary,

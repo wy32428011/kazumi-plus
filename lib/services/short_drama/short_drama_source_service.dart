@@ -46,9 +46,45 @@ class ShortDramaSourceService extends ChangeNotifier {
     return _blockedCategoryWords.any(lower.contains);
   }
 
+  static String _sanitizeHttpUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return '';
+    }
+    return trimmed;
+  }
+
+  /// 剥离采集站附加在剧名尾部的版本/类型噪音标签（如 `    Ai`、`  漫剧`、`（全集）`），
+  /// 不改动剧名正文。
+  static String stripTitleNoise(String rawTitle) {
+    var s = rawTitle.trim();
+    if (s.isEmpty) return '';
+    // 移除末尾括号内的标签，如（全集）/(AI漫剧)/[完结]
+    s = s.replaceAll(
+      RegExp(
+        r'(?:\s*[\[【(（]\s*(?:ai漫剧|ai短剧|ai真人版|ai版|ai|漫剧|短剧|爽剧|全集完结|全集|完结|合集|更新至全集)\s*[\]】)）])+\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    // 移除末尾以空白分隔的来源后缀，如 `灵葫仙缘    Ai`、`万妖图录传第七季       漫剧`
+    s = s.replaceAll(
+      RegExp(
+        r'(?:\s+(?:ai漫剧|ai短剧|ai真人版|ai版|ai|漫剧|短剧|爽剧|全集完结|全集|完结|合集))+\s*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    return s.trim();
+  }
+
   /// 提取标题中显式的续集/季号整数（无季号返回 null），防止把第 2 季匹配成第 1 季。
   static int? extractSequelNumber(String rawTitle) {
-    final s = rawTitle.trim();
+    final s = stripTitleNoise(rawTitle);
     if (s.isEmpty) return null;
 
     const zhDigits = {
@@ -65,9 +101,9 @@ class ShortDramaSourceService extends ChangeNotifier {
       '十': 10,
     };
 
-    // 第X季 / 第X部 / 之X / 末尾独立数字 / 末尾罗马数字
+    // 第X季 / 第X部 / 之X / 末尾独立数字 / 末尾罗马数字（支持 1..99 中文数字如 第十五季、第二十一季）
     final seasonMatch = RegExp(
-      r'第\s*(\d{1,2}|[一二两三四五六七八九十]{1,2})\s*[季部]',
+      r'第\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[季部]',
     ).firstMatch(s);
     if (seasonMatch != null) {
       final token = seasonMatch.group(1)!;
@@ -96,7 +132,7 @@ class ShortDramaSourceService extends ChangeNotifier {
     final trailingDigits = RegExp(r'[^\d](\d{1,2})\s*$').firstMatch(s);
     if (trailingDigits != null) {
       final numVal = int.tryParse(trailingDigits.group(1)!);
-      // 忽略 2024/2025 等四位年份，只保留合理续集号 2..20
+      // 忽略 2024/2025 等四位年份，只保留合理续集号 1..20
       if (numVal != null && numVal >= 1 && numVal <= 20) {
         return numVal;
       }
@@ -110,13 +146,22 @@ class ShortDramaSourceService extends ChangeNotifier {
       final unit = zhDigits[token[1]];
       return unit != null ? 10 + unit : null;
     }
+    if (token.endsWith('十') && token.length == 2) {
+      final tens = zhDigits[token[0]];
+      return tens != null ? tens * 10 : null;
+    }
+    if (token.length == 3 && token[1] == '十') {
+      final tens = zhDigits[token[0]];
+      final unit = zhDigits[token[2]];
+      if (tens != null && unit != null) return tens * 10 + unit;
+    }
     return null;
   }
 
-  /// 剥离标点、空白及季号词缀，提取核心短剧剧名。
+  /// 剥离标点、空白、采集噪音及季号词缀，提取核心短剧剧名。
   static String normalizeCoreTitle(String rawTitle) {
-    var s = rawTitle.trim().toLowerCase();
-    s = s.replaceAll(RegExp(r'第\s*(\d{1,2}|[一二两三四五六七八九十]{1,2})\s*[季部]'), '');
+    var s = stripTitleNoise(rawTitle).toLowerCase();
+    s = s.replaceAll(RegExp(r'第\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[季部]'), '');
     s = s.replaceAll(RegExp(r'之([二三四五六七八九十]|\d)\s*$'), '');
     s = s.replaceAll(RegExp(r'(?:\s|：|:)(ii|iii|iv|v)\s*$'), '');
     s = s.replaceAllMapped(RegExp(r'([^\d])\d{1,2}\s*$'), (m) => m.group(1)!);
@@ -124,20 +169,78 @@ class ShortDramaSourceService extends ChangeNotifier {
     return s;
   }
 
-  /// 严格剧名匹配器：必须核心剧名一致且显式季号/续集号不冲突。
-  static bool isStrictDramaTitleMatch(String target, String candidate) {
+  static bool _sequelNumbersCompatible(String target, String candidate) {
     final targetSeq = extractSequelNumber(target);
     final candSeq = extractSequelNumber(candidate);
-    // 一方明确第2/3部而另一方为无续集号或不同部数，严禁错配。
     if ((targetSeq ?? 1) != (candSeq ?? 1)) return false;
     if ((targetSeq == null) != (candSeq == null)) {
       if ((targetSeq ?? 1) > 1 || (candSeq ?? 1) > 1) return false;
     }
+    return true;
+  }
 
+  /// 严格剧名匹配器：必须核心剧名一致且显式季号/续集号不冲突。
+  static bool isStrictDramaTitleMatch(String target, String candidate) {
+    if (!_sequelNumbersCompatible(target, candidate)) return false;
     final a = normalizeCoreTitle(target);
     final b = normalizeCoreTitle(candidate);
     if (a.isEmpty || b.isEmpty) return false;
     return a == b;
+  }
+
+  /// 提取含冒号副标题剧名的主标题前缀（如 `灵葫仙缘：凡夫问道` -> `灵葫仙缘`）。
+  static String? extractColonMainTitle(String rawTitle) {
+    final cleaned = stripTitleNoise(rawTitle);
+    final m = RegExp(r'^([^:：]+)[：:](.+)$').firstMatch(cleaned);
+    if (m == null) return null;
+    final mainPart = m.group(1)!.trim();
+    final subPart = m.group(2)!.trim();
+    if (mainPart.isEmpty || subPart.isEmpty) return null;
+    if (normalizeCoreTitle(mainPart).length < 4) return null;
+    return mainPart;
+  }
+
+  /// 受限副标题回退匹配：仅当一方带 `：` 副标题且主标题（≥4 字）与另一方完整核心剧名完全一致、
+  /// 且续集号严格兼容时匹配（例如红果《灵葫仙缘：凡夫问道》匹配 360 源《灵葫仙缘 Ai》）。
+  static bool isSubtitlePrefixTitleMatch(String target, String candidate) {
+    if (!_sequelNumbersCompatible(target, candidate)) return false;
+    final targetMain = extractColonMainTitle(target);
+    final candMain = extractColonMainTitle(candidate);
+    final targetCore = normalizeCoreTitle(target);
+    final candCore = normalizeCoreTitle(candidate);
+    if (targetMain != null && candMain == null) {
+      return normalizeCoreTitle(targetMain) == candCore;
+    }
+    if (candMain != null && targetMain == null) {
+      return normalizeCoreTitle(candMain) == targetCore;
+    }
+    return false;
+  }
+
+  /// 生成按优先级排列的搜索关键词列表：首选清理后的完整剧名；若含冒号副标题或标点差异，提供安全回退词。
+  static List<String> buildSearchQueries(String rawTitle) {
+    final cleaned = stripTitleNoise(rawTitle);
+    if (cleaned.isEmpty) return const [];
+    final queries = <String>[cleaned];
+
+    final mainByColon = extractColonMainTitle(cleaned);
+    if (mainByColon != null && !queries.contains(mainByColon)) {
+      queries.add(mainByColon);
+    }
+
+    // 剥离书名号与标点（部分 MacCMS SQL LIKE 对全角逗号/感叹号敏感）
+    final noPunct = cleaned
+        .replaceAll(RegExp(r'[\p{P}\p{S}]+', unicode: true), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (noPunct.length >= 4 && !queries.contains(noPunct)) {
+      // 取首个足够长的短语避免带空格全句命中失败
+      final firstToken = noPunct.split(' ').first;
+      if (firstToken.length >= 4 && !queries.contains(firstToken)) {
+        queries.add(firstToken);
+      }
+    }
+    return queries.take(2).toList(growable: false);
   }
 
   /// 解析 MacCMS `vod_play_from` 与 `vod_play_url`，仅保留 `.m3u8` 线路。
@@ -224,7 +327,7 @@ class ShortDramaSourceService extends ChangeNotifier {
       isMergedCollection: isMerged,
       remarks: remarks,
       apiBaseUrl: source.apiBaseUrl,
-      coverUrl: (vod['vod_pic'] as String? ?? '').trim(),
+      coverUrl: _sanitizeHttpUrl(vod['vod_pic'] as String? ?? ''),
       intro: (vod['vod_blurb'] as String? ?? vod['vod_content'] as String? ?? '')
           .replaceAll(RegExp(r'<[^>]*>'), '')
           .trim(),
@@ -359,7 +462,7 @@ class ShortDramaSourceService extends ChangeNotifier {
         ShortDramaItem(
           id: 'sd:${source.id}:$vodId',
           title: title,
-          coverUrl: (map['vod_pic'] as String? ?? '').trim(),
+          coverUrl: _sanitizeHttpUrl(map['vod_pic'] as String? ?? ''),
           intro: (map['vod_blurb'] as String? ?? '')
               .replaceAll(RegExp(r'<[^>]*>'), '')
               .trim(),
@@ -428,13 +531,21 @@ class ShortDramaSourceService extends ChangeNotifier {
 
     final futures = <Future<List<ShortDramaResolvedLine>>>[];
     for (final source in enabledSources) {
+      final Future<List<ShortDramaResolvedLine>> task;
       if (item.directSourceId == source.id &&
           item.directVodId != null &&
           item.directVodId!.isNotEmpty) {
-        futures.add(_resolveByVodId(source, item.directVodId!));
+        task = _resolveByVodId(source, item.directVodId!);
       } else {
-        futures.add(_resolveBySearchTitle(source, item.title));
+        task = _resolveBySearchTitle(source, item.title);
       }
+      // 单源总耗时上限 8 秒，避免个别波动源（如 TLS 超时）拖慢整个详情页检索。
+      futures.add(
+        task.timeout(
+          const Duration(seconds: 8),
+          onTimeout: () => const <ShortDramaResolvedLine>[],
+        ),
+      );
     }
 
     final nested = await Future.wait(futures);
@@ -471,59 +582,82 @@ class ShortDramaSourceService extends ChangeNotifier {
     ShortDramaSourceConfig source,
     String title,
   ) async {
-    try {
-      final url = _appendQuery(source.apiBaseUrl, {
-        'ac': 'videolist',
-        'wd': title,
-        'pg': '1',
-      });
-      final raw = await _fetchText(url);
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return const [];
-      final list = decoded['list'];
-      if (list is! List) return const [];
+    final queries = buildSearchQueries(title);
+    if (queries.isEmpty) return const [];
 
-      final results = <ShortDramaResolvedLine>[];
-      for (final rawItem in list) {
-        if (rawItem is! Map) continue;
-        final vod = Map<String, dynamic>.from(rawItem);
-        final candName = (vod['vod_name'] as String? ?? '').trim();
-        if (!isStrictDramaTitleMatch(title, candName)) continue;
+    final strictResults = <ShortDramaResolvedLine>[];
+    final fallbackResults = <ShortDramaResolvedLine>[];
+    final seenVodIds = <String>{};
 
-        final typeId = (vod['type_id'] as num?)?.toInt();
-        final typeName = (vod['type_name'] as String? ?? '').trim();
-        if (_isBlockedTypeName(typeName)) continue;
-        if (source.allAllowedCategoryIds.isNotEmpty &&
-            typeId != null &&
-            !source.allAllowedCategoryIds.contains(typeId)) {
-          // 某些采集站在搜索时会将具体子短剧名设为 type_name（如"言情总裁"），
-          // 若是同一白名单体系内合理短剧分类（含短剧/总裁/古装/逆袭/重生/甜宠/悬疑/穿越/漫剧/反转），放行；否则过滤电影/电视剧。
-          const shortTags = [
-            '短剧',
-            '爽剧',
-            '反转',
-            '总裁',
-            '言情',
-            '甜宠',
-            '重生',
-            '穿越',
-            '脑洞',
-            '漫剧',
-            '逆袭',
-            '女频',
-          ];
-          if (!shortTags.any(typeName.contains)) continue;
+    for (final query in queries) {
+      try {
+        final url = _appendQuery(source.apiBaseUrl, {
+          'ac': 'videolist',
+          'wd': query,
+          'pg': '1',
+        });
+        final raw = await _fetchText(url);
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map) continue;
+        final list = decoded['list'];
+        if (list is! List) continue;
+
+        for (final rawItem in list) {
+          if (rawItem is! Map) continue;
+          final vod = Map<String, dynamic>.from(rawItem);
+          final vodId = vod['vod_id']?.toString().trim() ?? '';
+          if (vodId.isEmpty || seenVodIds.contains(vodId)) continue;
+
+          final candName = (vod['vod_name'] as String? ?? '').trim();
+          final isStrict = isStrictDramaTitleMatch(title, candName);
+          final isSubPrefix =
+              !isStrict && isSubtitlePrefixTitleMatch(title, candName);
+          if (!isStrict && !isSubPrefix) continue;
+
+          final typeId = (vod['type_id'] as num?)?.toInt();
+          final typeName = (vod['type_name'] as String? ?? '').trim();
+          if (_isBlockedTypeName(typeName)) continue;
+          if (source.allAllowedCategoryIds.isNotEmpty &&
+              typeId != null &&
+              !source.allAllowedCategoryIds.contains(typeId)) {
+            // 某些采集站在搜索时会将具体子短剧名设为 type_name（如"言情总裁"），
+            // 若是同一白名单体系内合理短剧分类（含短剧/总裁/古装/逆袭/重生/甜宠/悬疑/穿越/漫剧/反转），放行；否则过滤电影/电视剧。
+            const shortTags = [
+              '短剧',
+              '爽剧',
+              '反转',
+              '总裁',
+              '言情',
+              '甜宠',
+              '重生',
+              '穿越',
+              '脑洞',
+              '漫剧',
+              '逆袭',
+              '女频',
+            ];
+            if (!shortTags.any(typeName.contains)) continue;
+          }
+
+          final line = parseMacCmsPlayableLine(vod: vod, source: source);
+          if (line != null) {
+            seenVodIds.add(vodId);
+            if (isStrict) {
+              strictResults.add(line);
+            } else {
+              fallbackResults.add(line);
+            }
+          }
         }
-
-        final line = parseMacCmsPlayableLine(vod: vod, source: source);
-        if (line != null) {
-          results.add(line);
-        }
+        // 首轮完整剧名已精确命中，无需继续发出次级检索请求。
+        if (strictResults.isNotEmpty) break;
+      } catch (_) {
+        // 网络或协议异常直接中止该源次级查询，避免对不可达站点重复叠加超时等待。
+        break;
       }
-      return results;
-    } catch (_) {
-      return const [];
     }
+
+    return strictResults.isNotEmpty ? strictResults : fallbackResults;
   }
 
   /// 排序优先级：用户固定源 > 标准 443 分集源 > 标准 443 合全集源 > 非标端口备选源。
@@ -613,19 +747,37 @@ class ShortDramaSourceService extends ChangeNotifier {
     if (_textFetcher != null) return _textFetcher(url);
     final dio = DioFactory.createForConfig(
       NetworkConfig.fromSettings(
-        connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 12),
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 9),
       ),
     );
     try {
-      final resp = await dio.get<String>(
-        url,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: const {'User-Agent': 'Mozilla/5.0'},
-        ),
-      );
-      return resp.data ?? '';
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final resp = await dio.get<String>(
+            url,
+            options: Options(
+              responseType: ResponseType.plain,
+              headers: const {
+                'User-Agent':
+                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+              },
+            ),
+          );
+          return resp.data ?? '';
+        } on DioException catch (e) {
+          final transient =
+              e.type == DioExceptionType.connectionError ||
+              e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.unknown;
+          if (attempt == 0 && transient) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+            continue;
+          }
+          rethrow;
+        }
+      }
+      return '';
     } finally {
       dio.close();
     }

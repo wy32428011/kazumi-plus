@@ -29,65 +29,20 @@ class ShortDramaRepository extends ChangeNotifier {
   /// 2026-12-02 实网与 ffprobe 核验通过的公开无加密短剧全集来源池。
   ///
   /// 严禁收录任何「擦边短剧」分类编号（例如红牛 50、金鹰 47）。
+  /// `isStandardPort` 按 API + M3U8 + TS 分片全链路核验标记：魔都、360、如意为全链路 443；
+  /// 红牛（分片 `:65`）、金鹰（分片 `:18443`）、爱奇艺采集（`:65`）标记为非标端口备选。
   static const List<ShortDramaSourceConfig> presetSources = [
     ShortDramaSourceConfig(
       id: 'kazumi-plus.short-drama.modu',
       name: '魔都短剧',
       apiBaseUrl: 'https://www.mdzyapi.com/api.php/provide/vod/',
-      allAllowedCategoryIds: [38],
-      categoryIds: {'all': [38]},
+      allAllowedCategoryIds: [38, 42],
+      categoryIds: {
+        'all': [38, 42],
+        'aiComic': [42],
+      },
       enabled: true,
       priority: 1,
-      isPreset: true,
-      isStandardPort: true,
-    ),
-    ShortDramaSourceConfig(
-      id: 'kazumi-plus.short-drama.hongniu',
-      name: '红牛短剧',
-      apiBaseUrl: 'https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/',
-      allAllowedCategoryIds: [43, 44, 45, 46, 47, 48, 49],
-      categoryIds: {
-        'all': [44, 48, 46, 43],
-        'costume': [43],
-        'urban': [44],
-        'timeTravel': [45, 47],
-        'romance': [46],
-        'twist': [48],
-        'suspense': [49],
-      },
-      enabled: true,
-      priority: 2,
-      isPreset: true,
-      isStandardPort: true,
-    ),
-    ShortDramaSourceConfig(
-      id: 'kazumi-plus.short-drama.jinying',
-      name: '金鹰短剧',
-      apiBaseUrl: 'https://jyzyapi.com/provide/vod/from/jinyingm3u8/',
-      allAllowedCategoryIds: [40, 41, 42, 43, 44, 45, 46, 48],
-      categoryIds: {
-        'all': [41, 45, 43, 40],
-        'costume': [40],
-        'urban': [41],
-        'timeTravel': [42, 44],
-        'romance': [43],
-        'twist': [45],
-        'suspense': [46],
-        'aiComic': [48],
-      },
-      enabled: true,
-      priority: 3,
-      isPreset: true,
-      isStandardPort: true,
-    ),
-    ShortDramaSourceConfig(
-      id: 'kazumi-plus.short-drama.ruyi',
-      name: '如意短剧（分集）',
-      apiBaseUrl: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/',
-      allAllowedCategoryIds: [46],
-      categoryIds: {'all': [46]},
-      enabled: true,
-      priority: 4,
       isPreset: true,
       isStandardPort: true,
     ),
@@ -106,16 +61,70 @@ class ShortDramaRepository extends ChangeNotifier {
         'romance': [52],
       },
       enabled: true,
-      priority: 5,
+      priority: 2,
       isPreset: true,
       isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.ruyi',
+      name: '如意短剧（分集）',
+      apiBaseUrl: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/',
+      allAllowedCategoryIds: [46],
+      categoryIds: {'all': [46]},
+      enabled: true,
+      priority: 3,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.hongniu',
+      name: '红牛短剧',
+      apiBaseUrl: 'https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/',
+      allAllowedCategoryIds: [43, 44, 45, 46, 47, 48, 49, 51],
+      categoryIds: {
+        'all': [44, 48, 46, 43],
+        'costume': [43],
+        'urban': [44],
+        'timeTravel': [45, 47],
+        'romance': [46],
+        'twist': [48],
+        'suspense': [49],
+        'aiComic': [51],
+      },
+      enabled: true,
+      priority: 4,
+      isPreset: true,
+      isStandardPort: false,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.jinying',
+      name: '金鹰短剧',
+      apiBaseUrl: 'https://jyzyapi.com/provide/vod/from/jinyingm3u8/',
+      allAllowedCategoryIds: [40, 41, 42, 43, 44, 45, 46, 48],
+      categoryIds: {
+        'all': [41, 45, 43, 40],
+        'costume': [40],
+        'urban': [41],
+        'timeTravel': [42, 44],
+        'romance': [43],
+        'twist': [45],
+        'suspense': [46],
+        'aiComic': [48],
+      },
+      enabled: true,
+      priority: 5,
+      isPreset: true,
+      isStandardPort: false,
     ),
     ShortDramaSourceConfig(
       id: 'kazumi-plus.short-drama.iqiyi',
       name: '爱奇艺采集短剧（备选）',
       apiBaseUrl: 'https://iqiyizyapi.com/api.php/provide/vod/',
-      allAllowedCategoryIds: [38],
-      categoryIds: {'all': [38]},
+      allAllowedCategoryIds: [38, 43],
+      categoryIds: {
+        'all': [38, 43],
+        'aiComic': [43],
+      },
       enabled: true,
       priority: 6,
       isPreset: true,
@@ -147,7 +156,7 @@ class ShortDramaRepository extends ChangeNotifier {
     _sourcesBox =
         _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
     _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
-    _loadSourcesAndSeed();
+    await _loadSourcesAndSeed();
     _loadState();
     _initialized = true;
   }
@@ -166,7 +175,7 @@ class ShortDramaRepository extends ChangeNotifier {
     }
   }
 
-  void _loadSourcesAndSeed() {
+  Future<void> _loadSourcesAndSeed() async {
     _sources = [];
     _seededPresetIds.clear();
 
@@ -209,9 +218,24 @@ class ShortDramaRepository extends ChangeNotifier {
 
     var changed = false;
     for (final preset in presetSources) {
-      if (_seededPresetIds.contains(preset.id)) continue;
+      final existingIdx = _sources.indexWhere((item) => item.id == preset.id);
+      if (_seededPresetIds.contains(preset.id)) {
+        // 尊重用户删除：已记录预置但不在列表中的源不自动重装；仍在列表中的预置源同步最新白名单与端口元数据并保留用户启停状态。
+        if (existingIdx >= 0 && _sources[existingIdx].isPreset) {
+          final existing = _sources[existingIdx];
+          final synced = preset.copyWith(
+            enabled: existing.enabled,
+            lastError: existing.lastError,
+          );
+          if (jsonEncode(existing.toJson()) != jsonEncode(synced.toJson())) {
+            _sources[existingIdx] = synced;
+            changed = true;
+          }
+        }
+        continue;
+      }
       _seededPresetIds.add(preset.id);
-      if (!_sources.any((item) => item.id == preset.id)) {
+      if (existingIdx < 0) {
         _sources.add(preset);
       }
       changed = true;
@@ -219,8 +243,11 @@ class ShortDramaRepository extends ChangeNotifier {
 
     _sources.sort((a, b) => a.priority.compareTo(b.priority));
     if (changed) {
-      _sourcesBox.put(_seededPresetsKey, jsonEncode(_seededPresetIds.toList()));
-      _sourcesBox.put(
+      await _sourcesBox.put(
+        _seededPresetsKey,
+        jsonEncode(_seededPresetIds.toList()),
+      );
+      await _sourcesBox.put(
         _sourcesKey,
         jsonEncode([for (final s in _sources) s.toJson()]),
       );
