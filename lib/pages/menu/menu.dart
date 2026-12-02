@@ -370,6 +370,12 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
       context.pushNamed('/search/');
     } else if (kind.isLive) {
       context.pushNamed('/live/search');
+    } else if (kind.isF1) {
+      context.pushNamed('/f1/search');
+    } else if (kind.isSportsLive) {
+      context.pushNamed('/sports-live/search');
+    } else if (kind.isShortDrama) {
+      context.pushNamed('/short-drama/search');
     } else {
       context.pushNamed(
         '/media/search',

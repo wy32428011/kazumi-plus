@@ -1,0 +1,471 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/utils/async_serial_queue.dart';
+
+/// 红果短剧独立本机持久化存储（完全隔离点播四表、直播、F1 与动漫 WebDAV 同步）。
+class ShortDramaRepository extends ChangeNotifier {
+  ShortDramaRepository({Box<String>? sourcesBox, Box<String>? stateBox})
+    : _injectedSourcesBox = sourcesBox,
+      _injectedStateBox = stateBox;
+
+  static final ShortDramaRepository instance = ShortDramaRepository();
+
+  static const String sourcesBoxName = 'plus_short_drama_sources_v1';
+  static const String stateBoxName = 'plus_short_drama_state_v1';
+
+  static const String _sourcesKey = 'sd_sources_v1';
+  static const String _seededPresetsKey = 'sd_seeded_preset_ids_v1';
+  static const String _favoritesKey = 'sd_favorites_v1';
+  static const String _progressKey = 'sd_progress_v1';
+  static const String _pinnedSourceKey = 'sd_pinned_source_v1';
+  static const String _boardCachePrefix = 'sd_board_cache:';
+
+  static const int maxProgressEntries = 100;
+  static const Duration lineFailureCooldown = Duration(minutes: 10);
+
+  /// 2026-12-02 实网与 ffprobe 核验通过的公开无加密短剧全集来源池。
+  ///
+  /// 严禁收录任何「擦边短剧」分类编号（例如红牛 50、金鹰 47）。
+  static const List<ShortDramaSourceConfig> presetSources = [
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.modu',
+      name: '魔都短剧',
+      apiBaseUrl: 'https://www.mdzyapi.com/api.php/provide/vod/',
+      allAllowedCategoryIds: [38],
+      categoryIds: {'all': [38]},
+      enabled: true,
+      priority: 1,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.hongniu',
+      name: '红牛短剧',
+      apiBaseUrl: 'https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/',
+      allAllowedCategoryIds: [43, 44, 45, 46, 47, 48, 49],
+      categoryIds: {
+        'all': [44, 48, 46, 43],
+        'costume': [43],
+        'urban': [44],
+        'timeTravel': [45, 47],
+        'romance': [46],
+        'twist': [48],
+        'suspense': [49],
+      },
+      enabled: true,
+      priority: 2,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.jinying',
+      name: '金鹰短剧',
+      apiBaseUrl: 'https://jyzyapi.com/provide/vod/from/jinyingm3u8/',
+      allAllowedCategoryIds: [40, 41, 42, 43, 44, 45, 46, 48],
+      categoryIds: {
+        'all': [41, 45, 43, 40],
+        'costume': [40],
+        'urban': [41],
+        'timeTravel': [42, 44],
+        'romance': [43],
+        'twist': [45],
+        'suspense': [46],
+        'aiComic': [48],
+      },
+      enabled: true,
+      priority: 3,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.ruyi',
+      name: '如意短剧（分集）',
+      apiBaseUrl: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/',
+      allAllowedCategoryIds: [46],
+      categoryIds: {'all': [46]},
+      enabled: true,
+      priority: 4,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.zy360',
+      name: '360 短剧（分钟更新）',
+      apiBaseUrl: 'https://360zy.com/api.php/provide/vod/',
+      allAllowedCategoryIds: [46, 47, 48, 49, 50, 51, 52, 53],
+      categoryIds: {
+        'all': [46, 47, 51, 52],
+        'twist': [46, 51, 53],
+        'urban': [47],
+        'suspense': [48],
+        'timeTravel': [49],
+        'costume': [50],
+        'romance': [52],
+      },
+      enabled: true,
+      priority: 5,
+      isPreset: true,
+      isStandardPort: true,
+    ),
+    ShortDramaSourceConfig(
+      id: 'kazumi-plus.short-drama.iqiyi',
+      name: '爱奇艺采集短剧（备选）',
+      apiBaseUrl: 'https://iqiyizyapi.com/api.php/provide/vod/',
+      allAllowedCategoryIds: [38],
+      categoryIds: {'all': [38]},
+      enabled: true,
+      priority: 6,
+      isPreset: true,
+      isStandardPort: false,
+    ),
+  ];
+
+  final Box<String>? _injectedSourcesBox;
+  final Box<String>? _injectedStateBox;
+  late Box<String> _sourcesBox;
+  late Box<String> _stateBox;
+
+  bool _initialized = false;
+  final _writes = AsyncSerialQueue();
+
+  List<ShortDramaSourceConfig> _sources = [];
+  final Set<String> _seededPresetIds = {};
+  final Map<String, ShortDramaItem> _favorites = {};
+  final Map<String, ShortDramaWatchProgress> _progress = {};
+  final Map<String, String> _pinnedSources = {};
+
+  final Map<String, DateTime> _failedUrlCooldownUntil = {};
+  final Map<String, int> _lineLatencyMs = {};
+
+  bool get isInitialized => _initialized;
+
+  Future<void> init({bool forceReinit = false}) async {
+    if (_initialized && !forceReinit) return;
+    _sourcesBox =
+        _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
+    _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
+    _loadSourcesAndSeed();
+    _loadState();
+    _initialized = true;
+  }
+
+  static Future<Box<String>> _openRecoverableBox(String name) async {
+    try {
+      return await Hive.openBox<String>(name);
+    } catch (_) {
+      try {
+        if (Hive.isBoxOpen(name)) {
+          await Hive.box<String>(name).close();
+        }
+        await Hive.deleteBoxFromDisk(name);
+      } catch (_) {}
+      return Hive.openBox<String>(name);
+    }
+  }
+
+  void _loadSourcesAndSeed() {
+    _sources = [];
+    _seededPresetIds.clear();
+
+    final rawSeeded = _sourcesBox.get(_seededPresetsKey);
+    if (rawSeeded != null && rawSeeded.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawSeeded);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is String && item.isNotEmpty) {
+              _seededPresetIds.add(item);
+            }
+          }
+        }
+      } catch (_) {
+        _seededPresetIds.clear();
+      }
+    }
+
+    final rawSources = _sourcesBox.get(_sourcesKey);
+    if (rawSources != null && rawSources.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawSources);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              final cfg = ShortDramaSourceConfig.fromJson(
+                Map<String, dynamic>.from(item),
+              );
+              if (cfg.id.isNotEmpty && cfg.apiBaseUrl.isNotEmpty) {
+                _sources.add(cfg);
+              }
+            }
+          }
+        }
+      } catch (_) {
+        _sources = [];
+      }
+    }
+
+    var changed = false;
+    for (final preset in presetSources) {
+      if (_seededPresetIds.contains(preset.id)) continue;
+      _seededPresetIds.add(preset.id);
+      if (!_sources.any((item) => item.id == preset.id)) {
+        _sources.add(preset);
+      }
+      changed = true;
+    }
+
+    _sources.sort((a, b) => a.priority.compareTo(b.priority));
+    if (changed) {
+      _sourcesBox.put(_seededPresetsKey, jsonEncode(_seededPresetIds.toList()));
+      _sourcesBox.put(
+        _sourcesKey,
+        jsonEncode([for (final s in _sources) s.toJson()]),
+      );
+    }
+  }
+
+  void _loadState() {
+    _favorites.clear();
+    final rawFav = _stateBox.get(_favoritesKey);
+    if (rawFav != null && rawFav.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawFav);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k is String && v is Map) {
+              final item = ShortDramaItem.fromJson(
+                Map<String, dynamic>.from(v),
+              );
+              if (item.id.isNotEmpty) _favorites[k] = item;
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
+    _progress.clear();
+    final rawProg = _stateBox.get(_progressKey);
+    if (rawProg != null && rawProg.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawProg);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k is String && v is Map) {
+              final entry = ShortDramaWatchProgress.fromJson(
+                Map<String, dynamic>.from(v),
+              );
+              if (entry.dramaId.isNotEmpty && entry.item.title.isNotEmpty) {
+                _progress[k] = entry;
+              }
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
+    _pinnedSources.clear();
+    final rawPinned = _stateBox.get(_pinnedSourceKey);
+    if (rawPinned != null && rawPinned.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawPinned);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            if (k is String && v is String && k.isNotEmpty && v.isNotEmpty) {
+              _pinnedSources[k] = v;
+            }
+          });
+        }
+      } catch (_) {}
+    }
+  }
+
+  List<ShortDramaSourceConfig> get sources => List.unmodifiable(_sources);
+  List<ShortDramaItem> get favoriteItems => _favorites.values.toList();
+
+  List<ShortDramaWatchProgress> get recentProgress {
+    final list = _progress.values.toList(growable: false);
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  bool isFavorite(String dramaId) => _favorites.containsKey(dramaId);
+  ShortDramaWatchProgress? progressFor(String dramaId) => _progress[dramaId];
+  String? pinnedSourceId(String dramaId) => _pinnedSources[dramaId];
+
+  Future<void> _persistSources() async {
+    await _sourcesBox.put(
+      _sourcesKey,
+      jsonEncode([for (final s in _sources) s.toJson()]),
+    );
+  }
+
+  Future<void> upsertSource(ShortDramaSourceConfig config) =>
+      _writes.run(() async {
+        final idx = _sources.indexWhere((s) => s.id == config.id);
+        if (idx >= 0) {
+          _sources[idx] = config;
+        } else {
+          _sources.add(config);
+        }
+        _sources.sort((a, b) => a.priority.compareTo(b.priority));
+        await _persistSources();
+        notifyListeners();
+      });
+
+  Future<void> setSourceEnabled(String id, bool enabled) async {
+    final idx = _sources.indexWhere((s) => s.id == id);
+    if (idx < 0) return;
+    await upsertSource(_sources[idx].copyWith(enabled: enabled));
+  }
+
+  Future<void> removeSource(String id) => _writes.run(() async {
+    _sources.removeWhere((s) => s.id == id);
+    await _persistSources();
+    notifyListeners();
+  });
+
+  Future<void> toggleFavorite(ShortDramaItem item) => _writes.run(() async {
+    if (_favorites.containsKey(item.id)) {
+      _favorites.remove(item.id);
+    } else {
+      _favorites[item.id] = item;
+    }
+    await _stateBox.put(
+      _favoritesKey,
+      jsonEncode({
+        for (final entry in _favorites.entries)
+          entry.key: entry.value.toJson(),
+      }),
+    );
+    notifyListeners();
+  });
+
+  Future<void> saveWatchProgress({
+    required ShortDramaItem item,
+    required int episodeIndex,
+    required String episodeTitle,
+    required int positionMs,
+    required int durationMs,
+    String preferredSourceId = '',
+  }) => _writes.run(() async {
+    final safeDuration = durationMs > 0 ? durationMs : 0;
+    final safePosition = safeDuration > 0
+        ? positionMs.clamp(0, safeDuration)
+        : (positionMs < 0 ? 0 : positionMs);
+    _progress[item.id] = ShortDramaWatchProgress(
+      dramaId: item.id,
+      episodeIndex: episodeIndex,
+      episodeTitle: episodeTitle,
+      positionMs: safePosition,
+      durationMs: safeDuration,
+      updatedAt: DateTime.now(),
+      item: item,
+      preferredSourceId: preferredSourceId,
+    );
+    if (_progress.length > maxProgressEntries) {
+      final sorted = _progress.values.toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      for (final old in sorted.skip(maxProgressEntries)) {
+        _progress.remove(old.dramaId);
+      }
+    }
+    await _stateBox.put(
+      _progressKey,
+      jsonEncode({
+        for (final entry in _progress.entries) entry.key: entry.value.toJson(),
+      }),
+    );
+    notifyListeners();
+  });
+
+  Future<void> removeProgress(String dramaId) => _writes.run(() async {
+    if (_progress.remove(dramaId) == null) return;
+    await _stateBox.put(
+      _progressKey,
+      jsonEncode({
+        for (final entry in _progress.entries) entry.key: entry.value.toJson(),
+      }),
+    );
+    notifyListeners();
+  });
+
+  Future<void> setPinnedSourceId(String dramaId, String? sourceId) =>
+      _writes.run(() async {
+        if (sourceId == null || sourceId.isEmpty) {
+          _pinnedSources.remove(dramaId);
+        } else {
+          _pinnedSources[dramaId] = sourceId;
+        }
+        await _stateBox.put(_pinnedSourceKey, jsonEncode(_pinnedSources));
+        notifyListeners();
+      });
+
+  ({List<ShortDramaItem> items, DateTime? fetchedAt}) loadCachedBoard(
+    HongguoBoard board,
+  ) {
+    final raw = _sourcesBox.get('$_boardCachePrefix${board.name}');
+    if (raw == null || raw.isEmpty) {
+      return (items: const [], fetchedAt: null);
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final fetchedAt = decoded['fetchedAt'] is String
+            ? DateTime.tryParse(decoded['fetchedAt'] as String)
+            : null;
+        final list = [
+          for (final item in (decoded['items'] as List? ?? const []))
+            if (item is Map)
+              ShortDramaItem.fromJson(Map<String, dynamic>.from(item)),
+        ];
+        return (items: list, fetchedAt: fetchedAt);
+      }
+    } catch (_) {}
+    return (items: const [], fetchedAt: null);
+  }
+
+  Future<void> saveCachedBoard(
+    HongguoBoard board,
+    List<ShortDramaItem> items, {
+    DateTime? fetchedAt,
+  }) => _writes.run(
+    () => _sourcesBox.put(
+      '$_boardCachePrefix${board.name}',
+      jsonEncode({
+        'fetchedAt': (fetchedAt ?? DateTime.now()).toIso8601String(),
+        'items': [for (final item in items.take(90)) item.toJson()],
+      }),
+    ),
+  );
+
+  // === 线路健康与延迟遥测（内存态）===
+
+  void markLineFailed(String url, {DateTime? now}) {
+    _failedUrlCooldownUntil[url] = (now ?? DateTime.now()).add(
+      lineFailureCooldown,
+    );
+  }
+
+  bool isLineCoolingDown(String url, {DateTime? now}) {
+    final until = _failedUrlCooldownUntil[url];
+    if (until == null) return false;
+    final cur = now ?? DateTime.now();
+    if (!cur.isBefore(until)) {
+      _failedUrlCooldownUntil.remove(url);
+      return false;
+    }
+    return true;
+  }
+
+  void markLineSucceeded(String url, {int? latencyMs}) {
+    _failedUrlCooldownUntil.remove(url);
+    if (latencyMs != null && latencyMs >= 0) {
+      _lineLatencyMs[url] = latencyMs;
+    }
+  }
+
+  int? lineLatencyMs(String url) => _lineLatencyMs[url];
+}

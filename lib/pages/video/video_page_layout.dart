@@ -11,6 +11,7 @@ class VideoPageLayout extends StatelessWidget {
     required this.playerBuilder,
     required this.tabs,
     this.sidePanel,
+    this.playerAspectRatio = 16 / 9,
   });
 
   final bool fullscreen;
@@ -19,6 +20,7 @@ class VideoPageLayout extends StatelessWidget {
       playerBuilder;
   final Widget tabs;
   final Widget? sidePanel;
+  final double playerAspectRatio;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +44,7 @@ class VideoPageLayout extends StatelessWidget {
                     height: fillsWindow ? double.infinity : null,
                     width: double.infinity,
                     child: AspectRatio(
-                      aspectRatio: 16 / 9,
+                      aspectRatio: playerAspectRatio,
                       child: Builder(
                           builder: (context) => playerBuilder(context, (
                                 fillsWindow: fillsWindow,

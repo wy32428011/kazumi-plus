@@ -261,9 +261,17 @@ class _PluginViewPageState extends State<PluginViewPage> {
                     )
                     .length;
                 final query = _search.text.trim().toLowerCase();
-                final channel = MediaKind.vodValues
-                    .where((kind) => kind.label == query || kind.name == query)
-                    .firstOrNull;
+                final matchedChannels = query.isEmpty
+                    ? const <MediaKind>[]
+                    : MediaKind.vodValues
+                          .where(
+                            (kind) =>
+                                kind.label == query ||
+                                kind.name == query ||
+                                (query.length >= 2 &&
+                                    kind.label.contains(query)),
+                          )
+                          .toList(growable: false);
                 final visible = all.where((plugin) {
                   if (_updatesOnly &&
                       _controller.pluginUpdateStatus(plugin) !=
@@ -272,8 +280,10 @@ class _PluginViewPageState extends State<PluginViewPage> {
                   }
                   return plugin.name.toLowerCase().contains(query) ||
                       plugin.baseUrl.toLowerCase().contains(query) ||
-                      (channel != null &&
-                          plugin.supportedMediaTypes.contains(channel.name));
+                      matchedChannels.any(
+                        (channel) =>
+                            plugin.supportedMediaTypes.contains(channel.name),
+                      );
                 }).toList();
                 final canReorder =
                     query.isEmpty && !_updatesOnly && !_selecting;

@@ -26,6 +26,12 @@ import 'package:kazumi/services/live/live_source_service.dart';
 import 'package:kazumi/services/media/media_catalog.dart';
 import 'package:kazumi/services/media/rule_media_catalog_service.dart';
 import 'package:kazumi/services/media/source_scoring_engine.dart';
+import 'package:kazumi/services/short_drama/hongguo_catalog_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_repository.dart';
+import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
+import 'package:kazumi/services/sports_live/sports_live_repository.dart';
+import 'package:kazumi/services/sports_live/sports_live_schedule_service.dart';
+import 'package:kazumi/services/sports_live/sports_live_source_service.dart';
 
 /// Root-owned application data and cross-feature coordinators.
 ///
@@ -82,6 +88,25 @@ final coreModule = createModule(
       )
       ..addSingleton<F1ScheduleService>(
         (F1Repository repo) => F1ScheduleService(repository: repo),
+      )
+      // Sports Live channel services (isolated local storage).
+      ..addInstance<SportsLiveRepository>(SportsLiveRepository.instance)
+      ..addSingleton<SportsLiveSourceService>(
+        (SportsLiveRepository repo, LiveEpgService epg) =>
+            SportsLiveSourceService(repository: repo, epgService: epg),
+      )
+      ..addSingleton<SportsLiveScheduleService>(
+        (SportsLiveRepository repo) =>
+            SportsLiveScheduleService(repository: repo),
+      )
+      // Hongguo Short Drama channel services (isolated local storage).
+      ..addInstance<ShortDramaRepository>(ShortDramaRepository.instance)
+      ..addSingleton<HongguoCatalogService>(
+        (ShortDramaRepository repo) => HongguoCatalogService(repository: repo),
+      )
+      ..addSingleton<ShortDramaSourceService>(
+        (ShortDramaRepository repo) =>
+            ShortDramaSourceService(repository: repo),
       );
   },
 );

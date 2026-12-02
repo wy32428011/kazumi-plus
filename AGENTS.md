@@ -4,12 +4,14 @@
 
 ## 项目概览
 
-Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育**、**直播**、**F1** 六个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
+Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育纪录**、**赛事直播**、**直播**、**F1**、**红果短剧** 八个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
 
 - **动漫**：保留 Bangumi 目录/搜索/详情、原有 XPath/API 规则、弹幕、SyncPlay、下载与 WebDAV 同步。
-- **电视剧 / 电影 / 体育**：由影视规则（`plusSchemaVersion: 1`）提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，按频道独立保存本地片单、历史与续播。体育预置仅收录按来源编号核验过的纪录片，不整类导入赛事或综合纪录片。
+- **电视剧 / 电影 / 体育纪录**：由影视规则（`plusSchemaVersion: 1`）提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，按频道独立保存本地片单、历史与续播。体育纪录（`MediaKind.sports`）预置仅收录按来源编号核验过的纪录片，不整类导入赛事或综合纪录片。
+- **赛事直播**：独立的体育赛事直播频道（`MediaKind.sportsLive`），聚合全网高可用国内体育台、港澳台体育台、海外免费 FAST 1080p 体育台、国际一线台与全球实时单场赛事流（覆盖足球、篮球、赛车、网球、格斗搏击、台球/高尔夫等），并对接 ESPN 15 联赛公开比分赛程与央视 CNTV 体育节目单；复用 `MediaKind.live` 低延迟 `libmpv` 参数与播前竞速/播中防卡顿自动换线，独立保存在 `plus_sports_live_sources_v1` 与 `plus_sports_live_state_v1`。
 - **直播**：聚合公开 M3U/TXT 国内电视频道订阅（内置高可用 IPv4 源及可选 IPv6 源，支持自定义远程链接与本地文件导入），支持异步 XMLTV 节目单（EPG）与播中自动换线容灾；共用统一播放器并按能力隐藏进度条/倍速/快进/弹幕等点播专属入口，数据独立保存于本机 `plus_live_sources_v1` 与 `plus_live_state_v1`，不进入点播四表、规则管理或动漫 WebDAV 同步。
 - **F1**：独立的 F1 赛事直播、全场回放与赛季赛历频道（`MediaKind.f1`）。直播聚合日更/多小时自动更新的 F1 转播源池（五星体育、CCTV-5+、CCTV-5、广东体育、劲爆体育、纬来/爱尔达及国际动态源，支持自定义 M3U/直链），内置播前并发测速竞速与播中防卡顿自动换线；回放采用央视体育官方双 CDN 全场录像（正赛/排位/冲刺/集锦）为主、哔哩哔哩 F1 回放为补充，支持进度拖动、倍速与本机续播；数据独立保存于 `plus_f1_sources_v1` 与 `plus_f1_state_v1`，不进入点播四表、通用直播表、规则管理或动漫 WebDAV 同步。
+- **红果短剧**：独立的竖屏短剧频道（`MediaKind.shortDrama`），采用纯 Dart 合规双引擎——对接红果官方无签名公开实时榜单（热播榜/新剧榜/热搜榜/漫剧榜）与全网标准 443 端口公开无加密短剧全集回源池（严格剔除擦边分类）；支持自动连播下一集、手机竖屏友好比例与精确断点续播，独立保存于 `plus_short_drama_sources_v1` 与 `plus_short_drama_state_v1`。
 
 ## 技术栈与目录结构
 
@@ -23,9 +25,11 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 - **播放与网络**：`media_kit` / `media_kit_video`（锁定 Predidit fork）、`dio` + `cookie_jar` + `ech_http`（本地补丁位于 [third_party/ech_http/](third_party/ech_http/)）、`xpath_selector`、`json_path`。
 - **关键目录**：
   - `lib/pages/player/`：统一播放器层（`PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 等）与动漫包装层 `PlayerController`。
-  - `lib/pages/media/`：电视剧、电影和体育频道的浏览、详情、搜索与来源播放页。
+  - `lib/pages/media/`：电视剧、电影和体育纪录频道的浏览、详情、搜索与来源播放页。
+  - `lib/pages/sports_live/` & `lib/services/sports_live/`：体育赛事直播频道大厅、ESPN/CNTV 实时赛程、全品类体育流聚合与低延迟换线播放。
   - `lib/pages/live/` & `lib/services/live/`：直播频道大厅、换台播放、源与 EPG 管理、M3U/TXT 解析与归一化聚合。
   - `lib/pages/f1/` & `lib/services/f1/`：F1 独立频道大厅、F1 直播/回放双模式播放器、央视/B站双引擎回放解析、Jolpica 赛历与独立存储。
+  - `lib/pages/short_drama/` & `lib/services/short_drama/`：红果短剧独立频道大厅、红果实时榜单接入、多源无加密全集匹配与竖屏连播播放器。
   - `lib/pages/video/`、`lib/pages/popular/`、`lib/pages/download/`：动漫播放、推荐、离线下载等页面。
   - `lib/plugins/`：规则模型（`api_rule_config.dart`、`catalog_rule_config.dart`、`anti_crawler_config.dart`）与 `PluginsController`。
   - `lib/services/media/`：影视目录服务、恢复会话与本地媒体库。
@@ -101,6 +105,8 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 ## 权威参考文档
 
 - [docs/media-rules.md](docs/media-rules.md) — 影视资料规则协议与预置源清单
+- [docs/sports-live-sources.md](docs/sports-live-sources.md) — 体育赛事直播源与实时赛程核验说明
+- [docs/short-drama-sources.md](docs/short-drama-sources.md) — 红果短剧实时榜单与公开全集源核验说明
 - [docs/live-tv-sources.md](docs/live-tv-sources.md) — 国内电视直播源核验与架构说明
 - [docs/f1-channel-sources.md](docs/f1-channel-sources.md) — F1 直播/回放独立频道源核验与架构说明
 - [docs/unified-player-implementation.md](docs/unified-player-implementation.md) — 三类内容统一播放器架构与验收边界

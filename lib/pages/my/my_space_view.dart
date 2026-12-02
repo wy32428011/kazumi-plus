@@ -38,7 +38,9 @@ class _SourceFootprint {
     SourceHistory? latest;
     for (final history in histories) {
       final ref = history.media.ref;
-      if (ref.kind == MediaKind.anime || ref.kind.isLive) continue;
+      if (ref.kind == MediaKind.anime || !MediaKind.vodValues.contains(ref.kind)) {
+        continue;
+      }
       if (seen.add(ref.key)) {
         counts.update(ref.kind, (count) => count + 1);
       }

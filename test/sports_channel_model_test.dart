@@ -14,7 +14,7 @@ void main() {
   test('体育追加在原频道之后，已有来源身份往返 JSON 时保持原键', () {
     const names = ['anime', 'tv', 'movie', 'sports'];
     expect(MediaKind.values.take(names.length).map((kind) => kind.name), names);
-    expect(MediaKind.sports.label, '体育');
+    expect(MediaKind.sports.label, '体育纪录');
 
     for (final name in names) {
       final saved = {

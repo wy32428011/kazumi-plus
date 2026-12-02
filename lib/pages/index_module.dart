@@ -16,6 +16,8 @@ import 'package:kazumi/pages/popular/popular_module.dart';
 import 'package:kazumi/pages/route_error_page.dart';
 import 'package:kazumi/pages/search/search_module.dart';
 import 'package:kazumi/pages/settings/settings_module.dart';
+import 'package:kazumi/pages/short_drama/short_drama_module.dart';
+import 'package:kazumi/pages/sports_live/sports_live_module.dart';
 import 'package:kazumi/pages/timeline/timeline_controller.dart';
 import 'package:kazumi/pages/timeline/timeline_module.dart';
 import 'package:kazumi/pages/video/video_module.dart';
@@ -121,6 +123,8 @@ final indexModule = createModule(
       ..module(mediaModule)
       ..module(liveModule)
       ..module(f1Module)
+      ..module(sportsLiveModule)
+      ..module(shortDramaModule)
       ..module(settingsModule)
       ..module(searchModule);
   },

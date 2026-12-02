@@ -881,8 +881,10 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
         : switch (_displayMedia.ref.kind) {
             MediaKind.movie ||
             MediaKind.sports ||
+            MediaKind.sportsLive ||
             MediaKind.live ||
-            MediaKind.f1 => '智能播放',
+            MediaKind.f1 ||
+            MediaKind.shortDrama => '智能播放',
             MediaKind.tv || MediaKind.anime => '智能播放 · 第 1 集',
           };
 

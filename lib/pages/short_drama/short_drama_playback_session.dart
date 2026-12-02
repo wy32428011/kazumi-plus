@@ -1,0 +1,922 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:kazumi/bean/dialog/dialog_helper.dart';
+import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/modules/media/work_cluster_models.dart';
+import 'package:kazumi/modules/roads/road_module.dart';
+import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/pages/player/player_controls_controller.dart';
+import 'package:kazumi/pages/player/player_panel_hold.dart';
+import 'package:kazumi/pages/player/player_presentation_context.dart';
+import 'package:kazumi/pages/video/video_fullscreen_controller.dart';
+import 'package:kazumi/services/live/live_stall_detector.dart';
+import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/media/failover_controller.dart';
+import 'package:kazumi/services/media/source_health_repository.dart';
+import 'package:kazumi/services/platform/display_mode_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_repository.dart';
+import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
+import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/services/video_source/video_source_format.dart';
+import 'package:kazumi/utils/async_serial_queue.dart';
+import 'package:media_kit/media_kit.dart' show Player, VideoParams;
+import 'package:mobx/mobx.dart' show Observable, runInAction;
+
+/// 红果短剧统一播放会话：支持多短剧源热切、防卡顿保进度容灾、断点续播与播完自动连播下一集。
+class ShortDramaPlaybackSession extends PlayerPresentationContext
+    with ChangeNotifier
+    implements PlayerSourceSwitchingFeatures {
+  ShortDramaPlaybackSession({
+    required this.args,
+    required this.controls,
+    required ShortDramaSourceService sourceService,
+    LiveStallDetector? stallDetector,
+  }) : _sourceService = sourceService,
+       _stallDetector = stallDetector ?? LiveStallDetector() {
+    controls.canInteract = () => canInteract;
+    _autoFailoverEnabled = _readSettingOrDefault(
+      SettingsKeys.autoFailoverEnabled,
+      true,
+    );
+    _repository.addListener(_onDependencyChanged);
+    _lines = List<ShortDramaResolvedLine>.of(args.lines);
+    _lineIndex = _lines.isEmpty
+        ? 0
+        : args.initialLineIndex.clamp(0, _lines.length - 1);
+    _episodeIndex = _clampEpisodeIndex(args.initialEpisodeIndex);
+    _rebuildRoadList();
+  }
+
+  final ShortDramaPlaybackArgs args;
+  @override
+  final PlayerControlsController controls;
+  final ShortDramaSourceService _sourceService;
+  final LiveStallDetector _stallDetector;
+
+  ShortDramaRepository get _repository => _sourceService.repository;
+
+  final _switches = AsyncSerialQueue();
+  final _pip = Observable(false);
+
+  late List<ShortDramaResolvedLine> _lines;
+  int _lineIndex = 0;
+  int _episodeIndex = 0;
+  List<Road> _roadList = const [];
+
+  final Set<String> _sessionFailedSourceIds = {};
+  final Map<String, String> _sessionSourceErrors = {};
+  int _autoFailoverAttempts = 0;
+  bool _autoAdvancing = false;
+
+  Timer? _startupWatchdog;
+  Timer? _bannerAutoHideTimer;
+  StreamSubscription<VideoParams>? _videoParamsSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<bool>? _playingSub;
+  StreamSubscription<bool>? _completedSub;
+  StreamSubscription<Duration>? _positionSub;
+  Future<void>? _closeFuture;
+  DateTime? _lastSavedAt;
+  DateTime? _lineStartedAt;
+
+  int _generation = 0;
+  int _readyGeneration = -1;
+  bool _loading = true;
+  bool _ready = false;
+  bool _resumePending = false;
+  int _pendingResumeSeconds = 0;
+  int _initialStartOffsetSec = 0;
+  bool _exiting = false;
+  bool _disposed = false;
+  bool _isSwitchingSource = false;
+  bool _isDiscoveringSources = false;
+  bool _autoFailoverEnabled = true;
+  String? _error;
+  String _currentCdnGroup = '';
+  VerifiedStreamProfile? _decodedProfile;
+  FailoverBannerState? _failoverBanner;
+  int? _lastLineIndexBeforeFailover;
+
+  static T _readSettingOrDefault<T>(SettingKey<T> key, T fallback) {
+    try {
+      return GStorage.getSetting(key);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  int _clampEpisodeIndex(int rawIndex) {
+    final eps = currentLine?.episodes ?? const [];
+    if (eps.isEmpty) return 0;
+    return rawIndex.clamp(0, eps.length - 1);
+  }
+
+  void _rebuildRoadList() {
+    final eps = currentLine?.episodes ?? const [];
+    _roadList = [
+      if (eps.isNotEmpty)
+        Road(
+          name: currentLine!.sourceName,
+          data: [for (final ep in eps) ep.url],
+          identifier: [for (final ep in eps) ep.title],
+        ),
+    ];
+  }
+
+  ShortDramaItem get item => args.item;
+
+  ShortDramaResolvedLine? get currentLine {
+    if (_lineIndex < 0 || _lineIndex >= _lines.length) return null;
+    return _lines[_lineIndex];
+  }
+
+  ShortDramaEpisode? get currentEpisode {
+    final eps = currentLine?.episodes ?? const [];
+    if (_episodeIndex < 0 || _episodeIndex >= eps.length) return null;
+    return eps[_episodeIndex];
+  }
+
+  void _onDependencyChanged() => _notify();
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  bool _isCurrent(int generation) =>
+      !_disposed && !_exiting && generation == _generation;
+
+  @override
+  MediaKind? get mediaKind => MediaKind.shortDrama;
+
+  @override
+  AnimePlayerFeatures? get animeFeatures => null;
+
+  @override
+  PlayerDanmakuFeatures? get danmakuFeatures => null;
+
+  @override
+  PlayerSourceSwitchingFeatures get sourceSwitchingFeatures => this;
+
+  @override
+  String get title => item.title;
+
+  @override
+  String get src => currentEpisode?.url ?? '';
+
+  @override
+  List<Road> get roadList => _roadList;
+
+  @override
+  VideoEpisodeSelection get selectedEpisode =>
+      VideoEpisodeSelection(episode: _episodeIndex + 1, road: 0);
+
+  @override
+  VideoEpisodeSelection? get playingEpisode => _ready ? selectedEpisode : null;
+
+  @override
+  final fullscreen = VideoFullscreenController(
+    applyFullscreen: DisplayModeService.applyVideoFullscreen,
+  );
+
+  @override
+  bool get isPip => _pip.value;
+
+  @override
+  set isPip(bool value) {
+    if (value == _pip.value) return;
+    runInAction(() => _pip.value = value);
+    _notify();
+  }
+
+  @override
+  bool get loading => _loading;
+
+  @override
+  String? get errorMessage => _error;
+
+  @override
+  bool get resumePending => _resumePending;
+
+  @override
+  int get initialStartOffsetSeconds => _initialStartOffsetSec;
+
+  @override
+  bool get canInteract =>
+      !_disposed &&
+      !_exiting &&
+      _ready &&
+      !_loading &&
+      _error == null &&
+      _readyGeneration == _generation;
+
+  @override
+  String get mediaId => 'short-drama:${item.id}';
+
+  @override
+  String get sourceName => currentLine?.sourceName ?? item.originLabel;
+
+  @override
+  String? get artworkUrl => item.coverUrl.isNotEmpty ? item.coverUrl : null;
+
+  // === PlayerSourceSwitchingFeatures ===
+
+  @override
+  Listenable get sourceChanges => this;
+
+  @override
+  String get currentSourceLabel => currentLine?.sourceName ?? '短剧线路';
+
+  @override
+  String get currentCdnGroup => _currentCdnGroup;
+
+  @override
+  bool get autoFailoverEnabled => _autoFailoverEnabled;
+
+  @override
+  SourceRecommendationStrategy get recommendationStrategy =>
+      SourceRecommendationStrategy.speedFirst;
+
+  @override
+  AudioDubVariant get selectedDubVariant => AudioDubVariant.original;
+
+  @override
+  List<AudioDubVariant> get availableDubVariants => const [
+    AudioDubVariant.original,
+  ];
+
+  @override
+  bool get isSwitchingSource => _isSwitchingSource;
+
+  @override
+  bool get isDiscoveringSources => _isDiscoveringSources;
+
+  @override
+  FailoverBannerState? get failoverBanner => _failoverBanner;
+
+  @override
+  List<PlayerSourceOption> get sourceOptions {
+    final pinnedId = _repository.pinnedSourceId(item.id);
+    return [
+      for (var i = 0; i < _lines.length; i++)
+        _buildOption(i, _lines[i], pinnedId: pinnedId),
+    ];
+  }
+
+  PlayerSourceOption _buildOption(
+    int index,
+    ShortDramaResolvedLine line, {
+    required String? pinnedId,
+  }) {
+    final isCurrent = index == _lineIndex;
+    final failed = _sessionFailedSourceIds.contains(line.sourceId);
+    final url = line.episodes.isNotEmpty ? line.episodes.first.url : '';
+    final cdn = SourceHealthRepository.normalizeCdnGroup(url);
+    final epDesc = line.isMergedCollection
+        ? '全集合集（1 集连播）'
+        : '分集版（共 ${line.episodes.length} 集）';
+    final summary = [
+      epDesc,
+      if (line.hostLabel.isNotEmpty) line.hostLabel,
+      if (!line.isStandardPort) '非标端口备选',
+    ].join(' · ');
+
+    return PlayerSourceOption(
+      id: index.toString(),
+      ruleId: line.sourceId,
+      sourceName: line.sourceName,
+      isCurrent: isCurrent,
+      isPinned: pinnedId != null && pinnedId == line.sourceId,
+      probeStatus: isCurrent && _ready
+          ? CandidateProbeStatus.ready
+          : failed
+          ? CandidateProbeStatus.failed
+          : CandidateProbeStatus.idle,
+      ttfbMs: url.isNotEmpty ? _repository.lineLatencyMs(url) : null,
+      cdnGroup: cdn,
+      isSameCdnAsCurrent:
+          !isCurrent &&
+          _currentCdnGroup.isNotEmpty &&
+          cdn.isNotEmpty &&
+          cdn == _currentCdnGroup,
+      verifiedProfile: isCurrent ? _decodedProfile : null,
+      episodeSummary: summary,
+      errorReason: _sessionSourceErrors[line.sourceId] ?? '',
+    );
+  }
+
+  @override
+  Future<void> setAutoFailoverEnabled(bool enabled) async {
+    if (_autoFailoverEnabled == enabled) return;
+    _autoFailoverEnabled = enabled;
+    try {
+      await GStorage.putSetting<bool>(
+        SettingsKeys.autoFailoverEnabled,
+        enabled,
+      );
+    } catch (_) {}
+    _notify();
+  }
+
+  @override
+  Future<void> setRecommendationStrategy(
+    SourceRecommendationStrategy strategy,
+  ) async {}
+
+  @override
+  void selectDubVariant(AudioDubVariant variant) {}
+
+  @override
+  Future<void> switchToSource(String optionId) async {
+    final idx = int.tryParse(optionId);
+    if (idx == null || idx < 0 || idx >= _lines.length || _exiting) return;
+    final prevLine = currentLine;
+    final nextLine = _lines[idx];
+    final currentPos = controls.playback.currentPosition.inSeconds;
+
+    // 分集切合全集，或同为分集之间切源的集数处理
+    final nextEpisodeIdx =
+        (!prevLine!.isMergedCollection &&
+            !nextLine.isMergedCollection &&
+            _episodeIndex < nextLine.episodes.length)
+        ? _episodeIndex
+        : 0;
+    final keepOffset =
+        (prevLine.isMergedCollection == nextLine.isMergedCollection &&
+            nextEpisodeIdx == _episodeIndex)
+        ? currentPos
+        : 0;
+
+    _sessionFailedSourceIds.remove(nextLine.sourceId);
+    _sessionSourceErrors.remove(nextLine.sourceId);
+    _autoFailoverAttempts = 0;
+    _isSwitchingSource = true;
+    _notify();
+    try {
+      await _playLine(
+        idx,
+        episodeIndex: nextEpisodeIdx,
+        startOffsetSeconds: keepOffset,
+      );
+    } finally {
+      _isSwitchingSource = false;
+      _notify();
+    }
+  }
+
+  @override
+  Future<void> togglePinSource(String optionId) async {
+    final idx = int.tryParse(optionId);
+    if (idx == null || idx < 0 || idx >= _lines.length) return;
+    final sid = _lines[idx].sourceId;
+    final currentPinned = _repository.pinnedSourceId(item.id);
+    if (currentPinned == sid) {
+      await _repository.setPinnedSourceId(item.id, null);
+      KazumiDialog.showToast(message: '已取消固定默认短剧源');
+    } else {
+      await _repository.setPinnedSourceId(item.id, sid);
+      KazumiDialog.showToast(message: '已固定「${_lines[idx].sourceName}」为本剧优先源');
+    }
+    _notify();
+  }
+
+  @override
+  Future<void> openCaptchaVerification(
+    BuildContext context,
+    String optionId,
+  ) async {}
+
+  @override
+  Future<void> refreshSources() async {
+    if (_disposed || _exiting || _isDiscoveringSources) return;
+    _isDiscoveringSources = true;
+    _notify();
+    try {
+      final fresh = await _sourceService.resolveLines(item);
+      if (_disposed || _exiting) return;
+      if (fresh.isNotEmpty) {
+        final currentSourceId = currentLine?.sourceId;
+        _lines = fresh;
+        final newIdx = currentSourceId != null
+            ? _lines.indexWhere((l) => l.sourceId == currentSourceId)
+            : 0;
+        _lineIndex = newIdx >= 0 ? newIdx : 0;
+        _rebuildRoadList();
+      }
+      _sessionFailedSourceIds.clear();
+      _sessionSourceErrors.clear();
+      _autoFailoverAttempts = 0;
+    } finally {
+      _isDiscoveringSources = false;
+      _notify();
+    }
+  }
+
+  @override
+  void dismissFailoverBanner() {
+    _bannerAutoHideTimer?.cancel();
+    _failoverBanner = null;
+    _notify();
+  }
+
+  @override
+  Future<void> undoLastFailover() async {
+    final prev = _lastLineIndexBeforeFailover;
+    dismissFailoverBanner();
+    if (prev != null && prev >= 0 && prev < _lines.length) {
+      await switchToSource(prev.toString());
+    }
+  }
+
+  // === Lifecycle & Playback ===
+
+  Future<void> start() async {
+    if (_disposed || _exiting) return;
+    final saved = args.startFromBeginning ? null : _repository.progressFor(item.id);
+    var startOffset = 0;
+    var startEp = _episodeIndex;
+    if (saved != null &&
+        saved.episodeIndex == _episodeIndex &&
+        saved.positionSeconds >= 3) {
+      startOffset = saved.positionSeconds;
+    } else if (saved != null &&
+        args.initialEpisodeIndex == 0 &&
+        saved.episodeIndex < (currentLine?.episodes.length ?? 0)) {
+      startEp = saved.episodeIndex;
+      startOffset = saved.positionSeconds >= 3 ? saved.positionSeconds : 0;
+    }
+    await _playLine(
+      _lineIndex,
+      episodeIndex: startEp,
+      startOffsetSeconds: startOffset,
+    );
+  }
+
+  @override
+  Future<void> changeEpisode(
+    int episode, {
+    int currentRoad = 0,
+    int offset = 0,
+  }) async {
+    if (_disposed || _exiting) return;
+    final eps = currentLine?.episodes ?? const [];
+    final targetIdx = episode - 1;
+    if (targetIdx < 0 || targetIdx >= eps.length) return;
+    _persistProgressNow();
+    await _playLine(
+      _lineIndex,
+      episodeIndex: targetIdx,
+      startOffsetSeconds: offset,
+    );
+  }
+
+  @override
+  Future<void> retry({bool fromBeginning = false}) async {
+    if (_disposed || _exiting) return;
+    final pos = fromBeginning ? 0 : controls.playback.currentPosition.inSeconds;
+    _sessionFailedSourceIds.clear();
+    _sessionSourceErrors.clear();
+    _autoFailoverAttempts = 0;
+    await _playLine(
+      _lineIndex,
+      episodeIndex: _episodeIndex,
+      startOffsetSeconds: pos,
+    );
+  }
+
+  Future<void> _playLine(
+    int targetLineIndex, {
+    required int episodeIndex,
+    required int startOffsetSeconds,
+  }) async {
+    if (_disposed || _exiting) return;
+    if (_lines.isEmpty) {
+      _loading = false;
+      _ready = false;
+      _error = '当前短剧暂无公开无加密可播源，请尝试切换其他短剧或刷新源站。';
+      _notify();
+      return;
+    }
+
+    final clampedLine = targetLineIndex.clamp(0, _lines.length - 1);
+    final line = _lines[clampedLine];
+    if (line.episodes.isEmpty) {
+      _loading = false;
+      _ready = false;
+      _error = '${line.sourceName} 未返回可用播放分集，请切换其他源。';
+      _notify();
+      return;
+    }
+    final clampedEp = episodeIndex.clamp(0, line.episodes.length - 1);
+
+    final generation = ++_generation;
+    _readyGeneration = -1;
+    _ready = false;
+    _autoAdvancing = false;
+    _decodedProfile = null;
+    _startupWatchdog?.cancel();
+    _stallDetector.stop();
+    await _cancelPlayerSubs();
+
+    await _switches.run(() async {
+      if (!_isCurrent(generation)) return;
+      await controls.stop();
+      if (!_isCurrent(generation)) return;
+
+      _lineIndex = clampedLine;
+      _episodeIndex = clampedEp;
+      _rebuildRoadList();
+
+      final episode = line.episodes[_episodeIndex];
+      _currentCdnGroup = SourceHealthRepository.normalizeCdnGroup(episode.url);
+      _loading = true;
+      _error = null;
+      _lineStartedAt = DateTime.now();
+      _initialStartOffsetSec = startOffsetSeconds;
+
+      final deferSeek = Platform.isAndroid && startOffsetSeconds > 0;
+      _resumePending = deferSeek;
+      _pendingResumeSeconds = deferSeek ? startOffsetSeconds : 0;
+      _notify();
+
+      _startupWatchdog = Timer(const Duration(seconds: 10), () {
+        if (!_isCurrent(generation) || _ready) return;
+        _handleLineFailure(
+          generation,
+          '加载超时（10 秒未出画）',
+          allowAutoFailover: _autoFailoverEnabled,
+        );
+      });
+
+      try {
+        final initialized = await controls.initialize(
+          PlayerMediaInitParams(
+            videoUrl: episode.url,
+            offset: deferSeek ? 0 : startOffsetSeconds,
+            isLocalPlayback: false,
+            httpHeaders: const {},
+            adBlockerEnabled: false,
+            referer: line.referer,
+            mediaKind: MediaKind.shortDrama,
+            videoSourceFormat: VideoSourceFormat.hls,
+            failoverAware: _lines.length > 1,
+            onPrioritySegmentFailure: (failure) {
+              if (_isCurrent(generation) &&
+                  _autoFailoverEnabled &&
+                  _findNextLineIndex() != null) {
+                _handleLineFailure(
+                  generation,
+                  '分片拉取受阻 (${failure.error})',
+                  allowAutoFailover: true,
+                );
+              }
+            },
+          ),
+          canInstall: () => _isCurrent(generation),
+          honorPlatformDecoderFallback: true,
+          onPlaybackError: (message) {
+            if (_isCurrent(generation) && !_ready) {
+              _handleLineFailure(
+                generation,
+                message,
+                allowAutoFailover: _autoFailoverEnabled,
+              );
+            }
+          },
+        );
+        if (!_isCurrent(generation) || !initialized) return;
+
+        final player = controls.playback.mediaPlayer;
+        if (player == null) {
+          _handleLineFailure(
+            generation,
+            '播放器内核初始化失败',
+            allowAutoFailover: _autoFailoverEnabled,
+          );
+          return;
+        }
+        _attachListeners(player, generation, line, episode);
+      } catch (err) {
+        if (_isCurrent(generation)) {
+          _handleLineFailure(
+            generation,
+            '$err',
+            allowAutoFailover: _autoFailoverEnabled,
+          );
+        }
+      }
+    });
+  }
+
+  void _attachListeners(
+    Player player,
+    int generation,
+    ShortDramaResolvedLine line,
+    ShortDramaEpisode episode,
+  ) {
+    _videoParamsSub = player.stream.videoParams.listen((event) {
+      if (!_isCurrent(generation)) return;
+      final w = event.dw ?? 0;
+      final h = event.dh ?? 0;
+      if (w <= 0 || h <= 0) return;
+
+      final elapsed = _lineStartedAt != null
+          ? DateTime.now().difference(_lineStartedAt!).inMilliseconds
+          : null;
+      _startupWatchdog?.cancel();
+      _decodedProfile = VerifiedStreamProfile(
+        width: w,
+        height: h,
+        provenance: StreamProfileProvenance.mpvTrackList,
+        verifiedAt: DateTime.now(),
+      );
+      _repository.markLineSucceeded(episode.url, latencyMs: elapsed);
+
+      if (!_ready) {
+        _ready = true;
+        _readyGeneration = generation;
+        _loading = false;
+        _error = null;
+        _autoFailoverAttempts = 0;
+
+        if (_resumePending && _pendingResumeSeconds > 0) {
+          final target = _pendingResumeSeconds;
+          unawaited(_performDeferredAndroidResume(player, generation, target));
+        }
+
+        _stallDetector.startReady(
+          hasBackupLine: _autoFailoverEnabled && _findNextLineIndex() != null,
+          initialBuffering: player.state.buffering,
+          initialPlaying: player.state.playing,
+          onStallTriggered: (reason) {
+            if (!_isCurrent(generation)) return;
+            if (!_autoFailoverEnabled || _findNextLineIndex() == null) return;
+            KazumiLogger().w(
+              'ShortDramaPlaybackSession: ${item.title} ${line.sourceName} $reason，保进度切往备用源',
+            );
+            _handleLineFailure(generation, reason, allowAutoFailover: true);
+          },
+        );
+      }
+      _notify();
+    });
+
+    _bufferingSub = player.stream.buffering.listen((buffering) {
+      if (!_isCurrent(generation) || !_ready) return;
+      _stallDetector.updateHasBackupLine(
+        _autoFailoverEnabled && _findNextLineIndex() != null,
+      );
+      _stallDetector.onBufferingChanged(
+        buffering,
+        isPlaying: player.state.playing,
+      );
+    });
+
+    _playingSub = player.stream.playing.listen((playing) {
+      if (!_isCurrent(generation) || !_ready) return;
+      _stallDetector.onPlayingChanged(playing);
+    });
+
+    // 短剧播完自动无缝连播下一集
+    _completedSub = player.stream.completed.listen((completed) {
+      if (!completed || !_isCurrent(generation) || !_ready || _autoAdvancing) {
+        return;
+      }
+      final eps = line.episodes;
+      if (_episodeIndex + 1 < eps.length) {
+        _autoAdvancing = true;
+        final nextOneBased = _episodeIndex + 2;
+        KazumiDialog.showToast(
+          message: '即将连播 ${eps[_episodeIndex + 1].title}',
+        );
+        unawaited(changeEpisode(nextOneBased, offset: 0));
+      }
+    });
+  }
+
+  Future<void> _performDeferredAndroidResume(
+    Player player,
+    int generation,
+    int targetSeconds,
+  ) async {
+    try {
+      await player.seek(Duration(seconds: targetSeconds));
+      await _positionSub?.cancel();
+      _positionSub = player.stream.position.listen((pos) {
+        if (!_isCurrent(generation)) return;
+        if ((pos.inSeconds - targetSeconds).abs() <= 10 ||
+            pos.inSeconds >= targetSeconds) {
+          _resumePending = false;
+          _pendingResumeSeconds = 0;
+          unawaited(_positionSub?.cancel());
+          _positionSub = null;
+          _notify();
+        }
+      });
+    } catch (_) {
+      if (_isCurrent(generation)) {
+        _resumePending = false;
+        _pendingResumeSeconds = 0;
+        _notify();
+      }
+    }
+  }
+
+  void _handleLineFailure(
+    int generation,
+    String reason, {
+    required bool allowAutoFailover,
+  }) {
+    if (!_isCurrent(generation)) return;
+    _startupWatchdog?.cancel();
+    _stallDetector.stop();
+    unawaited(_cancelPlayerSubs());
+
+    final line = currentLine;
+    if (line != null) {
+      _sessionFailedSourceIds.add(line.sourceId);
+      _sessionSourceErrors[line.sourceId] = reason;
+      if (currentEpisode != null) {
+        _repository.markLineFailed(currentEpisode!.url);
+      }
+    }
+
+    if (allowAutoFailover && _autoFailoverAttempts < _lines.length) {
+      final nextIndex = _findNextLineIndex();
+      if (nextIndex != null) {
+        _autoFailoverAttempts++;
+        final prevIndex = _lineIndex;
+        _lastLineIndexBeforeFailover = prevIndex;
+        final prevLine = _lines[prevIndex];
+        final nextLine = _lines[nextIndex];
+        final nextEpIdx =
+            (!prevLine.isMergedCollection &&
+                !nextLine.isMergedCollection &&
+                _episodeIndex < nextLine.episodes.length)
+            ? _episodeIndex
+            : 0;
+        final resumeSec =
+            (prevLine.isMergedCollection == nextLine.isMergedCollection &&
+                nextEpIdx == _episodeIndex)
+            ? (controls.playback.currentPosition.inSeconds > 0
+                  ? controls.playback.currentPosition.inSeconds
+                  : _initialStartOffsetSec)
+            : 0;
+        _showFailoverBanner(
+          FailoverBannerState(
+            fromSourceName: prevLine.sourceName,
+            toSourceName: nextLine.sourceName,
+            reasonText: reason,
+            tier: 2,
+            canUndo: true,
+            createdAt: DateTime.now(),
+          ),
+        );
+        unawaited(
+          _playLine(
+            nextIndex,
+            episodeIndex: nextEpIdx,
+            startOffsetSeconds: resumeSec,
+          ),
+        );
+        return;
+      }
+    }
+
+    _ready = false;
+    _loading = false;
+    _error = '当前短剧视频流暂时无法播放（$reason），请点击重试或切换其他短剧源。';
+    _notify();
+  }
+
+  int? _findNextLineIndex() {
+    for (var i = 0; i < _lines.length; i++) {
+      if (i == _lineIndex) continue;
+      if (!_sessionFailedSourceIds.contains(_lines[i].sourceId)) return i;
+    }
+    return null;
+  }
+
+  void _showFailoverBanner(FailoverBannerState state) {
+    _bannerAutoHideTimer?.cancel();
+    _failoverBanner = state;
+    _bannerAutoHideTimer = Timer(const Duration(seconds: 6), () {
+      if (!_disposed) {
+        _failoverBanner = null;
+        _notify();
+      }
+    });
+    _notify();
+  }
+
+  @override
+  void onPlaybackTick() {
+    if (_disposed || _exiting || !_ready || _resumePending) return;
+    if (_readyGeneration != _generation) return;
+    final now = DateTime.now();
+    if (_lastSavedAt != null &&
+        now.difference(_lastSavedAt!) < const Duration(seconds: 4)) {
+      return;
+    }
+    _persistProgressNow();
+  }
+
+  void _persistProgressNow() {
+    if (!_ready || _resumePending) return;
+    final ep = currentEpisode;
+    final line = currentLine;
+    if (ep == null || line == null) return;
+    final posMs = controls.playback.currentPosition.inMilliseconds;
+    final durMs = controls.playback.duration.inMilliseconds;
+    if (posMs < 1500 && _episodeIndex == 0) return;
+    _lastSavedAt = DateTime.now();
+    unawaited(
+      _repository.saveWatchProgress(
+        item: item,
+        episodeIndex: _episodeIndex,
+        episodeTitle: ep.title,
+        positionMs: posMs,
+        durationMs: durMs,
+        preferredSourceId: line.sourceId,
+      ),
+    );
+  }
+
+  @override
+  Widget buildCollectionButton(
+    BuildContext context,
+    PlayerPanelHold Function() acquirePlayerPanelHold,
+  ) {
+    return ListenableBuilder(
+      listenable: _repository,
+      builder: (context, _) {
+        final collected = _repository.isFavorite(item.id);
+        return IconButton(
+          tooltip: collected ? '取消追剧' : '加入追剧',
+          onPressed: () async {
+            await _repository.toggleFavorite(item);
+            if (!context.mounted) return;
+            KazumiDialog.showToast(
+              message: _repository.isFavorite(item.id)
+                  ? '已加入追剧：${item.title}'
+                  : '已取消追剧',
+            );
+          },
+          icon: Icon(
+            collected ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+            color: collected ? const Color(0xFFE5B95C) : Colors.white,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _cancelPlayerSubs() async {
+    await _videoParamsSub?.cancel();
+    _videoParamsSub = null;
+    await _bufferingSub?.cancel();
+    _bufferingSub = null;
+    await _playingSub?.cancel();
+    _playingSub = null;
+    await _completedSub?.cancel();
+    _completedSub = null;
+    await _positionSub?.cancel();
+    _positionSub = null;
+  }
+
+  Future<void> close() => _closeFuture ??= _close();
+
+  Future<void> _close() async {
+    _persistProgressNow();
+    _exiting = true;
+    ++_generation;
+    _readyGeneration = -1;
+    _startupWatchdog?.cancel();
+    _stallDetector.stop();
+    _bannerAutoHideTimer?.cancel();
+    _notify();
+    try {
+      await _cancelPlayerSubs();
+      await _switches.run(controls.stop);
+    } catch (error) {
+      KazumiLogger().w('红果短剧播放器停止失败，继续释放资源', error: error);
+    }
+    _ready = false;
+    try {
+      await fullscreen.close();
+    } catch (error) {
+      KazumiLogger().w('红果短剧播放器全屏状态释放失败', error: error);
+    } finally {
+      controls.beginShutdown();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _repository.removeListener(_onDependencyChanged);
+    unawaited(close());
+    super.dispose();
+  }
+}

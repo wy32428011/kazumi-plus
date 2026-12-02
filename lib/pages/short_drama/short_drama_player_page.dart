@@ -1,0 +1,593 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:flutter_modular/flutter_modular.dart';
+import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
+import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
+import 'package:kazumi/bean/widget/loading_indicator.dart';
+import 'package:kazumi/bean/widget/media_error_widget.dart';
+import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/pages/player/player_controls_controller.dart';
+import 'package:kazumi/pages/player/player_item.dart';
+import 'package:kazumi/pages/player/player_quality_sheet.dart';
+import 'package:kazumi/pages/short_drama/short_drama_playback_session.dart';
+import 'package:kazumi/pages/video/player_content_tabs.dart';
+import 'package:kazumi/pages/video/video_page_layout.dart';
+import 'package:kazumi/pages/video/video_side_panel.dart';
+import 'package:kazumi/pages/video/video_system_bars.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/player/audio_controller.dart';
+import 'package:kazumi/services/player/pip_utils.dart';
+import 'package:kazumi/services/player/timed_shutdown_service.dart';
+import 'package:kazumi/services/shaders/shader_asset_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
+import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_playback_controls.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
+import 'package:kazumi/utils/device.dart';
+import 'package:mobx/mobx.dart' as mobx;
+import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
+import 'package:window_manager/window_manager.dart';
+
+enum _ShortDramaFocusPhase { player, loading, error }
+
+/// 红果短剧统一播放页：竖屏友好自适应视窗 + 播完自动连播 + 分段选集与多源热切。
+class ShortDramaPlayerPage extends StatefulWidget {
+  const ShortDramaPlayerPage({super.key, required this.args});
+
+  final ShortDramaPlaybackArgs args;
+
+  @override
+  State<ShortDramaPlayerPage> createState() => _ShortDramaPlayerPageState();
+}
+
+class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
+    with SingleTickerProviderStateMixin, WindowListener {
+  final _keyboardFocus = FocusNode(
+    debugLabel: 'ShortDrama player shortcut scope',
+  );
+  final _sidePanelKey = GlobalKey<VideoSidePanelState>();
+  final _tvOverlay = TvPlaybackOverlayController();
+  final _statusFocusScope = FocusScopeNode(debugLabel: '短剧播放状态层');
+  final _statusRetryFocus = FocusNode(debugLabel: '短剧播放重试');
+  final _statusBackFocus = FocusNode(debugLabel: '短剧播放返回');
+
+  late final ShortDramaSourceService _sourceService;
+  late final ShortDramaPlaybackSession _session;
+  late final bool _disableAnimations;
+  late final mobx.ReactionDisposer _pipModeListener;
+  late final TabController _tabs;
+
+  LocalHistoryEntry? _desktopPipEntry;
+  bool _initialized = false;
+  bool _leaving = false;
+  bool _canPop = false;
+  _ShortDramaFocusPhase? _tvFocusPhase;
+  int _focusRevision = 0;
+
+  bool get _statusVisible => _session.loading || _session.errorMessage != null;
+
+  void _scheduleTelevisionFocus() {
+    if (!PlatformEnvironmentService.isTelevision) return;
+    final phase = _session.errorMessage != null
+        ? _ShortDramaFocusPhase.error
+        : _session.loading
+        ? _ShortDramaFocusPhase.loading
+        : _ShortDramaFocusPhase.player;
+    if (_tvFocusPhase == phase) return;
+    _tvFocusPhase = phase;
+    final revision = ++_focusRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _leaving ||
+          revision != _focusRevision ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      switch (phase) {
+        case _ShortDramaFocusPhase.error:
+          _statusRetryFocus.requestFocus();
+        case _ShortDramaFocusPhase.loading:
+          _statusBackFocus.requestFocus();
+        case _ShortDramaFocusPhase.player:
+          _keyboardFocus.requestFocus();
+          _tvOverlay.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (isDesktop()) windowManager.addListener(this);
+    _disableAnimations = GStorage.getSetting(
+      SettingsKeys.playerDisableAnimations,
+    );
+    _sourceService = inject<ShortDramaSourceService>();
+    _session = ShortDramaPlaybackSession(
+      args: widget.args,
+      sourceService: _sourceService,
+      controls: PlayerControlsController(
+        shaderAssetService: inject<ShaderAssetService>(),
+        audioController: inject<AudioController>(),
+      ),
+    );
+    _tabs = TabController(length: 2, vsync: this);
+    _pipModeListener = mobx.reaction<bool>(
+      (_) => _session.isPip,
+      _syncDesktopPipHistory,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _session.fullscreen.attach(ModalRoute.of(context)!);
+    if (isDesktop()) {
+      unawaited(
+        _session.fullscreen.initializeDesktop(windowManager.isFullScreen),
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _session.start();
+    });
+  }
+
+  @override
+  void onWindowEnterFullScreen() =>
+      _session.fullscreen.onDesktopFullscreenChanged(true);
+
+  @override
+  void onWindowLeaveFullScreen() =>
+      _session.fullscreen.onDesktopFullscreenChanged(false);
+
+  void _syncDesktopPipHistory(bool isPip) {
+    if (!isDesktop() || !mounted) return;
+    if (isPip && _desktopPipEntry == null) {
+      _desktopPipEntry = LocalHistoryEntry(
+        impliesAppBarDismissal: false,
+        onRemove: () {
+          _desktopPipEntry = null;
+          if (_session.isPip) {
+            _session.isPip = false;
+            unawaited(PipUtils.exitDesktopPIPWindow());
+          }
+        },
+      );
+      ModalRoute.of(context)!.addLocalHistoryEntry(_desktopPipEntry!);
+    } else if (!isPip) {
+      _desktopPipEntry?.remove();
+      _desktopPipEntry = null;
+    }
+  }
+
+  Future<void> _changeEpisode(
+    int episode, {
+    int currentRoad = 0,
+    int offset = 0,
+  }) async {
+    _sidePanelKey.currentState?.close();
+    await _session.changeEpisode(
+      episode,
+      currentRoad: currentRoad,
+      offset: offset,
+    );
+  }
+
+  Future<void> _back() async {
+    if (_leaving) return;
+    if (PlatformEnvironmentService.isTelevision &&
+        !_statusVisible &&
+        _tvOverlay.hideIfVisible()) {
+      return;
+    }
+    if (isDesktop() && _session.isPip) {
+      _desktopPipEntry?.remove();
+      return;
+    }
+    if (_session.isFullscreen) {
+      await _session.fullscreen.setFullscreen(false);
+      return;
+    }
+    _leaving = true;
+    await _session.close();
+    if (!mounted) return;
+    setState(() => _canPop = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await Navigator.of(context).maybePop();
+  }
+
+  void _pauseForTimedShutdown() => unawaited(_session.controls.pause());
+
+  /// 手机竖屏下为 9:16 短剧提供舒适视窗高度（最多占可用高度 54%，确保下方选集区不溢出）。
+  double _portraitAspectRatioFor(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (size.width >= size.height || size.height <= 0) {
+      return 16 / 9;
+    }
+    final maxPlayerHeight = size.height * 0.54;
+    final desiredRatio = size.width / maxPlayerHeight;
+    return desiredRatio.clamp(0.8, 16 / 9);
+  }
+
+  @override
+  void dispose() {
+    if (isDesktop()) windowManager.removeListener(this);
+    _pipModeListener();
+    _desktopPipEntry?.remove();
+    _desktopPipEntry = null;
+    _tvOverlay.dispose();
+    _statusRetryFocus.dispose();
+    _statusBackFocus.dispose();
+    _statusFocusScope.dispose();
+    _keyboardFocus.dispose();
+    _tabs.dispose();
+    TimedShutdownService().cancel();
+    if (!isDesktop()) {
+      unawaited(
+        ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness(),
+      );
+    }
+    _session.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _session,
+    builder: (context, _) => Observer(
+      builder: (context) {
+        final fullscreen =
+            PlatformEnvironmentService.isTelevision || _session.isFullscreen;
+        final episodePanel = _ShortDramaEpisodePanel(
+          session: _session,
+          onSelectEpisode: (ep) => unawaited(_changeEpisode(ep)),
+        );
+        final sourcePanel = PlayerSourceQualityPanel(
+          controller: _session.controls.quality,
+          sourceFeatures: _session,
+          controlsController: _session.controls,
+          embedded: true,
+        );
+        final panel = ColoredBox(
+          color: Theme.of(context).colorScheme.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PlayerContentTabs(
+                controller: _tabs,
+                onEpisodesSelected: () {},
+                showComments: false,
+                tabLabels: const ['短剧选集', '短剧源与清晰度'],
+              ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabs,
+                  children: [episodePanel, sourcePanel],
+                ),
+              ),
+            ],
+          ),
+        );
+
+        return PopScope(
+          canPop: _canPop,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) unawaited(_back());
+          },
+          child: VideoSystemBars(
+            fullscreen: fullscreen,
+            isPip: _session.isPip,
+            child: Scaffold(
+              body: VideoPageLayout(
+                fullscreen: fullscreen,
+                isPip: _session.isPip,
+                playerAspectRatio: _portraitAspectRatioFor(context),
+                playerBuilder: (context, layout) => ColoredBox(
+                  color: Colors.black,
+                  child: Focus(
+                    focusNode: _keyboardFocus,
+                    autofocus: true,
+                    child: _player(layout),
+                  ),
+                ),
+                tabs: panel,
+                sidePanel: PlatformEnvironmentService.isTelevision
+                    ? null
+                    : VideoSidePanel(
+                        key: _sidePanelKey,
+                        fullscreen: _session.isFullscreen,
+                        disableAnimations: _disableAnimations,
+                        onClosed: _keyboardFocus.requestFocus,
+                        child: panel,
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _player(VideoPlayerLayout layout) {
+    _scheduleTelevisionFocus();
+    final covered = PlatformEnvironmentService.isTelevision && _statusVisible;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: covered,
+          child: ExcludeSemantics(
+            excluding: covered,
+            child: PlayerItem(
+              playerController: _session.controls,
+              videoPageController: _session,
+              fillsWindow: layout.fillsWindow,
+              onToggleSidePanel: layout.hasSidePanel
+                  ? () => _sidePanelKey.currentState?.toggle()
+                  : null,
+              changeEpisode: _changeEpisode,
+              onBackPressed: () => unawaited(_back()),
+              keyboardFocus: _keyboardFocus,
+              pauseForTimedShutdown: _pauseForTimedShutdown,
+              disableAnimations: _disableAnimations,
+              tvOverlay: _tvOverlay,
+            ),
+          ),
+        ),
+        if (_session.loading || _session.errorMessage != null)
+          _statusOverlay(layout),
+      ],
+    );
+  }
+
+  Widget _statusOverlay(VideoPlayerLayout layout) {
+    final ep = _session.currentEpisode;
+    final overlay = ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 64, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_session.errorMessage != null) ...[
+                    MediaErrorWidget(
+                      title: '${_session.title} 暂时无法播放',
+                      errMsg: _session.errorMessage!,
+                      icon: Icons.ondemand_video_rounded,
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          focusNode: _statusRetryFocus,
+                          onPressed: () => unawaited(_session.retry()),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('重试'),
+                        ),
+                        if (_session.sourceOptions.length > 1)
+                          OutlinedButton.icon(
+                            onPressed: () => unawaited(
+                              showPlayerQualitySheet(
+                                context,
+                                _session.controls.quality,
+                                sourceFeatures: _session,
+                                controlsController: _session.controls,
+                              ),
+                            ),
+                            icon: const Icon(Icons.swap_horiz_rounded),
+                            label: const Text('切换短剧源'),
+                          ),
+                      ],
+                    ),
+                  ] else ...[
+                    LoadingIndicator(
+                      color: Theme.of(context).colorScheme.tertiaryContainer,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '正在缓冲 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: EmbeddedNativeControlArea(
+              requireOffset: !_session.isFullscreen,
+              child: Row(
+                children: [
+                  IconButton(
+                    focusNode: _statusBackFocus,
+                    onPressed: () => unawaited(_back()),
+                    tooltip: '返回',
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  ),
+                  const Expanded(
+                    child: dtb.DragToMoveArea(child: SizedBox(height: 40)),
+                  ),
+                  IconButton(
+                    focusNode: _session.errorMessage == null
+                        ? _statusRetryFocus
+                        : null,
+                    onPressed: () => unawaited(_session.retry()),
+                    tooltip: '重试',
+                    icon: const Icon(Icons.refresh, color: Colors.white),
+                  ),
+                  if (layout.hasSidePanel)
+                    IconButton(
+                      onPressed: () => _sidePanelKey.currentState?.toggle(),
+                      tooltip: '短剧选集',
+                      icon: const Icon(
+                        Icons.menu_open_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return PlatformEnvironmentService.isTelevision
+        ? FocusScope(node: _statusFocusScope, child: overlay)
+        : overlay;
+  }
+}
+
+class _ShortDramaEpisodePanel extends StatefulWidget {
+  const _ShortDramaEpisodePanel({
+    required this.session,
+    required this.onSelectEpisode,
+  });
+
+  final ShortDramaPlaybackSession session;
+  final void Function(int episodeOneBased) onSelectEpisode;
+
+  @override
+  State<_ShortDramaEpisodePanel> createState() =>
+      _ShortDramaEpisodePanelState();
+}
+
+class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
+  static const int _chunkSize = 30;
+  int _chunkIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final line = widget.session.currentLine;
+    final eps = line?.episodes ?? const [];
+    if (eps.isEmpty) {
+      return const Center(child: Text('暂无可用选集'));
+    }
+
+    final selectedEp = widget.session.selectedEpisode.episode;
+    final chunkCount = (eps.length / _chunkSize).ceil();
+    if (_chunkIndex >= chunkCount) _chunkIndex = 0;
+
+    final start = _chunkIndex * _chunkSize;
+    final end = (start + _chunkSize).clamp(0, eps.length);
+    final visible = eps.sublist(start, end);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  line!.isMergedCollection
+                      ? '${line.sourceName} · 全集合集（连续播放）'
+                      : '${line.sourceName} · 共 ${eps.length} 集',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: tokens.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (chunkCount > 1)
+          SizedBox(
+            height: 38,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: chunkCount,
+              itemBuilder: (context, idx) {
+                final s = idx * _chunkSize + 1;
+                final e = ((idx + 1) * _chunkSize).clamp(1, eps.length);
+                final active = idx == _chunkIndex;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('$s–$e'),
+                    selected: active,
+                    showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _chunkIndex = idx),
+                  ),
+                );
+              },
+            ),
+          ),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 128,
+              mainAxisExtent: 44,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+            ),
+            itemCount: visible.length,
+            itemBuilder: (context, i) {
+              final ep = visible[i];
+              final isPlaying = ep.index == selectedEp;
+              return Material(
+                color: isPlaying ? tokens.accentSoft : tokens.surface1,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  side: BorderSide(
+                    color: isPlaying
+                        ? tokens.accent.withValues(alpha: 0.7)
+                        : tokens.hairline,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => widget.onSelectEpisode(ep.index),
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        ep.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: isPlaying
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: isPlaying
+                              ? tokens.accent
+                              : tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

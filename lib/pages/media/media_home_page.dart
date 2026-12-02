@@ -7,6 +7,8 @@ import 'package:kazumi/pages/live/live_browse_page.dart';
 import 'package:kazumi/pages/media/source_browse_page.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
 import 'package:kazumi/pages/popular/popular_page.dart';
+import 'package:kazumi/pages/short_drama/short_drama_browse_page.dart';
+import 'package:kazumi/pages/sports_live/sports_live_browse_page.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
@@ -53,6 +55,10 @@ class _MediaHomePageState extends State<MediaHomePage> {
       context.pushNamed('/live/search');
     } else if (_kind.isF1) {
       context.pushNamed('/f1/search');
+    } else if (_kind.isSportsLive) {
+      context.pushNamed('/sports-live/search');
+    } else if (_kind.isShortDrama) {
+      context.pushNamed('/short-drama/search');
     } else {
       context.pushNamed(
         '/media/search',
@@ -91,6 +97,10 @@ class _MediaHomePageState extends State<MediaHomePage> {
                           ? const LiveBrowsePage()
                           : kind.isF1
                           ? const F1BrowsePage()
+                          : kind.isSportsLive
+                          ? const SportsLiveBrowsePage()
+                          : kind.isShortDrama
+                          ? const ShortDramaBrowsePage()
                           : SourceBrowsePage(key: ValueKey(kind), kind: kind),
                     ),
                 ],
@@ -283,6 +293,10 @@ class MediaChannelBar extends StatelessWidget {
                           ? '搜索电视频道或节目…'
                           : selected.isF1
                           ? '搜索 F1 直播、分站或回放…'
+                          : selected.isSportsLive
+                          ? '搜索体育频道、联赛或实时赛事…'
+                          : selected.isShortDrama
+                          ? '搜索红果短剧片名…'
                           : '全源聚合搜索${selected.label}…',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,
@@ -296,9 +310,19 @@ class MediaChannelBar extends StatelessWidget {
 
     return Row(
       children: [
-        if (compact) Expanded(child: switcher) else switcher,
+        if (compact)
+          Expanded(child: switcher)
+        else
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: switcher,
+              ),
+            ),
+          ),
         const SizedBox(width: 10),
-        if (!compact) const Spacer(),
         searchPill,
       ],
     );

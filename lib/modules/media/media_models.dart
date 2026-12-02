@@ -6,14 +6,16 @@ enum MediaKind {
   anime('动漫'),
   tv('电视剧'),
   movie('电影'),
-  sports('体育'),
+  sports('体育纪录'),
+  sportsLive('赛事直播'),
   live('直播'),
-  f1('F1');
+  f1('F1'),
+  shortDrama('红果短剧');
 
   const MediaKind(this.label);
   final String label;
 
-  /// 点播频道集合（不含直播与 F1 专场）；规则配置、追番片单、下载与点播健康页只消费此集合。
+  /// 点播频道集合（不含直播、赛事直播、F1 与红果短剧）；规则配置、追番片单、下载与点播健康页只消费此集合。
   static const List<MediaKind> vodValues = [anime, tv, movie, sports];
 
   static final names = Set<String>.unmodifiable(
@@ -26,6 +28,8 @@ enum MediaKind {
 
   bool get isLive => this == MediaKind.live;
   bool get isF1 => this == MediaKind.f1;
+  bool get isSportsLive => this == MediaKind.sportsLive;
+  bool get isShortDrama => this == MediaKind.shortDrama;
 
   static MediaKind parse(Object? value) =>
       values.firstWhere((kind) => kind.name == value, orElse: () => anime);

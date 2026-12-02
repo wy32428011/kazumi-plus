@@ -27,6 +27,8 @@ import 'package:kazumi/services/f1/f1_repository.dart';
 import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
+import 'package:kazumi/services/short_drama/short_drama_repository.dart';
+import 'package:kazumi/services/sports_live/sports_live_repository.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -97,6 +99,16 @@ void main() async {
     await F1Repository.instance.init();
   } catch (e) {
     debugPrint('F1Repository initialization failed: $e');
+  }
+  try {
+    await SportsLiveRepository.instance.init();
+  } catch (e) {
+    debugPrint('SportsLiveRepository initialization failed: $e');
+  }
+  try {
+    await ShortDramaRepository.instance.init();
+  } catch (e) {
+    debugPrint('ShortDramaRepository initialization failed: $e');
   }
   await DownloadDirectoryService().restoreAccess();
   final showWindowButton = DesktopWindowConfig.showWindowButton;

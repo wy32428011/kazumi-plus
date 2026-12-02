@@ -71,11 +71,11 @@ void main() {
         await tester.pump();
         expect(selected, kind);
       }
-      await tester.tap(find.byTooltip('搜索F1'));
-      expect(searched, MediaKind.f1);
+      await tester.tap(find.byTooltip('搜索${MediaKind.values.last.label}'));
+      expect(searched, MediaKind.values.last);
       await tester.tap(find.text(MediaKind.sports.label).hitTestable());
       await tester.pump();
-      await tester.tap(find.byTooltip('搜索体育'));
+      await tester.tap(find.byTooltip('搜索体育纪录'));
       expect(searched, MediaKind.sports);
       expect(tester.takeException(), isNull);
     });
@@ -120,8 +120,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(selected, MediaKind.sports);
-    expect(find.text('搜索体育'), findsOneWidget);
-    // 跳过「直播」与「F1」到达搜索按钮，确认仍触发体育搜索。
+    expect(find.text('搜索体育纪录'), findsOneWidget);
+    // 跳过「赛事直播」「直播」「F1」「红果短剧」到达搜索按钮，确认仍触发体育纪录搜索。
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -150,13 +154,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final query in ['体育', 'sports']) {
+    for (final query in ['体育', '体育纪录', 'sports']) {
       await tester.enterText(find.byType(TextField), query);
       await tester.pumpAndSettle();
       expect(find.text(rule.name), findsOneWidget);
       expect(find.text(anime.name), findsNothing);
     }
-    expect(find.text('体育'), findsOneWidget);
+    expect(find.text('体育纪录'), findsOneWidget);
   });
 
   testWidgets('规则资料可勾选体育，体育专属规则仅预览该频道', (tester) async {
@@ -176,7 +180,7 @@ void main() {
     );
     await tester.tap(find.text('资料'));
     await tester.pumpAndSettle();
-    final sports = find.widgetWithText(FilterChip, '体育');
+    final sports = find.widgetWithText(FilterChip, '体育纪录');
     expect(tester.widget<FilterChip>(sports).selected, isTrue);
     await tester.ensureVisible(sports);
     await tester.tap(sports);
@@ -195,7 +199,7 @@ void main() {
     );
     expect(find.byType(ChoiceChip), findsOneWidget);
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '体育')).selected,
+      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '体育纪录')).selected,
       isTrue,
     );
     expect(find.text('预览第一页'), findsOneWidget);
@@ -230,12 +234,12 @@ void main() {
         ),
       ),
     );
-    expect(find.text('体育历史条目'), findsOneWidget);
-    expect(find.text('动漫 2 · 电影 1 · 体育 1'), findsOneWidget);
-    expect(find.textContaining('最近观看 · 体育'), findsOneWidget);
+    expect(find.text('体育纪录历史条目'), findsOneWidget);
+    expect(find.text('动漫 2 · 电影 1 · 体育纪录 1'), findsOneWidget);
+    expect(find.textContaining('最近观看 · 体育纪录'), findsOneWidget);
   });
 
-  testWidgets('片单和历史共用的频道筛选可在体育与全部之间切换', (tester) async {
+  testWidgets('片单和历史共用的频道筛选可在体育纪录与全部之间切换', (tester) async {
     MediaKind? selected;
     await tester.pumpWidget(
       MaterialApp(
@@ -252,7 +256,7 @@ void main() {
         ),
       ),
     );
-    final sports = find.widgetWithText(ChoiceChip, '体育');
+    final sports = find.widgetWithText(ChoiceChip, '体育纪录');
     await tester.ensureVisible(sports);
     await tester.tap(sports);
     await tester.pumpAndSettle();
