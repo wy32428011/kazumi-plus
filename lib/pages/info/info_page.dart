@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
 import 'package:kazumi/bean/card/bangumi_info_card.dart';
@@ -24,7 +23,6 @@ import 'package:kazumi/services/platform/desktop_window_config.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
-import 'package:kazumi/utils/device.dart';
 
 class InfoPage extends StatefulWidget {
   const InfoPage({
@@ -366,8 +364,6 @@ class _InfoPageState extends State<InfoPage>
                       bangumiItem: infoController.bangumiItem,
                     ),
                   ),
-                  if (isDesktop() && !showWindowButton)
-                    CloseButton(onPressed: () => windowManager.close()),
                   SizedBox(width: 8),
                 ],
                 toolbarHeight: kToolbarHeight + topOffset,

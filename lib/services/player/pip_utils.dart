@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:window_manager/window_manager.dart';
@@ -7,6 +8,9 @@ import 'package:kazumi/utils/device.dart';
 
 class PipUtils {
   static bool androidPIPInited = false;
+  static final ValueNotifier<bool> desktopPipActive = ValueNotifier<bool>(
+    false,
+  );
 
   // 比例约分
   static Size getPIPAspectSize({required int width, required int height}) {
@@ -129,6 +133,7 @@ class PipUtils {
     final Size aspectSize = getPIPAspectSize(width: width, height: height);
     final double aspectRatio = aspectSize.width / aspectSize.height;
     const double pipWidth = 480;
+    desktopPipActive.value = true;
     await windowManager.setAlwaysOnTop(true);
     await windowManager.setAspectRatio(aspectRatio);
     await windowManager.setSize(Size(pipWidth, pipWidth / aspectRatio));
@@ -136,6 +141,7 @@ class PipUtils {
 
   // 退出桌面设备小窗模式
   static Future<void> exitDesktopPIPWindow() async {
+    desktopPipActive.value = false;
     final lowResolution = await isLowResolution();
     await windowManager.setAlwaysOnTop(false);
     await windowManager.setAspectRatio(0);

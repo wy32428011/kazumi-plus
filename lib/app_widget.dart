@@ -9,6 +9,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/network/metered_network_service.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:kazumi/bean/appbar/desktop_window_frame.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/dialog/exit_confirmation_dialog.dart';
 import 'package:kazumi/bean/settings/theme_provider.dart';
@@ -323,8 +324,9 @@ class _AppWidgetState extends State<AppWidget>
           themeMode: themeProvider.themeMode,
           scaffoldMessengerKey: rootScaffoldMessengerKey,
           routerConfig: ModularApp.routerConfigOf(context),
-          builder: (context, child) =>
-              TvApplicationScope(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) => DesktopWindowFrame(
+            child: TvApplicationScope(child: child ?? const SizedBox.shrink()),
+          ),
         );
       },
     );

@@ -6,6 +6,9 @@ import 'package:window_manager/window_manager.dart';
 class DisplayModeService {
   DisplayModeService._();
 
+  static final ValueNotifier<bool> desktopFullscreen = ValueNotifier<bool>(
+    false,
+  );
   static const _intentChannel = MethodChannel('com.predidit.kazumi/intent');
   static Future<void> _pendingFullscreen = Future.value();
   static Future<void>? _pendingSystemBars;
@@ -17,7 +20,14 @@ class DisplayModeService {
       if (defaultTargetPlatform == TargetPlatform.linux ||
           defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.windows) {
-        await _attempt(() => windowManager.setFullScreen(fullscreen));
+        final previous = desktopFullscreen.value;
+        desktopFullscreen.value = fullscreen;
+        final succeeded = await _attempt(
+          () => windowManager.setFullScreen(fullscreen),
+        );
+        if (!succeeded) {
+          desktopFullscreen.value = previous;
+        }
         return;
       }
 
@@ -76,12 +86,14 @@ class DisplayModeService {
     return _pendingSystemBars = request;
   }
 
-  static Future<void> _attempt(Future<void> Function() operation) async {
+  static Future<bool> _attempt(Future<void> Function() operation) async {
     try {
       await operation();
+      return true;
     } catch (error, stackTrace) {
       KazumiLogger().e('Display: failed to apply video display mode',
           error: error, stackTrace: stackTrace);
+      return false;
     }
   }
 }
