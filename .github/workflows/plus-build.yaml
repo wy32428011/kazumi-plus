@@ -121,6 +121,12 @@ jobs:
         run: |
           printf 'y\n%.0s' {1..100} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Configure Gradle repository fallback
+        shell: bash
+        run: |
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_user_home/init.d"
+          cp scripts/gradle/ci-repositories.init.gradle "$gradle_user_home/init.d/ci-repositories.gradle"
       - name: Restore existing mobile debug identity
         if: matrix.flavor == 'mobile'
         shell: bash

@@ -1,0 +1,57 @@
+// CI-only Gradle initialization script for GitHub Actions Android builds.
+//
+// Flutter's included build (`packages/flutter_tools/gradle/settings.gradle.kts`)
+// sets `RepositoriesMode.FAIL_ON_PROJECT_REPOS` and omits a `pluginManagement`
+// block, leaving `:gradle` to resolve plugins exclusively through Gradle's
+// default `gradlePluginPortal()` (`https://plugins.gradle.org/m2/`), which
+// redirects Maven Central artifacts to `repo.maven.apache.org`.
+//
+// Configuring `pluginManagement` via `beforeSettings` (with Google's Maven
+// Central mirror, `google()`, `mavenCentral()`, and `gradlePluginPortal()`)
+// provides a resilient repository chain for both the root Android build and
+// Flutter's included `:gradle` build without violating `FAIL_ON_PROJECT_REPOS`.
+
+def gcsMavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+gradle.beforeSettings { settings ->
+    settings.pluginManagement {
+        repositories {
+            google()
+            maven {
+                name = 'GoogleMavenCentralMirror'
+                url = URI.create(gcsMavenCentralMirror)
+            }
+            mavenCentral()
+            gradlePluginPortal()
+        }
+    }
+    if (settings.gradle.parent != null) {
+        settings.dependencyResolutionManagement {
+            repositories {
+                maven {
+                    name = 'GoogleMavenCentralMirror'
+                    url = URI.create(gcsMavenCentralMirror)
+                }
+            }
+        }
+    }
+}
+
+if (gradle.parent == null) {
+    gradle.allprojects { proj ->
+        proj.buildscript.repositories {
+            google()
+            maven {
+                name = 'GoogleMavenCentralMirror'
+                url = URI.create(gcsMavenCentralMirror)
+            }
+        }
+        proj.repositories {
+            google()
+            maven {
+                name = 'GoogleMavenCentralMirror'
+                url = URI.create(gcsMavenCentralMirror)
+            }
+        }
+    }
+}
