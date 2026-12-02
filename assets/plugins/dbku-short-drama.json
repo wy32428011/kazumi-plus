@@ -1,0 +1,138 @@
+{
+  "api": "9",
+  "type": "shortDrama",
+  "name": "独播库短剧",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.short-drama.dbku",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": [
+    "shortDrama"
+  ],
+  "muliSources": true,
+  "useWebview": true,
+  "useNativePlayer": true,
+  "usePost": false,
+  "useLegacyParser": false,
+  "adBlocker": true,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+  "baseURL": "https://dbku.tv",
+  "referer": "https://dbku.tv/",
+  "searchMode": "xpath",
+  "chapterMode": "xpath",
+  "searchURL": "https://dbku.tv/vodsearch/-------------.html?wd=@keyword",
+  "searchList": "//ul[@id='searchList']/li[.//p[contains(text(),'短剧')]]",
+  "searchName": ".//h4[@class='title']/a",
+  "searchResult": ".//h4[@class='title']/a",
+  "chapterRoads": "//div[starts-with(@id,'playlist')]/ul",
+  "chapterRoadName": "",
+  "chapterResult": ".//li/a",
+  "catalog": {
+    "channels": {
+      "shortDrama": {
+        "categoryIds": [
+          "/vodtype/21.html"
+        ],
+        "defaultCategoryId": "/vodtype/21.html",
+        "isStandardPort": true,
+        "categoryGroups": {
+          "all": [
+            "/vodtype/21.html"
+          ]
+        },
+        "categories": {
+          "mode": "xpath",
+          "request": {
+            "method": "GET",
+            "url": "https://dbku.tv/vodtype/21.html"
+          },
+          "listPath": "//ul[contains(@class,'nav-list')]//a[contains(@href,'/vodtype/')]",
+          "fields": {
+            "id": {
+              "path": ".",
+              "attribute": "href"
+            },
+            "name": "."
+          }
+        },
+        "discover": {
+          "mode": "xpath",
+          "request": {
+            "method": "GET",
+            "url": "https://dbku.tv/vodshow/21--------@page---.html"
+          },
+          "listPath": "//ul[contains(@class,'myui-vodlist')]/li",
+          "fields": {
+            "title": ".//h4[contains(@class,'title')]/a",
+            "source": {
+              "path": ".//h4[contains(@class,'title')]/a",
+              "attribute": "href"
+            },
+            "categoryId": {
+              "path": "./ancestor::body//ul[contains(@class,'nav-list')]//a[@href='/vodtype/21.html']",
+              "attribute": "href"
+            },
+            "poster": {
+              "path": ".//a[contains(@class,'myui-vodlist__thumb')]",
+              "attribute": "data-original"
+            },
+            "status": ".//span[contains(@class,'pic-text')]",
+            "description": ".//p[contains(@class,'text-muted')]"
+          },
+          "nextPagePath": "//ul[contains(@class,'myui-page')]//a[contains(text(),'下一页')]"
+        },
+        "search": {
+          "mode": "xpath",
+          "request": {
+            "method": "GET",
+            "url": "https://dbku.tv/vodsearch/-------------.html",
+            "query": {
+              "wd": "@keyword"
+            }
+          },
+          "listPath": "//ul[@id='searchList']/li[.//p[contains(text(),'短剧')]]",
+          "fields": {
+            "title": ".//h4[@class='title']/a",
+            "source": {
+              "path": ".//h4[@class='title']/a",
+              "attribute": "href"
+            },
+            "categoryId": {
+              "path": "./ancestor::body//ul[contains(@class,'nav-list')]//a[@href='/vodtype/21.html']",
+              "attribute": "href"
+            },
+            "poster": {
+              "path": ".//a[contains(@class,'myui-vodlist__thumb')]",
+              "attribute": "data-original"
+            },
+            "status": ".//span[contains(@class,'pic-text')]",
+            "description": ".//p[contains(@class,'hidden-xs')]"
+          }
+        },
+        "detail": {
+          "mode": "xpath",
+          "request": {
+            "method": "GET",
+            "url": "@source"
+          },
+          "listPath": "",
+          "fields": {
+            "title": "//div[@class='myui-content__detail']/h1",
+            "source": {
+              "path": "//div[@id='rating']",
+              "attribute": "data-id"
+            },
+            "categoryId": {
+              "path": "//ul[contains(@class,'nav-list')]//a[@href='/vodtype/21.html']",
+              "attribute": "href"
+            },
+            "poster": {
+              "path": "//div[@class='myui-content__thumb']//img",
+              "attribute": "data-original"
+            },
+            "description": "//div[@class='myui-content__detail']//p[contains(@class,'hidden-xs')]"
+          }
+        }
+      }
+    }
+  }
+}

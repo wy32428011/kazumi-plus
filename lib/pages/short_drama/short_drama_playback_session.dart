@@ -20,12 +20,14 @@ import 'package:kazumi/services/short_drama/short_drama_repository.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
+import 'package:kazumi/services/video_source/video_source_service.dart';
+import 'package:kazumi/services/video_source/webview_video_source_service.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 import 'package:kazumi/utils/http_headers.dart';
 import 'package:media_kit/media_kit.dart' show Player, VideoParams;
 import 'package:mobx/mobx.dart' show Observable, runInAction;
 
-/// 红果短剧统一播放会话：支持多短剧源热切、防卡顿保进度容灾、断点续播与播完自动连播下一集。
+/// 红果短剧统一播放会话：支持直链 HLS/MP4 与 XPath 网页嗅探播放、多源热切、防卡顿保进度容灾、断点续播与播完自动连播下一集。
 class ShortDramaPlaybackSession extends PlayerPresentationContext
     with ChangeNotifier
     implements PlayerSourceSwitchingFeatures {
@@ -34,8 +36,10 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     required this.controls,
     required ShortDramaSourceService sourceService,
     LiveStallDetector? stallDetector,
+    IVideoSourceService? videoSourceService,
   }) : _sourceService = sourceService,
-       _stallDetector = stallDetector ?? LiveStallDetector() {
+       _stallDetector = stallDetector ?? LiveStallDetector(),
+       _videoSourceService = videoSourceService ?? WebViewVideoSourceService() {
     controls.canInteract = () => canInteract;
     _autoFailoverEnabled = _readSettingOrDefault(
       SettingsKeys.autoFailoverEnabled,
@@ -55,6 +59,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   final PlayerControlsController controls;
   final ShortDramaSourceService _sourceService;
   final LiveStallDetector _stallDetector;
+  final IVideoSourceService _videoSourceService;
 
   ShortDramaRepository get _repository => _sourceService.repository;
 
@@ -66,8 +71,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   int _episodeIndex = 0;
   List<Road> _roadList = const [];
 
-  final Set<String> _sessionFailedSourceIds = {};
-  final Map<String, String> _sessionSourceErrors = {};
+  final Set<String> _sessionFailedLineKeys = {};
+  final Map<String, String> _sessionLineErrors = {};
   int _autoFailoverAttempts = 0;
   bool _autoAdvancing = false;
 
@@ -87,6 +92,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   int _generation = 0;
   int _readyGeneration = -1;
   bool _loading = true;
+  bool _resolvingWebview = false;
   bool _ready = false;
   bool _resumePending = false;
   int _pendingResumeSeconds = 0;
@@ -98,6 +104,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   bool _autoFailoverEnabled = true;
   String? _error;
   String _currentCdnGroup = '';
+  String _resolvedPlaybackUrl = '';
   VerifiedStreamProfile? _decodedProfile;
   FailoverBannerState? _failoverBanner;
   int? _lastLineIndexBeforeFailover;
@@ -121,7 +128,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     _roadList = [
       if (eps.isNotEmpty)
         Road(
-          name: currentLine!.sourceName,
+          name: currentLine!.displayName,
           data: [for (final ep in eps) ep.url],
           identifier: [for (final ep in eps) ep.title],
         ),
@@ -166,7 +173,11 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   String get title => item.title;
 
   @override
-  String get src => currentEpisode?.url ?? '';
+  String get src =>
+      _resolvedPlaybackUrl.isNotEmpty ? _resolvedPlaybackUrl : (currentEpisode?.url ?? '');
+
+  /// 当前是否正处于 WebView 网页嗅探解析视频流阶段。
+  bool get resolvingWebview => _resolvingWebview;
 
   @override
   List<Road> get roadList => _roadList;
@@ -218,7 +229,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   String get mediaId => 'short-drama:${item.id}';
 
   @override
-  String get sourceName => currentLine?.sourceName ?? item.originLabel;
+  String get sourceName => currentLine?.displayName ?? item.originLabel;
 
   @override
   String? get artworkUrl => item.coverUrl.isNotEmpty ? item.coverUrl : null;
@@ -229,7 +240,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   Listenable get sourceChanges => this;
 
   @override
-  String get currentSourceLabel => currentLine?.sourceName ?? '短剧线路';
+  String get currentSourceLabel => currentLine?.displayName ?? '短剧线路';
 
   @override
   String get currentCdnGroup => _currentCdnGroup;
@@ -273,7 +284,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     required String? pinnedId,
   }) {
     final isCurrent = index == _lineIndex;
-    final failed = _sessionFailedSourceIds.contains(line.sourceId);
+    final failed = _sessionFailedLineKeys.contains(line.lineKey);
     final url = line.episodes.isNotEmpty ? line.episodes.first.url : '';
     final cdn = SourceHealthRepository.normalizeCdnGroup(url);
     final epDesc = line.isMergedCollection
@@ -281,14 +292,15 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
         : '分集版（共 ${line.episodes.length} 集）';
     final summary = [
       epDesc,
+      if (line.requiresWebviewSniff) '网页嗅探',
       if (line.hostLabel.isNotEmpty) line.hostLabel,
-      if (!line.isStandardPort) '非标端口备选',
+      if (!line.isStandardPort && !line.requiresWebviewSniff) '非标端口备选',
     ].join(' · ');
 
     return PlayerSourceOption(
       id: index.toString(),
       ruleId: line.sourceId,
-      sourceName: line.sourceName,
+      sourceName: line.displayName,
       isCurrent: isCurrent,
       isPinned: pinnedId != null && pinnedId == line.sourceId,
       probeStatus: isCurrent && _ready
@@ -305,7 +317,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
           cdn == _currentCdnGroup,
       verifiedProfile: isCurrent ? _decodedProfile : null,
       episodeSummary: summary,
-      errorReason: _sessionSourceErrors[line.sourceId] ?? '',
+      errorReason: _sessionLineErrors[line.lineKey] ?? '',
     );
   }
 
@@ -353,8 +365,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
         ? currentPos
         : 0;
 
-    _sessionFailedSourceIds.remove(nextLine.sourceId);
-    _sessionSourceErrors.remove(nextLine.sourceId);
+    _sessionFailedLineKeys.remove(nextLine.lineKey);
+    _sessionLineErrors.remove(nextLine.lineKey);
     _autoFailoverAttempts = 0;
     _isSwitchingSource = true;
     _notify();
@@ -401,16 +413,20 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       final fresh = await _sourceService.resolveLines(item);
       if (_disposed || _exiting) return;
       if (fresh.isNotEmpty) {
+        final currentLineKey = currentLine?.lineKey;
         final currentSourceId = currentLine?.sourceId;
         _lines = fresh;
-        final newIdx = currentSourceId != null
-            ? _lines.indexWhere((l) => l.sourceId == currentSourceId)
-            : 0;
+        var newIdx = currentLineKey != null
+            ? _lines.indexWhere((l) => l.lineKey == currentLineKey)
+            : -1;
+        if (newIdx < 0 && currentSourceId != null) {
+          newIdx = _lines.indexWhere((l) => l.sourceId == currentSourceId);
+        }
         _lineIndex = newIdx >= 0 ? newIdx : 0;
         _rebuildRoadList();
       }
-      _sessionFailedSourceIds.clear();
-      _sessionSourceErrors.clear();
+      _sessionFailedLineKeys.clear();
+      _sessionLineErrors.clear();
       _autoFailoverAttempts = 0;
     } finally {
       _isDiscoveringSources = false;
@@ -480,8 +496,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   Future<void> retry({bool fromBeginning = false}) async {
     if (_disposed || _exiting) return;
     final pos = fromBeginning ? 0 : controls.playback.currentPosition.inSeconds;
-    _sessionFailedSourceIds.clear();
-    _sessionSourceErrors.clear();
+    _sessionFailedLineKeys.clear();
+    _sessionLineErrors.clear();
     _autoFailoverAttempts = 0;
     await _playLine(
       _lineIndex,
@@ -498,6 +514,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     if (_disposed || _exiting) return;
     if (_lines.isEmpty) {
       _loading = false;
+      _resolvingWebview = false;
       _ready = false;
       _error = '当前短剧暂无公开无加密可播源，请尝试切换其他短剧或刷新源站。';
       _notify();
@@ -508,8 +525,9 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     final line = _lines[clampedLine];
     if (line.episodes.isEmpty) {
       _loading = false;
+      _resolvingWebview = false;
       _ready = false;
-      _error = '${line.sourceName} 未返回可用播放分集，请切换其他源。';
+      _error = '${line.displayName} 未返回可用播放分集，请切换其他源。';
       _notify();
       return;
     }
@@ -518,10 +536,13 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     final generation = ++_generation;
     _readyGeneration = -1;
     _ready = false;
+    _resolvingWebview = false;
     _autoAdvancing = false;
     _decodedProfile = null;
+    _resolvedPlaybackUrl = '';
     _startupWatchdog?.cancel();
     _stallDetector.stop();
+    _videoSourceService.cancel();
     await _cancelPlayerSubs();
 
     await _switches.run(() async {
@@ -534,8 +555,13 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       _rebuildRoadList();
 
       final episode = line.episodes[_episodeIndex];
+      final needsWebviewSniff =
+          line.requiresWebviewSniff ||
+          !ShortDramaSourceService.isDirectMediaUrl(episode.url);
+
       _currentCdnGroup = SourceHealthRepository.normalizeCdnGroup(episode.url);
       _loading = true;
+      _resolvingWebview = needsWebviewSniff;
       _error = null;
       _lineStartedAt = DateTime.now();
       _initialStartOffsetSec = startOffsetSeconds;
@@ -544,6 +570,48 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       _resumePending = deferSeek;
       _pendingResumeSeconds = deferSeek ? startOffsetSeconds : 0;
       _notify();
+
+      var playbackUrl = episode.url;
+      var playbackFormat = playbackUrl.toLowerCase().contains('.m3u8')
+          ? VideoSourceFormat.hls
+          : VideoSourceFormat.auto;
+
+      if (needsWebviewSniff) {
+        try {
+          final resolved = await _videoSourceService.resolve(
+            episode.url,
+            useLegacyParser: line.useLegacyParser,
+            offset: deferSeek ? 0 : startOffsetSeconds,
+            timeout: const Duration(seconds: 25),
+          );
+          if (!_isCurrent(generation)) return;
+          playbackUrl = resolved.url;
+          playbackFormat =
+              resolved.url.toLowerCase().contains('.m3u8')
+                  ? VideoSourceFormat.hls
+                  : resolved.format;
+          _currentCdnGroup = SourceHealthRepository.normalizeCdnGroup(
+            playbackUrl,
+          );
+          _resolvingWebview = false;
+          _notify();
+        } on VideoSourceCancelledException {
+          return;
+        } catch (err) {
+          if (_isCurrent(generation)) {
+            _resolvingWebview = false;
+            _handleLineFailure(
+              generation,
+              '网页嗅探失败 ($err)',
+              allowAutoFailover: _autoFailoverEnabled,
+            );
+          }
+          return;
+        }
+      }
+
+      if (!_isCurrent(generation)) return;
+      _resolvedPlaybackUrl = playbackUrl;
 
       _startupWatchdog = Timer(const Duration(seconds: 22), () {
         if (!_isCurrent(generation) || _ready) return;
@@ -554,22 +622,28 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
         );
       });
 
-      final isHls = episode.url.toLowerCase().contains('.m3u8');
-      final headers = <String, String>{'User-Agent': getRandomUA()};
+      final isHls =
+          playbackFormat == VideoSourceFormat.hls ||
+          playbackUrl.toLowerCase().contains('.m3u8');
+      final headers = <String, String>{
+        'User-Agent': line.userAgent.trim().isNotEmpty
+            ? line.userAgent.trim()
+            : getRandomUA(),
+      };
 
       try {
         final initialized = await controls.initialize(
           PlayerMediaInitParams(
-            videoUrl: episode.url,
+            videoUrl: playbackUrl,
             offset: deferSeek ? 0 : startOffsetSeconds,
             isLocalPlayback: false,
             httpHeaders: headers,
-            adBlockerEnabled: false,
+            adBlockerEnabled: line.adBlocker,
             referer: line.referer,
             mediaKind: MediaKind.shortDrama,
             videoSourceFormat: isHls
                 ? VideoSourceFormat.hls
-                : VideoSourceFormat.auto,
+                : playbackFormat,
             failoverAware: _lines.length > 1,
             onPrioritySegmentFailure: (failure) {
               if (_isCurrent(generation) &&
@@ -827,8 +901,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
 
     final line = currentLine;
     if (line != null) {
-      _sessionFailedSourceIds.add(line.sourceId);
-      _sessionSourceErrors[line.sourceId] = reason;
+      _sessionFailedLineKeys.add(line.lineKey);
+      _sessionLineErrors[line.lineKey] = reason;
       if (currentEpisode != null) {
         _repository.markLineFailed(currentEpisode!.url);
       }
@@ -857,8 +931,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
             : 0;
         _showFailoverBanner(
           FailoverBannerState(
-            fromSourceName: prevLine.sourceName,
-            toSourceName: nextLine.sourceName,
+            fromSourceName: prevLine.displayName,
+            toSourceName: nextLine.displayName,
             reasonText: reason,
             tier: 2,
             canUndo: true,
@@ -878,6 +952,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
 
     _ready = false;
     _loading = false;
+    _resolvingWebview = false;
     _error = '当前短剧视频流暂时无法播放（$reason），请点击重试或切换其他短剧源。';
     _notify();
   }
@@ -885,7 +960,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   int? _findNextLineIndex() {
     for (var i = 0; i < _lines.length; i++) {
       if (i == _lineIndex) continue;
-      if (!_sessionFailedSourceIds.contains(_lines[i].sourceId)) return i;
+      if (!_sessionFailedLineKeys.contains(_lines[i].lineKey)) return i;
     }
     return null;
   }
@@ -988,13 +1063,16 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     _exiting = true;
     ++_generation;
     _readyGeneration = -1;
+    _resolvingWebview = false;
     _startupWatchdog?.cancel();
     _stallDetector.stop();
     _bannerAutoHideTimer?.cancel();
+    _videoSourceService.cancel();
     _notify();
     try {
       await _cancelPlayerSubs();
       await _switches.run(controls.stop);
+      await _videoSourceService.dispose();
     } catch (error) {
       KazumiLogger().w('红果短剧播放器停止失败，继续释放资源', error: error);
     }

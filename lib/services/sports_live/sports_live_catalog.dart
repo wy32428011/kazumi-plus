@@ -42,6 +42,7 @@ class SportsLiveCatalog {
   static const List<String> _brokenLogoHosts = ['livecdn.zbds.org'];
 
   static const List<String> _blockedStreamHosts = [
+    // 既有失效/纯音频源
     'live.xmcdn.com',
     'cdn.qd.je',
     '163189.xyz',
@@ -50,11 +51,37 @@ class SportsLiveCatalog {
     'kkk.888.3116598.xyz',
     'stream1.freetv.fun',
     'dassby.qqff.top',
+    // 2026-12-02 实网复测：伪 HTTP 200 地区封锁/频道不存在文本页节点
+    '69.30.245.50',
+    '74.91.26.218',
+    '192.151.150.154',
+    '63.141.230.178',
+    'api2.52tb.xyz',
+    // 2026-12-02 实网复测：TLS 握手失败或全量 404 失效节点
+    'epg.pw',
+    'php.jdshipin.com',
+    'nmglive.imfc.cn',
+    'iptv12k.com',
+    // 2026-12-02 实网复测：doms9 单场流全量 403(绑 IP/过期 Token) / 410 / 404 / TLS 中断域名
+    'khala.futvivosk.com',
+    'envivosenhd.beer',
+    'domhsd.com',
+    'fubo18.com',
+    'ftlly.com',
+    'candyshop.st',
+    'sportsbite.org',
+    'rtmpcdn.com',
+    'webcast-origin.b-cdn.net',
+    'chatgpt.hereisman.net',
+    'futbol-tv.online',
+    'mlb9.com',
   ];
 
   static const List<String> _blockedUrlPrefixes = [
     'http://121.199.48.54/live1/jsbv',
     'http://8.138.7.223/tv/migu.php',
+    'http://38.75.136.137:98/gslb/dsdqca/',
+    'http://193.47.62.',
   ];
 
   static final List<_PresetChannelRule> _presetRules = [
@@ -556,7 +583,7 @@ class SportsLiveCatalog {
         lower.contains('tv.8610000.cn') ||
         lower.contains('xhyx.gz.cn') ||
         RegExp(
-          r'^http://(?:110\.72\.|223\.112\.|58\.54\.|120\.76\.|120\.40\.|120\.238\.|183\.237\.|218\.13\.|61\.143\.|124\.228\.)',
+          r'^http://(?:110\.72\.|223\.112\.|58\.54\.|120\.76\.|120\.40\.|120\.238\.|183\.237\.|183\.129\.|183\.11\.|218\.13\.|61\.143\.|124\.228\.|124\.90\.|221\.226\.|112\.46\.|118\.122\.)',
         ).hasMatch(lower) ||
         LiveChannelNormalizer.isKnownFastCdn(url);
   }
@@ -765,12 +792,21 @@ class SportsLiveCatalog {
       final sub = src.subscription;
       if (!sub.enabled) continue;
       final isEventFeed = sub.id == 'kazumi-plus.sports-live.doms9-events';
+      final isDoms9TvFeed = sub.id == 'kazumi-plus.sports-live.doms9-tv';
 
       for (final entry in src.playlist.entries) {
         final streamUrl = _sanitizeStreamUrl(entry.url);
         if (!isPlayablePublicUrl(streamUrl)) continue;
         final isIpv6 = LivePlaylistParser.isIpv6Url(streamUrl);
         if (sub.isPreset && isIpv6) continue;
+
+        // `doms9/TV.m3u8` 混入了与 `events.m3u8` 重复的短时效 Live Events，
+        // 仅应保留其 24/7 固定国际体育台，避免关闭单场源后仍泄漏大量过期单场死链。
+        if (isDoms9TvFeed &&
+            (_eventPrefixRx.hasMatch(entry.name) ||
+                entry.group.toLowerCase().contains('live event'))) {
+          continue;
+        }
 
         late String id;
         late String displayName;

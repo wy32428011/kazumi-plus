@@ -1,0 +1,151 @@
+{
+  "api": "9",
+  "type": "shortDrama",
+  "name": "魔都短剧",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.short-drama.modu",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": [
+    "shortDrama"
+  ],
+  "useWebview": false,
+  "useNativePlayer": true,
+  "baseURL": "https://www.mdzyapi.com",
+  "referer": "https://www.mdzyapi.com/",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {
+      "method": "GET",
+      "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+      "query": {
+        "ac": "videolist",
+        "wd": "@keyword",
+        "pg": 1
+      }
+    },
+    "listPath": "$.list[*]",
+    "namePath": "$.vod_name",
+    "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {
+      "method": "GET",
+      "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+      "query": {
+        "ac": "videolist",
+        "ids": "@source"
+      }
+    },
+    "format": "delimited",
+    "roadNamesPath": "$.list[0].vod_play_from",
+    "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$",
+    "episodeSeparator": "#",
+    "fieldSeparator": "$"
+  },
+  "catalog": {
+    "channels": {
+      "shortDrama": {
+        "categoryIds": [
+          "38",
+          "42"
+        ],
+        "defaultCategoryId": "38",
+        "categoryGroups": {
+          "all": [
+            "38",
+            "42"
+          ],
+          "aiComic": [
+            "42"
+          ]
+        },
+        "categories": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+            "query": {
+              "ac": "list"
+            }
+          },
+          "listPath": "$.class[*]",
+          "fields": {
+            "id": "$.type_id",
+            "name": "$.type_name"
+          }
+        },
+        "discover": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "t": "@categoryId",
+              "pg": "@page"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_blurb",
+            "updatedAt": "$.vod_time"
+          },
+          "totalPagesPath": "$.pagecount"
+        },
+        "search": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "wd": "@keyword",
+              "pg": "@page"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_blurb",
+            "updatedAt": "$.vod_time"
+          },
+          "totalPagesPath": "$.pagecount"
+        },
+        "detail": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://www.mdzyapi.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "ids": "@source"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_content"
+          }
+        }
+      }
+    }
+  }
+}

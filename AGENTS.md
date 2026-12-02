@@ -11,7 +11,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 - **赛事直播**：独立的体育赛事直播频道（`MediaKind.sportsLive`），聚合全网高可用国内体育台、港澳台体育台、海外免费 FAST 1080p 体育台、国际一线台与全球实时单场赛事流（覆盖足球、篮球、赛车、网球、格斗搏击、台球/高尔夫等），并对接 ESPN 15 联赛公开比分赛程与央视 CNTV 体育节目单；复用 `MediaKind.live` 低延迟 `libmpv` 参数与播前竞速/播中防卡顿自动换线，独立保存在 `plus_sports_live_sources_v1` 与 `plus_sports_live_state_v1`。
 - **直播**：聚合公开 M3U/TXT 国内电视频道订阅（内置高可用 IPv4 源及可选 IPv6 源，支持自定义远程链接与本地文件导入），支持异步 XMLTV 节目单（EPG）与播中自动换线容灾；共用统一播放器并按能力隐藏进度条/倍速/快进/弹幕等点播专属入口，数据独立保存于本机 `plus_live_sources_v1` 与 `plus_live_state_v1`，不进入点播四表、规则管理或动漫 WebDAV 同步。
 - **F1**：独立的 F1 赛事直播、全场回放与赛季赛历频道（`MediaKind.f1`）。直播聚合日更/多小时自动更新的 F1 转播源池（五星体育、CCTV-5+、CCTV-5、广东体育、劲爆体育、纬来/爱尔达及国际动态源，支持自定义 M3U/直链），内置播前并发测速竞速与播中防卡顿自动换线；回放采用央视体育官方双 CDN 全场录像（正赛/排位/冲刺/集锦）为主、哔哩哔哩 F1 回放为补充，支持进度拖动、倍速与本机续播；数据独立保存于 `plus_f1_sources_v1` 与 `plus_f1_state_v1`，不进入点播四表、通用直播表、规则管理或动漫 WebDAV 同步。
-- **红果短剧**：独立的竖屏短剧频道（`MediaKind.shortDrama`），采用纯 Dart 合规双引擎——对接红果官方无签名公开实时榜单（热播榜/新剧榜/热搜榜/漫剧榜）与全网标准 443 端口公开无加密短剧全集回源池（严格剔除擦边分类）；支持自动连播下一集、手机竖屏友好比例与精确断点续播，独立保存于 `plus_short_drama_sources_v1` 与 `plus_short_drama_state_v1`。
+- **红果短剧**：独立的竖屏短剧频道（`MediaKind.shortDrama`），采用纯 Dart 合规双引擎——对接红果官方无签名公开实时榜单（热播榜/新剧榜/热搜榜/漫剧榜）与统一 `Plugin` 规则体系（支持 `supportedMediaTypes: ["shortDrama"]`，兼容标准 443 端口公开无加密 API 直链与 **XPath + WebView 网页嗅探**规则导入/导出/编辑，严格剔除擦边分类）；支持自动连播下一集、手机竖屏友好比例与精确断点续播，榜单缓存/追剧/续播状态独立保存于本机 `plus_short_drama_sources_v1` 与 `plus_short_drama_state_v1`（不进入点播四表、离线下载或动漫 WebDAV 同步）。
 
 ## 技术栈与目录结构
 

@@ -169,6 +169,9 @@ class LivePlaylistParser {
         if (attrs['http-referrer'] case final ref?) {
           pendingHeaders['Referer'] = ref;
         }
+        if (attrs['http-origin'] case final origin?) {
+          pendingHeaders['Origin'] = origin;
+        }
         continue;
       }
 
@@ -190,6 +193,8 @@ class LivePlaylistParser {
               pendingHeaders['User-Agent'] = v;
             } else if (k == 'http-referrer') {
               pendingHeaders['Referer'] = v;
+            } else if (k == 'http-origin') {
+              pendingHeaders['Origin'] = v;
             }
           }
         }
@@ -333,9 +338,68 @@ class LivePlaylistParser {
         target['User-Agent'] = v;
       } else if (lower == 'referer' || lower == 'referrer') {
         target['Referer'] = v;
+      } else if (lower == 'origin') {
+        target['Origin'] = v;
       } else {
         target[k] = v;
       }
     }
+  }
+
+  /// 合并直播播放请求头：补齐默认 `User-Agent`，并在存在 `Referer` 且缺少 `Origin`
+  /// 时自动派生标准 `Origin: scheme://host[:port]`（兼容强校验 Origin 的海外 HLS CDN）。
+  static Map<String, String> buildPlaybackHeaders(
+    Map<String, String> raw, {
+    required String fallbackUserAgent,
+  }) {
+    final merged = <String, String>{};
+    var hasUserAgent = false;
+    var hasOrigin = false;
+    String? referer;
+
+    raw.forEach((k, v) {
+      final key = k.trim();
+      final val = v.trim();
+      if (key.isEmpty || val.isEmpty) return;
+      final lower = key.toLowerCase();
+      if (lower == 'user-agent') {
+        hasUserAgent = true;
+        merged['User-Agent'] = val;
+      } else if (lower == 'referer' || lower == 'referrer') {
+        referer = val;
+        merged['Referer'] = val;
+      } else if (lower == 'origin') {
+        hasOrigin = true;
+        merged['Origin'] = val;
+      } else {
+        merged[key] = val;
+      }
+    });
+
+    if (!hasUserAgent && fallbackUserAgent.trim().isNotEmpty) {
+      merged['User-Agent'] = fallbackUserAgent;
+    }
+
+    if (!hasOrigin && referer != null) {
+      final refUri = Uri.tryParse(referer!);
+      if (refUri != null &&
+          (refUri.scheme == 'http' || refUri.scheme == 'https') &&
+          refUri.host.isNotEmpty) {
+        final isDefaultPort =
+            !refUri.hasPort ||
+            (refUri.scheme == 'http' && refUri.port == 80) ||
+            (refUri.scheme == 'https' && refUri.port == 443);
+        final hostDisplay =
+            refUri.host.contains(':') && !refUri.host.startsWith('[')
+                ? '[${refUri.host}]'
+                : refUri.host;
+        merged['Origin'] =
+            isDefaultPort
+                ? '${refUri.scheme}://$hostDisplay'
+                : '${refUri.scheme}://$hostDisplay:${refUri.port}';
+      }
+    }
+
+    return merged;
   }
 }

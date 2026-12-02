@@ -48,14 +48,14 @@ class SportsLiveRepository extends ChangeNotifier {
     ),
     LiveSubscription(
       id: 'kazumi-plus.sports-live.vbskycn',
-      name: '央视 50fps 备源 (vbskycn)',
+      name: '央视 50fps 备源 (vbskycn · 可选)',
       url: 'https://cdn.jsdelivr.net/gh/vbskycn/iptv@master/tv/iptv4.m3u',
       fallbackUrls: [
         'https://fastly.jsdelivr.net/gh/vbskycn/iptv@master/tv/iptv4.m3u',
         'https://raw.githubusercontent.com/vbskycn/iptv/master/tv/iptv4.m3u',
       ],
       format: LivePlaylistFormat.m3u,
-      enabled: true,
+      enabled: false,
       isPreset: true,
       requiresIpv6: false,
       priority: 2,
@@ -90,14 +90,14 @@ class SportsLiveRepository extends ChangeNotifier {
     ),
     LiveSubscription(
       id: 'kazumi-plus.sports-live.doms9-events',
-      name: '全球实时单场赛事流 (doms9)',
-      url: 'https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/events.m3u8',
+      name: '全球实时单场赛事流 (doms9 · 可选)',
+      url: 'https://raw.githubusercontent.com/doms9/iptv/default/M3U8/events.m3u8',
       fallbackUrls: [
+        'https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/events.m3u8',
         'https://fastly.jsdelivr.net/gh/doms9/iptv@default/M3U8/events.m3u8',
-        'https://raw.githubusercontent.com/doms9/iptv/default/M3U8/events.m3u8',
       ],
       format: LivePlaylistFormat.m3u,
-      enabled: true,
+      enabled: false,
       isPreset: true,
       requiresIpv6: false,
       priority: 5,
@@ -105,10 +105,10 @@ class SportsLiveRepository extends ChangeNotifier {
     LiveSubscription(
       id: 'kazumi-plus.sports-live.doms9-tv',
       name: '国际一线体育频道 (doms9)',
-      url: 'https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/TV.m3u8',
+      url: 'https://raw.githubusercontent.com/doms9/iptv/default/M3U8/TV.m3u8',
       fallbackUrls: [
+        'https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/TV.m3u8',
         'https://fastly.jsdelivr.net/gh/doms9/iptv@default/M3U8/TV.m3u8',
-        'https://raw.githubusercontent.com/doms9/iptv/default/M3U8/TV.m3u8',
       ],
       format: LivePlaylistFormat.m3u,
       enabled: true,

@@ -12,6 +12,7 @@ import 'package:kazumi/pages/player/player_presentation_context.dart';
 import 'package:kazumi/pages/video/video_fullscreen_controller.dart';
 import 'package:kazumi/services/live/live_channel_normalizer.dart';
 import 'package:kazumi/services/live/live_epg_service.dart';
+import 'package:kazumi/services/live/live_playlist_parser.dart';
 import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/live/live_source_service.dart';
 import 'package:kazumi/services/live/live_stall_detector.dart';
@@ -19,6 +20,7 @@ import 'package:kazumi/services/live/live_stream_prober.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/media/failover_controller.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/platform/display_mode_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
@@ -572,11 +574,14 @@ class LivePlaybackSession extends PlayerPresentationContext
         _notify();
         final raceIndices = _raceCandidateIndices(channel.lines);
         if (raceIndices.length > 1) {
+          final extendedRace = channel.lines.any(
+            (l) => ProxyRoutingService.describeRouteForUrl(l.url).usesAnyProxy,
+          );
           final race = await _prober.raceCandidates(
             channel.lines,
             candidateIndices: raceIndices,
             maxCandidates: 6,
-            overallTimeout: const Duration(milliseconds: 2400),
+            overallTimeout: Duration(milliseconds: extendedRace ? 5000 : 3000),
             onResult: (res) {
               _repository.recordLineProbe(
                 res.url,
@@ -602,21 +607,25 @@ class LivePlaybackSession extends PlayerPresentationContext
       _lineStartedAt = DateTime.now();
       _notify();
 
-      _startupWatchdog = Timer(const Duration(seconds: 7), () {
+      final isProxied = ProxyRoutingService.describeRouteForUrl(
+        line.url,
+      ).usesAnyProxy;
+      final watchdogSeconds = isProxied ? 15 : 9;
+      _startupWatchdog = Timer(Duration(seconds: watchdogSeconds), () {
         if (!_isCurrent(generation) || _ready) return;
         _handleLineFailure(
           generation,
-          '连接超时（7 秒未出画）',
+          '连接超时（$watchdogSeconds 秒未出画）',
           allowAutoFailover: _autoFailoverEnabled,
         );
       });
 
       final uri = Uri.tryParse(line.url);
       final isHls = uri?.path.toLowerCase().endsWith('.m3u8') == true;
-      final headers = <String, String>{
-        'User-Agent': getRandomUA(),
-        ...line.headers,
-      };
+      final headers = LivePlaylistParser.buildPlaybackHeaders(
+        line.headers,
+        fallbackUserAgent: getRandomUA(),
+      );
 
       try {
         final initialized = await controls.initialize(

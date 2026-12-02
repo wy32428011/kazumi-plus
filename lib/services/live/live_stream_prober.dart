@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:kazumi/modules/live/live_models.dart';
+import 'package:kazumi/services/live/live_playlist_parser.dart';
 import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/utils/http_headers.dart';
 
@@ -275,14 +276,28 @@ class LiveStreamProber {
     );
 
     if (!headText.contains('#EXTM3U')) {
+      final invalidReason = detectNonMediaPayload(
+        sample.bytes,
+        mimeType: first.response.headers.contentType?.mimeType,
+        headText: headText,
+      );
+      if (invalidReason != null) {
+        return LiveLineProbeResult(
+          url: initialUri.toString(),
+          reachable: false,
+          ttfbMs: ttfbMs,
+          throughputKbps: 0,
+          probedAt: DateTime.now(),
+          errorReason: invalidReason,
+        );
+      }
       final kbps = _calcKbps(sample.bytes.length, sample.elapsedMs);
       return LiveLineProbeResult(
         url: initialUri.toString(),
-        reachable: sample.bytes.isNotEmpty,
+        reachable: true,
         ttfbMs: ttfbMs,
         throughputKbps: kbps,
         probedAt: DateTime.now(),
-        errorReason: sample.bytes.isEmpty ? '空响应流' : '',
       );
     }
 
@@ -350,15 +365,102 @@ class LiveStreamProber {
       window: maxSampleWindow,
       peekPlaylistOnly: false,
     );
+    final segInvalidReason = detectNonMediaPayload(
+      segSample.bytes,
+      mimeType: segOpen.response.headers.contentType?.mimeType,
+    );
+    if (segInvalidReason != null) {
+      return LiveLineProbeResult(
+        url: initialUri.toString(),
+        reachable: false,
+        ttfbMs: ttfbMs,
+        throughputKbps: 0,
+        probedAt: DateTime.now(),
+        errorReason: '分片$segInvalidReason',
+      );
+    }
     final kbps = _calcKbps(segSample.bytes.length, segSample.elapsedMs);
     return LiveLineProbeResult(
       url: initialUri.toString(),
-      reachable: segSample.bytes.isNotEmpty,
+      reachable: true,
       ttfbMs: ttfbMs,
       throughputKbps: kbps,
       probedAt: DateTime.now(),
-      errorReason: segSample.bytes.isEmpty ? '分片为空' : '',
     );
+  }
+
+  /// 识别伪 HTTP 200 错误页/地区限制纯文本响应，避免测速误把 40 字节错误页当成可播流。
+  static String? detectNonMediaPayload(
+    List<int> bytes, {
+    String? mimeType,
+    String? headText,
+  }) {
+    if (bytes.isEmpty) return '空响应流';
+
+    final mime = (mimeType ?? '').trim().toLowerCase();
+    if (mime == 'text/html' ||
+        mime == 'application/xhtml+xml' ||
+        mime == 'application/json' ||
+        mime == 'application/xml' ||
+        mime == 'text/xml' ||
+        mime == 'application/javascript' ||
+        mime == 'text/javascript') {
+      return '非媒体响应 ($mime)';
+    }
+
+    if (bytes.length < 4096) {
+      final decoded =
+          headText ??
+          utf8.decode(bytes, allowMalformed: true);
+      final trimmed = decoded.trimLeft().toLowerCase();
+      if (trimmed.startsWith('<!doctype') ||
+          trimmed.startsWith('<html') ||
+          trimmed.startsWith('<?xml') ||
+          trimmed.startsWith('{') ||
+          trimmed.startsWith('[')) {
+        return '非媒体文本响应';
+      }
+      if (trimmed.contains('not available in your area') ||
+          trimmed.contains('channel is not exist') ||
+          trimmed.contains('does not exist') ||
+          trimmed.contains('access denied') ||
+          trimmed.contains('invalid token') ||
+          trimmed.contains('geo-block') ||
+          trimmed.contains('geoblock') ||
+          trimmed.contains('forbidden') ||
+          trimmed.contains('unauthorized')) {
+        return '源站返回地区限制或失效提示';
+      }
+      if (mime == 'text/plain') {
+        return '非媒体纯文本响应';
+      }
+      if (bytes.length < 512 && !_hasKnownMediaSignature(bytes)) {
+        return '无效短响应 (${bytes.length}B)';
+      }
+    }
+
+    return null;
+  }
+
+  static bool _hasKnownMediaSignature(List<int> bytes) {
+    if (bytes.isEmpty) return false;
+    // MPEG-TS sync byte 0x47
+    if (bytes[0] == 0x47) return true;
+    // FLV header "FLV"
+    if (bytes.length >= 3 &&
+        bytes[0] == 0x46 &&
+        bytes[1] == 0x4C &&
+        bytes[2] == 0x56) {
+      return true;
+    }
+    // ISO BMFF / fMP4 ("ftyp", "moof", "styp") at offset 4
+    if (bytes.length >= 8) {
+      final box = String.fromCharCodes(bytes.sublist(4, 8));
+      if (box == 'ftyp' || box == 'moof' || box == 'styp') {
+        return true;
+      }
+    }
+    return false;
   }
 
   static bool _looksLikePlaylistHeader(Uri uri, String? mime) {
@@ -531,14 +633,10 @@ class LiveStreamProber {
   }
 
   static Map<String, String> _effectiveHeaders(Map<String, String> raw) {
-    final merged = <String, String>{};
-    raw.forEach((k, v) {
-      if (k.trim().isNotEmpty && v.trim().isNotEmpty) {
-        merged[k] = v;
-      }
-    });
-    merged.putIfAbsent('User-Agent', getRandomUA);
-    return merged;
+    return LivePlaylistParser.buildPlaybackHeaders(
+      raw,
+      fallbackUserAgent: getRandomUA(),
+    );
   }
 
   static HttpClient _createClient({

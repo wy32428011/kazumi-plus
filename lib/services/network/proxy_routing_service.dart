@@ -84,6 +84,18 @@ class ProxyRoutingService {
 
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
+  /// 2026-12-02 实网核验可用的海外一线/FAST 体育频道域名预设（供「按地址规则转发」一键导入）。
+  static const List<String> overseasSportsProxyRules = [
+    '*.amagi.tv',
+    '*.cloudfront.net',
+    '*.streamlock.net',
+    'stream.bottledesk.net',
+    'cdnlivetv.tv',
+    'tvsen6.aynaott.com',
+    '85.237.89.160:9590',
+    '23.237.104.106:8080',
+  ];
+
   /// 安全读取当前代理配置快照（单测未初始化 Hive 时回退为禁用态）。
   static ProxyRoutingSnapshot readSnapshot() {
     try {

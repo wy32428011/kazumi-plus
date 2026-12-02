@@ -515,10 +515,10 @@ abstract class _PlayerPlaybackController with Store {
         return await _discardIfNotCurrent(candidate);
       }
 
-      // 覆盖 media_kit 默认过短的 5 秒硬编码超时；直播缩短至 8 秒加速坏线切出，点播保持 20 秒。
+      // 覆盖 media_kit 默认过短的 5 秒硬编码超时；直播放宽至 15 秒兼容海外/代理流起播（国内坏线由上层看门狗快速切出），点播保持 20 秒。
       await pp.setProperty(
         "network-timeout",
-        isLive ? "8" : _defaultNetworkTimeout,
+        isLive ? "15" : _defaultNetworkTimeout,
       );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);

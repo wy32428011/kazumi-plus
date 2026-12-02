@@ -15,8 +15,14 @@ enum MediaKind {
   const MediaKind(this.label);
   final String label;
 
-  /// 点播频道集合（不含直播、赛事直播、F1 与红果短剧）；规则配置、追番片单、下载与点播健康页只消费此集合。
+  /// 点播频道集合（不含直播、赛事直播、F1 与红果短剧）；追番片单、下载与点播健康页只消费此集合。
   static const List<MediaKind> vodValues = [anime, tv, movie, sports];
+
+  /// 统一规则系统支持的内容频道（点播四频道 + 红果短剧）；规则校验、管理与编辑器消费此集合。
+  static const List<MediaKind> ruleSupportedValues = [
+    ...vodValues,
+    shortDrama,
+  ];
 
   static final names = Set<String>.unmodifiable(
     values.map((kind) => kind.name),
@@ -24,6 +30,10 @@ enum MediaKind {
 
   static final vodNames = Set<String>.unmodifiable(
     vodValues.map((kind) => kind.name),
+  );
+
+  static final ruleSupportedNames = Set<String>.unmodifiable(
+    ruleSupportedValues.map((kind) => kind.name),
   );
 
   bool get isLive => this == MediaKind.live;

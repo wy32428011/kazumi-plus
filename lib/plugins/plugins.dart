@@ -180,6 +180,38 @@ class Plugin {
     );
   }
 
+  /// 红果短剧 XPath + 网页嗅探播放规则模板（与动漫规则结构一致，可直接按剧名回源并自动通过 WebView 嗅探播放页流地址）。
+  factory Plugin.fromShortDramaXPathTemplate() {
+    return Plugin(
+      api: ApiEndpoints.apiLevel.toString(),
+      type: MediaKind.shortDrama.name,
+      name: '',
+      version: '1.0.0',
+      supportedMediaTypes: [MediaKind.shortDrama.name],
+      muliSources: true,
+      useWebview: true,
+      useNativePlayer: true,
+      usePost: false,
+      useLegacyParser: false,
+      adBlocker: true,
+      userAgent: '',
+      baseUrl: 'https://example.com',
+      searchURL: 'https://example.com/vodsearch/-------------.html?wd=@keyword',
+      searchList: "//div[contains(@class,'module-search-item')]",
+      searchName: './/h3/a',
+      searchResult: './/h3/a',
+      chapterRoads: "//div[contains(@class,'module-play-list')]",
+      chapterRoadName: '',
+      chapterResult: './/a',
+      referer: 'https://example.com/',
+      searchMode: RuleMode.xpath,
+      chapterMode: RuleMode.xpath,
+      searchApiConfig: ApiSearchConfig(),
+      chapterApiConfig: ApiChapterConfig(),
+      antiCrawlerConfig: AntiCrawlerConfig.empty(),
+    );
+  }
+
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'api': api,
@@ -230,11 +262,13 @@ class Plugin {
   /// 为资料请求暴露不可变快照，沿用同一 Cookie 与取消机制。
   RuleExecutionConfig get executionConfig => _executionConfig;
 
-  /// 导入与编辑共用校验，旧动漫规则没有资料块时保持原有行为。
+  /// 导入与编辑共用校验，旧动漫规则及极简 XPath 短剧规则没有资料块时保持原有行为。
   void validateCatalog() {
     if (supportedMediaTypes.isEmpty ||
-        !MediaKind.vodNames.containsAll(supportedMediaTypes)) {
-      throw FormatException('支持类型必须是 ${MediaKind.vodNames.join('、')} 之一');
+        !MediaKind.ruleSupportedNames.containsAll(supportedMediaTypes)) {
+      throw FormatException(
+        '支持类型必须是 ${MediaKind.ruleSupportedNames.join('、')} 之一',
+      );
     }
     if (catalog == null) return;
     if (ruleId.trim().isEmpty || plusSchemaVersion != 1) {

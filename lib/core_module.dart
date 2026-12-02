@@ -99,14 +99,17 @@ final coreModule = createModule(
         (SportsLiveRepository repo) =>
             SportsLiveScheduleService(repository: repo),
       )
-      // Hongguo Short Drama channel services (isolated local storage).
+      // Hongguo Short Drama channel services (isolated local storage; playback rules unified in PluginsController).
       ..addInstance<ShortDramaRepository>(ShortDramaRepository.instance)
       ..addSingleton<HongguoCatalogService>(
         (ShortDramaRepository repo) => HongguoCatalogService(repository: repo),
       )
       ..addSingleton<ShortDramaSourceService>(
-        (ShortDramaRepository repo) =>
-            ShortDramaSourceService(repository: repo),
+        (ShortDramaRepository repo, PluginsController plugins) =>
+            ShortDramaSourceService(
+              repository: repo,
+              pluginsController: plugins,
+            ),
       );
   },
 );

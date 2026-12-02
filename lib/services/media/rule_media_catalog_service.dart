@@ -120,7 +120,7 @@ class RuleMediaProvider implements MediaProvider {
   String get ruleId => plugin.ruleId;
 
   @override
-  List<MediaKind> get supportedKinds => MediaKind.vodValues
+  List<MediaKind> get supportedKinds => MediaKind.ruleSupportedValues
       .where(
         (kind) =>
             plugin.supportedMediaTypes.contains(kind.name) &&
@@ -909,7 +909,17 @@ class RuleMediaProvider implements MediaProvider {
     Map<String, Object?> row,
     String expectedDetailSource,
   ) {
-    final parsedSource = _absoluteUrl(_text(row['source']));
+    final rawSource = _text(row['source']);
+    if (rawSource.isEmpty) return row;
+    // 部分标准 HTML 详情页无 canonical 链接，仅在评分等节点暴露站内数字 ID；
+    // 若该 ID 与请求详情 URL 中的路径编号完全匹配，则沿用原详情入口 URL。
+    if (RegExp(r'^\d+$').hasMatch(rawSource) &&
+        RegExp(
+          '(^|[^\\d])${RegExp.escape(rawSource)}([^\\d]|\$)',
+        ).hasMatch(expectedDetailSource)) {
+      return {...row, 'source': expectedDetailSource};
+    }
+    final parsedSource = _absoluteUrl(rawSource);
     if (parsedSource.isEmpty || parsedSource == expectedDetailSource) {
       return row;
     }

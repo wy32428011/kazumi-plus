@@ -72,5 +72,35 @@ https://v4.example.com/cctv1.m3u8
       );
       expect(withMulticast.entries, hasLength(3));
     });
+
+    test('支持 #EXTVLCOPT:http-origin 与基于 Referer 自动派生 Origin 请求头', () {
+      const m3u = '''
+#EXTM3U
+#EXTINF:-1 group-title="Sports",ESPN
+#EXTVLCOPT:http-referrer=https://play.example.org/watch/1
+#EXTVLCOPT:http-origin=https://custom.origin.org
+https://cdn.example.org/espn.m3u8
+#EXTINF:-1 group-title="Sports",Sky Sports
+#EXTVLCOPT:http-referrer=https://ref.example.net:8443/live
+https://cdn.example.net/sky.m3u8
+''';
+      final parsed = LivePlaylistParser.parse(m3u);
+      expect(parsed.entries, hasLength(2));
+      expect(parsed.entries[0].headers['Origin'], 'https://custom.origin.org');
+
+      final explicitHeaders = LivePlaylistParser.buildPlaybackHeaders(
+        parsed.entries[0].headers,
+        fallbackUserAgent: 'FallbackUA/1.0',
+      );
+      expect(explicitHeaders['User-Agent'], 'FallbackUA/1.0');
+      expect(explicitHeaders['Origin'], 'https://custom.origin.org');
+
+      final derivedHeaders = LivePlaylistParser.buildPlaybackHeaders(
+        parsed.entries[1].headers,
+        fallbackUserAgent: 'FallbackUA/1.0',
+      );
+      expect(derivedHeaders['Referer'], 'https://ref.example.net:8443/live');
+      expect(derivedHeaders['Origin'], 'https://ref.example.net:8443');
+    });
   });
 }

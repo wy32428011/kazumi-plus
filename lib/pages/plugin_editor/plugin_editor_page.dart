@@ -32,6 +32,8 @@ abstract final class _RuleEditorText {
   static const formatNested = '嵌套 JSON';
   static const formatDelimited = '分隔字符串';
 
+  static const webviewSniff = '网页嗅探播放';
+  static const webviewSniffDesc = '当选集返回网页播放页链接（非 .m3u8/.mp4 直链）时启用 WebView 自动嗅探视频流';
   static const legacyParser = '简易解析';
   static const legacyParserDesc = '使用简易解析器而不是现代解析器';
   static const adBlocker = '广告过滤';
@@ -665,7 +667,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final kind in MediaKind.vodValues)
+            for (final kind in MediaKind.ruleSupportedValues)
               FilterChip(
                 label: Text(kind.label),
                 selected: _supportedMediaTypes.contains(kind.name),
@@ -689,8 +691,8 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           label: '资料配置 JSON（catalog）',
           maxLines: 20,
           helper:
-              '留空可保留原动漫规则。channels 按 ${MediaKind.vodValues.map((kind) => kind.name).join('/')} 区分频道。'
-              '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「暴风影视」的配置。',
+              '留空可保留原动漫规则或极简 XPath 嗅探短剧规则（勾选「红果短剧」后按剧名回源播放）。channels 按 ${MediaKind.ruleSupportedValues.map((kind) => kind.name).join('/')} 区分频道。'
+              '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「魔都短剧」「暴风影视」的配置。',
         ),
       ],
     ),
@@ -705,6 +707,13 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const EditorSubheader(label: _RuleEditorText.groupBehavior),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(_RuleEditorText.webviewSniff),
+            subtitle: const Text(_RuleEditorText.webviewSniffDesc),
+            value: _useWebview,
+            onChanged: (value) => setState(() => _useWebview = value),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text(_RuleEditorText.legacyParser),

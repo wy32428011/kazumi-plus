@@ -243,6 +243,29 @@ class _ProxyRulesPageState extends State<ProxyRulesPage> {
     }
   }
 
+  Future<void> _importOverseasSportsPreset() async {
+    final before = ProxyRoutingService.readRulesMatcher().rules;
+    final beforeSet = {for (final r in before) r.normalized};
+    final toAdd = <ProxyRule>[];
+    for (final raw in ProxyRoutingService.overseasSportsProxyRules) {
+      final parsed = ProxyRule.tryParse(raw);
+      if (parsed != null && !beforeSet.contains(parsed.normalized)) {
+        toAdd.add(parsed);
+      }
+    }
+    if (toAdd.isEmpty) {
+      KazumiDialog.showToast(message: '常用海外体育台代理规则均已在列表中');
+      return;
+    }
+    await ProxyRoutingService.saveRules([...before, ...toAdd]);
+    if (mounted) {
+      KazumiDialog.showToast(
+        message: '已导入 ${toAdd.length} 条海外体育台代理规则',
+      );
+      setState(() {});
+    }
+  }
+
   Future<void> _enableRuleRoutingNow() async {
     final ok = await ProxyRoutingService.enableWithMode(ProxyRoutingMode.rules);
     if (!mounted) return;
@@ -368,6 +391,21 @@ class _ProxyRulesPageState extends State<ProxyRulesPage> {
                             style: textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.sports_soccer_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('一键导入常用海外体育台规则'),
+                                onPressed: _importOverseasSportsPreset,
+                              ),
+                            ],
                           ),
                         ],
                       ),

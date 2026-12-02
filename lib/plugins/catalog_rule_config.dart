@@ -85,6 +85,8 @@ class CatalogChannel {
     required this.search,
     required this.detail,
     this.curatedWorks,
+    this.categoryGroups,
+    this.isStandardPort = true,
   });
 
   final List<String> categoryIds;
@@ -92,6 +94,12 @@ class CatalogChannel {
 
   /// 单页精选作品的站内编号与本地搜索标签；缺省时仍使用源站目录与搜索。
   final Map<String, List<String>>? curatedWorks;
+
+  /// 可选题材分组映射（例如短剧频道的 `urban` / `costume` / `aiComic` -> 白名单分类编号列表）。
+  final Map<String, List<String>>? categoryGroups;
+
+  /// 全链路（API + M3U8 + 分片）是否走标准 80/443 端口；仅用于排序偏好提示。
+  final bool isStandardPort;
 
   final CatalogOperation categories;
   final CatalogOperation discover;
@@ -108,6 +116,10 @@ class CatalogChannel {
       curatedWorks: json.containsKey('curatedWorks')
           ? _parseCuratedWorks(json['curatedWorks'])
           : null,
+      categoryGroups: json.containsKey('categoryGroups')
+          ? _parseCategoryGroups(json['categoryGroups'])
+          : null,
+      isStandardPort: json['isStandardPort'] as bool? ?? true,
       categories: CatalogOperation.fromJson(json['categories']),
       discover: CatalogOperation.fromJson(json['discover']),
       search: CatalogOperation.fromJson(json['search']),
@@ -119,6 +131,9 @@ class CatalogChannel {
     'categoryIds': categoryIds,
     'defaultCategoryId': defaultCategoryId,
     if (curatedWorks != null) 'curatedWorks': curatedWorks,
+    if (categoryGroups != null && categoryGroups!.isNotEmpty)
+      'categoryGroups': categoryGroups,
+    if (!isStandardPort) 'isStandardPort': false,
     'categories': categories.toJson(),
     'discover': discover.toJson(),
     'search': search.toJson(),
@@ -162,6 +177,30 @@ Map<String, List<String>> _parseCuratedWorks(Object? value) {
     works[id] = List.unmodifiable(tags.cast<String>().map((tag) => tag.trim()));
   }
   return Map.unmodifiable(works);
+}
+
+Map<String, List<String>> _parseCategoryGroups(Object? value) {
+  if (value is! Map) {
+    throw const FormatException('categoryGroups 必须是题材名到分类编号列表的对象');
+  }
+  final groups = <String, List<String>>{};
+  for (final entry in value.entries) {
+    final key = entry.key;
+    final ids = entry.value;
+    if (key is! String || key.trim().isEmpty) continue;
+    if (ids is! List) {
+      throw FormatException('categoryGroups[$key] 必须是分类编号列表');
+    }
+    final normalized = [
+      for (final id in ids)
+        if (id != null && id.toString().trim().isNotEmpty)
+          id.toString().trim(),
+    ];
+    if (normalized.isNotEmpty) {
+      groups[key.trim()] = List.unmodifiable(normalized);
+    }
+  }
+  return Map.unmodifiable(groups);
 }
 
 Map<String, dynamic> _map(Object? value) => value is Map

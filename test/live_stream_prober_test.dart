@@ -70,6 +70,36 @@ void main() {
           await req.response.close();
           return;
         }
+        if (path == '/geo_block.m3u8') {
+          req.response
+            ..statusCode = 200
+            ..headers.contentType = ContentType.html
+            ..write('the content is not available in your area');
+          await req.response.close();
+          return;
+        }
+        if (path == '/short_junk.m3u8') {
+          req.response
+            ..statusCode = 200
+            ..write('not exist');
+          await req.response.close();
+          return;
+        }
+        if (path == '/require_origin.m3u8') {
+          if (req.headers.value('origin') != 'https://player.example.com') {
+            req.response.statusCode = 403;
+            await req.response.close();
+            return;
+          }
+          req.response
+            ..headers.contentType = ContentType(
+              'application',
+              'vnd.apple.mpegurl',
+            )
+            ..write('#EXTM3U\n#EXTINF:4.0,\n$baseUrl/fast_seg.ts\n');
+          await req.response.close();
+          return;
+        }
         req.response.statusCode = 404;
         await req.response.close();
       });
@@ -150,6 +180,45 @@ void main() {
       );
       expect(failed.reachable, isFalse);
       expect(failed.errorReason, contains('503'));
+    });
+
+    test('过滤伪 HTTP 200 地区限制与短错误文本页，并为带 Referer 线路自动补齐 Origin', () async {
+      final prober = LiveStreamProber();
+
+      final geoBlock = await prober.probeLine(
+        LiveStreamLine(
+          id: 'geo',
+          url: '$baseUrl/geo_block.m3u8',
+          subscriptionId: 's',
+          subscriptionName: '地区封锁假200',
+          rawTitle: 'CCTV5',
+        ),
+      );
+      expect(geoBlock.reachable, isFalse);
+
+      final shortJunk = await prober.probeLine(
+        LiveStreamLine(
+          id: 'junk',
+          url: '$baseUrl/short_junk.m3u8',
+          subscriptionId: 's',
+          subscriptionName: '短错误文本',
+          rawTitle: 'CCTV5',
+        ),
+      );
+      expect(shortJunk.reachable, isFalse);
+
+      final withDerivedOrigin = await prober.probeLine(
+        LiveStreamLine(
+          id: 'origin',
+          url: '$baseUrl/require_origin.m3u8',
+          subscriptionId: 's',
+          subscriptionName: '需Origin流',
+          rawTitle: 'ESPN',
+          headers: const {'Referer': 'https://player.example.com/live/1'},
+        ),
+      );
+      expect(withDerivedOrigin.reachable, isTrue);
+      expect(withDerivedOrigin.throughputKbps, greaterThan(500));
     });
   });
 }

@@ -1,0 +1,176 @@
+{
+  "api": "9",
+  "type": "shortDrama",
+  "name": "360 短剧（分钟更新）",
+  "version": "1.0.0",
+  "ruleId": "kazumi-plus.short-drama.zy360",
+  "plusSchemaVersion": 1,
+  "supportedMediaTypes": [
+    "shortDrama"
+  ],
+  "useWebview": false,
+  "useNativePlayer": true,
+  "baseURL": "https://360zy.com",
+  "referer": "https://360zy.com/",
+  "searchMode": "api",
+  "searchApiConfig": {
+    "request": {
+      "method": "GET",
+      "url": "https://360zy.com/api.php/provide/vod/",
+      "query": {
+        "ac": "videolist",
+        "wd": "@keyword",
+        "pg": 1
+      }
+    },
+    "listPath": "$.list[*]",
+    "namePath": "$.vod_name",
+    "sourcePath": "$.vod_id"
+  },
+  "chapterMode": "api",
+  "chapterApiConfig": {
+    "request": {
+      "method": "GET",
+      "url": "https://360zy.com/api.php/provide/vod/",
+      "query": {
+        "ac": "videolist",
+        "ids": "@source"
+      }
+    },
+    "format": "delimited",
+    "roadNamesPath": "$.list[0].vod_play_from",
+    "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadSeparator": "$$$",
+    "episodeSeparator": "#",
+    "fieldSeparator": "$"
+  },
+  "catalog": {
+    "channels": {
+      "shortDrama": {
+        "categoryIds": [
+          "46",
+          "47",
+          "48",
+          "49",
+          "50",
+          "51",
+          "52",
+          "53"
+        ],
+        "defaultCategoryId": "46",
+        "categoryGroups": {
+          "all": [
+            "46",
+            "47",
+            "51",
+            "52"
+          ],
+          "twist": [
+            "46",
+            "51",
+            "53"
+          ],
+          "urban": [
+            "47"
+          ],
+          "suspense": [
+            "48"
+          ],
+          "timeTravel": [
+            "49"
+          ],
+          "costume": [
+            "50"
+          ],
+          "romance": [
+            "52"
+          ]
+        },
+        "categories": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://360zy.com/api.php/provide/vod/",
+            "query": {
+              "ac": "list"
+            }
+          },
+          "listPath": "$.class[*]",
+          "fields": {
+            "id": "$.type_id",
+            "name": "$.type_name"
+          }
+        },
+        "discover": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://360zy.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "t": "@categoryId",
+              "pg": "@page"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_blurb",
+            "updatedAt": "$.vod_time"
+          },
+          "totalPagesPath": "$.pagecount"
+        },
+        "search": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://360zy.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "wd": "@keyword",
+              "pg": "@page"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_blurb",
+            "updatedAt": "$.vod_time"
+          },
+          "totalPagesPath": "$.pagecount"
+        },
+        "detail": {
+          "mode": "api",
+          "request": {
+            "method": "GET",
+            "url": "https://360zy.com/api.php/provide/vod/",
+            "query": {
+              "ac": "videolist",
+              "ids": "@source"
+            }
+          },
+          "listPath": "$.list[*]",
+          "fields": {
+            "id": "$.vod_id",
+            "title": "$.vod_name",
+            "source": "$.vod_id",
+            "poster": "$.vod_pic",
+            "categoryId": "$.type_id",
+            "status": "$.vod_remarks",
+            "description": "$.vod_content"
+          }
+        }
+      }
+    }
+  }
+}

@@ -111,7 +111,7 @@ void main() {
   });
 
   group('SportsLiveRepository 独立存储与增量预置', () {
-    test('首次增量安装 8 份预置源（7 启用 + 1 默认关闭），尊重停用与删除不自动恢复', () async {
+    test('首次增量安装 8 份预置源（5 启用 + 3 可选默认关闭），尊重停用与删除不自动恢复', () async {
       final repo = SportsLiveRepository(
         sourcesBox: sourcesBox,
         stateBox: stateBox,
@@ -119,10 +119,17 @@ void main() {
       await repo.init(forceReinit: true);
 
       expect(repo.subscriptions, hasLength(8));
-      final iptvOrg = repo.subscriptions.firstWhere(
-        (s) => s.id == 'kazumi-plus.sports-live.iptv-org',
-      );
-      expect(iptvOrg.enabled, isFalse);
+      expect(repo.subscriptions.where((s) => s.enabled), hasLength(5));
+      for (final optionalId in [
+        'kazumi-plus.sports-live.vbskycn',
+        'kazumi-plus.sports-live.doms9-events',
+        'kazumi-plus.sports-live.iptv-org',
+      ]) {
+        expect(
+          repo.subscriptions.firstWhere((s) => s.id == optionalId).enabled,
+          isFalse,
+        );
+      }
 
       await repo.setSubscriptionEnabled(
         'kazumi-plus.sports-live.bestfan',
@@ -183,12 +190,14 @@ void main() {
 
       final eventsPlaylist = LivePlaylistParser.parse('''
 #EXTM3U
-#EXTINF:-1 group-title="Live Events",[NBA] Atlanta Hawks vs. Miami Heat 1 (SPRTSBITE)
-https://sportsbite.org/selfhost/cdn/s-1.m3u8
-#EXTINF:-1 group-title="Live Events",[NBA] Atlanta Hawks vs. Miami Heat 2 (SPRTSBITE)
-https://sportsbite.org/selfhost/cdn/s-2.m3u8
-#EXTINF:-1 group-title="Live Events",[Premier League] Arsenal vs. Chelsea 1 (SPRTSBITE)
-https://sportsbite.org/selfhost/cdn/s-3.m3u8
+#EXTINF:-1 group-title="Live Events",[NBA] Atlanta Hawks vs. Miami Heat 1 (SPRTSPASS)
+https://live.kinescopecdn.net/s-1.m3u8
+#EXTINF:-1 group-title="Live Events",[NBA] Atlanta Hawks vs. Miami Heat 2 (SPRTSPASS)
+https://live.kinescopecdn.net/s-2.m3u8
+#EXTINF:-1 group-title="Live Events",[Premier League] Arsenal vs. Chelsea 1 (SPRTSPASS)
+https://live.kinescopecdn.net/s-3.m3u8
+#EXTINF:-1 group-title="Live Events",[NBA] Dead Stream (SPRTSBITE)
+https://sportsbite.org/selfhost/cdn/dead.m3u8
 #EXTINF:-1 group-title="Other",Bad Dash
 https://cdn.example/cenc.mpd
 ''');
@@ -281,6 +290,69 @@ http://[2409:8087::1]/live/sport.m3u8
       );
       expect(matched.first.channel.id, nbaEv.channel.id);
       expect(matched.any((e) => e.channel.id == 'sl-espn'), isTrue);
+      // 屏蔽列表中的失效单场域名（sportsbite.org）不得进入聚合结果
+      expect(
+        aggregated.any((e) => e.channel.name.contains('Dead Stream')),
+        isFalse,
+      );
+    });
+
+    test('隔离 doms9-tv 重复混入的单场流并过滤伪 200 地区限制与 TLS 坏域', () {
+      const domsTvSub = LiveSubscription(
+        id: 'kazumi-plus.sports-live.doms9-tv',
+        name: '国际一线体育频道 (doms9)',
+        url: 'https://example.invalid/TV.m3u8',
+        isPreset: true,
+        priority: 6,
+      );
+      const ccshSub = LiveSubscription(
+        id: 'kazumi-plus.sports-live.ccsh',
+        name: '国内体育台',
+        url: 'https://example.invalid/ccsh.m3u',
+        isPreset: true,
+        priority: 3,
+      );
+
+      final tvPlaylist = LivePlaylistParser.parse('''
+#EXTM3U
+#EXTINF:-1 group-title="Live Events",[NBA] Leaked Event 1 (FAWA)
+https://live.kinescopecdn.net/leaked.m3u8
+#EXTINF:-1 group-title="Sports",ESPN
+http://85.237.89.160:9590/usa-s/ESPN-HD/index.m3u8
+''');
+      final ccshPlaylist = LivePlaylistParser.parse('''
+#EXTM3U
+#EXTINF:-1,CCTV-5
+http://69.30.245.50/live/cctv5.m3u8
+#EXTINF:-1,CCTV-5
+http://120.40.39.246:352/newlive/live/hls/5/live.m3u8
+#EXTINF:-1,纬来体育
+https://epg.pw/stream/dead.m3u8
+#EXTINF:-1,纬来体育
+http://valid.example.com/vlty.m3u8
+''');
+
+      final aggregated = SportsLiveCatalog.aggregate(
+        sources: [
+          (subscription: domsTvSub, playlist: tvPlaylist),
+          (subscription: ccshSub, playlist: ccshPlaylist),
+        ],
+        isCoolingDown: (_) => false,
+        latencyProvider: (_) => null,
+        throughputProvider: (_) => null,
+        pinnedLineProvider: (_) => null,
+      );
+
+      expect(aggregated.any((e) => e.isEventStream), isFalse);
+      expect(aggregated.any((e) => e.channel.id == 'sl-espn'), isTrue);
+
+      final cctv5 = aggregated.firstWhere((e) => e.channel.id == 'sl-cctv5');
+      expect(cctv5.channel.lines, hasLength(1));
+      expect(cctv5.channel.lines.single.url, contains('120.40.39.246'));
+
+      final vlty = aggregated.firstWhere((e) => e.channel.id == 'sl-vlty');
+      expect(vlty.channel.lines, hasLength(1));
+      expect(vlty.channel.lines.single.url, contains('valid.example.com'));
     });
   });
 

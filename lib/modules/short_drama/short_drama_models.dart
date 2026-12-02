@@ -240,31 +240,55 @@ class ShortDramaEpisode {
   final String url;
 }
 
-/// 单条可播放短剧线路（按来源站隔离）。
+/// 单条可播放短剧线路（按来源站与线路隔离，兼容直链流与 XPath 网页嗅探播放页）。
 class ShortDramaResolvedLine {
   const ShortDramaResolvedLine({
     required this.sourceId,
     required this.sourceName,
     required this.vodId,
     required this.episodes,
+    this.roadName = '',
     this.isStandardPort = true,
     this.isMergedCollection = false,
     this.remarks = '',
     this.apiBaseUrl = '',
     this.coverUrl = '',
     this.intro = '',
+    this.userAgent = '',
+    this.customReferer = '',
+    this.useLegacyParser = false,
+    this.adBlocker = false,
+    this.requiresWebviewSniff = false,
+    this.isXPathRule = false,
   });
 
   final String sourceId;
   final String sourceName;
   final String vodId;
   final List<ShortDramaEpisode> episodes;
+  final String roadName;
   final bool isStandardPort;
   final bool isMergedCollection;
   final String remarks;
   final String apiBaseUrl;
   final String coverUrl;
   final String intro;
+  final String userAgent;
+  final String customReferer;
+  final bool useLegacyParser;
+  final bool adBlocker;
+  final bool requiresWebviewSniff;
+  final bool isXPathRule;
+
+  /// 用于切源列表与选集标题的展示名称（多线路时附带线路名）。
+  String get displayName =>
+      roadName.isEmpty || roadName == sourceName
+          ? sourceName
+          : '$sourceName · $roadName';
+
+  /// 用于本会话失败隔离的唯一线路键（避免同站多线路互相误伤）。
+  String get lineKey =>
+      roadName.isEmpty ? '$sourceId::$vodId' : '$sourceId::$vodId::$roadName';
 
   String get hostLabel {
     if (episodes.isEmpty) return '';
@@ -274,6 +298,8 @@ class ShortDramaResolvedLine {
   }
 
   String get referer {
+    final explicit = customReferer.trim();
+    if (explicit.isNotEmpty) return explicit;
     final uri = Uri.tryParse(apiBaseUrl);
     if (uri == null || uri.host.isEmpty) return '';
     return '${uri.scheme}://${uri.host}/';

@@ -34,7 +34,7 @@ class PluginViewPage extends StatefulWidget {
 }
 
 class _PluginViewPageState extends State<PluginViewPage> {
-  static final _mediaKinds = MediaKind.vodValues.asNameMap();
+  static final _mediaKinds = MediaKind.ruleSupportedValues.asNameMap();
   PluginsController get _controller => widget.controller;
   final _search = TextEditingController();
   final Set<String> _selected = {};
@@ -263,7 +263,7 @@ class _PluginViewPageState extends State<PluginViewPage> {
                 final query = _search.text.trim().toLowerCase();
                 final matchedChannels = query.isEmpty
                     ? const <MediaKind>[]
-                    : MediaKind.vodValues
+                    : MediaKind.ruleSupportedValues
                           .where(
                             (kind) =>
                                 kind.label == query ||
@@ -483,7 +483,10 @@ class _PluginViewPageState extends State<PluginViewPage> {
                             background: colors.surfaceContainerHighest,
                             foreground: colors.onSurfaceVariant,
                           ),
-                        if (plugin.catalog != null)
+                        if (plugin.catalog != null ||
+                            plugin.supportedMediaTypes.any(
+                              (t) => t != MediaKind.anime.name,
+                            ))
                           RuleTag(
                             label: plugin.supportedMediaTypes
                                 .map(

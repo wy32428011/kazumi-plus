@@ -406,9 +406,13 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                     radius: 8,
                     child: ChoiceChip(
                       label: Text(
-                        _lines[i].isMergedCollection
-                            ? '${_lines[i].sourceName} (合全集)'
-                            : '${_lines[i].sourceName} (${_lines[i].episodes.length}集)',
+                        [
+                          _lines[i].displayName,
+                          _lines[i].isMergedCollection
+                              ? '(合全集)'
+                              : '(${_lines[i].episodes.length}集)',
+                          if (_lines[i].requiresWebviewSniff) '· 嗅探',
+                        ].join(' '),
                       ),
                       selected: i == _selectedLineIndex,
                       showCheckmark: false,

@@ -407,7 +407,9 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '正在缓冲 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})',
+                      _session.resolvingWebview
+                          ? '正在通过网页嗅探解析 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})…'
+                          : '正在缓冲 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white),
                     ),
@@ -507,9 +509,13 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
             children: [
               Expanded(
                 child: Text(
-                  line!.isMergedCollection
-                      ? '${line.sourceName} · 全集合集（连续播放）'
-                      : '${line.sourceName} · 共 ${eps.length} 集',
+                  [
+                    line!.displayName,
+                    line.isMergedCollection
+                        ? '全集合集（连续播放）'
+                        : '共 ${eps.length} 集',
+                    if (line.requiresWebviewSniff) '网页嗅探',
+                  ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

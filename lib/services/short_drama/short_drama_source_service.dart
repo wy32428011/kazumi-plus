@@ -3,19 +3,39 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/modules/roads/road_module.dart';
 import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/plugins/api_rule_config.dart';
+import 'package:kazumi/plugins/catalog_rule_config.dart';
+import 'package:kazumi/plugins/plugins.dart';
+import 'package:kazumi/plugins/plugins_controller.dart';
+import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/request/core/network_config.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/plugin/catalog_rule_strategy.dart';
+import 'package:kazumi/services/plugin/rule_engine.dart';
 import 'package:kazumi/services/short_drama/short_drama_repository.dart';
+import 'package:kazumi/utils/episode_url.dart';
 
 /// 公开无加密短剧全集回源、实时目录更新与多源聚合搜索服务。
+///
+/// 接入统一 [PluginsController] 规则体系：同时支持 `API`（直链 `.m3u8`/`.mp4`）与
+/// `XPath + 网页嗅探` 短剧规则；保留严格剧名/季号匹配、擦边内容黑名单、标准 443 端口优选
+/// 及老版本 `ShortDramaRepository` 单元测试与自定义源平滑兼容。
 class ShortDramaSourceService extends ChangeNotifier {
   ShortDramaSourceService({
     ShortDramaRepository? repository,
+    PluginsController? pluginsController,
+    RuleEngine? ruleEngine,
     Future<String> Function(String url)? textFetcher,
   }) : _repository = repository ?? ShortDramaRepository.instance,
+       _pluginsController = pluginsController,
+       _ruleEngine = ruleEngine ?? RuleEngine(),
        _textFetcher = textFetcher;
+
+  static const CatalogRuleStrategy _catalogStrategy = CatalogRuleStrategy();
 
   static const List<String> _blockedCategoryWords = [
     '擦边',
@@ -27,19 +47,86 @@ class ShortDramaSourceService extends ChangeNotifier {
     '午夜',
   ];
 
+  static const List<String> _safeShortDramaSubTags = [
+    '短剧',
+    '爽剧',
+    '反转',
+    '总裁',
+    '言情',
+    '甜宠',
+    '重生',
+    '穿越',
+    '脑洞',
+    '漫剧',
+    '逆袭',
+    '女频',
+  ];
+
+  static final RegExp _directMediaExtPattern = RegExp(
+    r'\.(m3u8|mp4|mkv|webm|mov|avi|m4v|ts)$',
+    caseSensitive: false,
+  );
+
   final ShortDramaRepository _repository;
+  final PluginsController? _pluginsController;
+  final RuleEngine _ruleEngine;
   final Future<String> Function(String url)? _textFetcher;
 
   final Map<ShortDramaCategory, List<ShortDramaItem>> _latestByCategory = {};
   final Set<ShortDramaCategory> _loadingCategories = {};
   String? _latestError;
+  bool _legacyMigrated = false;
 
   ShortDramaRepository get repository => _repository;
+  PluginsController? get pluginsController => _pluginsController;
+
+  /// 是否已挂载统一规则控制器。
+  bool get usesUnifiedPlugins => _pluginsController != null;
+
+  /// 全部支持红果短剧频道的规则（含已停用，供短剧源管理页展示）。
+  List<Plugin> get shortDramaPlugins {
+    final controller = _pluginsController;
+    if (controller == null) return const [];
+    return [
+      for (final plugin in controller.pluginList)
+        if (isShortDramaPlugin(plugin)) plugin,
+    ];
+  }
+
+  /// 当前已启用的短剧规则列表（按规则管理器中的拖拽排序）。
+  List<Plugin> get enabledShortDramaPlugins => [
+    for (final plugin in shortDramaPlugins)
+      if (plugin.enabled) plugin,
+  ];
+
   List<ShortDramaItem> latestItemsFor(ShortDramaCategory cat) =>
       _latestByCategory[cat] ?? const [];
   bool isLoadingCategory(ShortDramaCategory cat) =>
       _loadingCategories.contains(cat);
   String? get latestError => _latestError;
+
+  static bool isShortDramaPlugin(Plugin plugin) =>
+      plugin.supportedMediaTypes.contains(MediaKind.shortDrama.name) &&
+      !plugin.requiresNewerClient;
+
+  static String pluginSourceId(Plugin plugin) =>
+      plugin.ruleId.isNotEmpty ? plugin.ruleId : pluginIdentityKey(plugin);
+
+  static bool isDirectMediaUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null ||
+        !const {'http', 'https'}.contains(uri.scheme) ||
+        uri.host.isEmpty) {
+      return false;
+    }
+    return _directMediaExtPattern.hasMatch(uri.path.toLowerCase());
+  }
+
+  static bool _isStandardPortUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.host.isEmpty) return true;
+    return !uri.hasPort || uri.port == 443 || uri.port == 80;
+  }
 
   static bool _isBlockedTypeName(String typeName) {
     final lower = typeName.toLowerCase();
@@ -58,12 +145,65 @@ class ShortDramaSourceService extends ChangeNotifier {
     return trimmed;
   }
 
+  static String _resolveMaybeRelativeUrl(String baseUrl, String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return _sanitizeHttpUrl(trimmed);
+    }
+    if (baseUrl.trim().isEmpty) return '';
+    return _sanitizeHttpUrl(normalizeEpisodeUrl(baseUrl, trimmed));
+  }
+
+  /// 将老版本保存在 `plus_short_drama_sources_v1` 中的自定义 MacCMS 源平滑迁移进 `PluginsController`。
+  Future<void> syncLegacyCustomSourcesIfNeeded() async {
+    if (_legacyMigrated) return;
+    _legacyMigrated = true;
+    final controller = _pluginsController;
+    if (controller == null || !_repository.isInitialized) return;
+
+    final customLegacy = _repository.sources
+        .where((s) => !s.isPreset && s.apiBaseUrl.isNotEmpty)
+        .toList(growable: false);
+    if (customLegacy.isEmpty) return;
+
+    final toImport = <Plugin>[];
+    for (final legacy in customLegacy) {
+      final exists = controller.pluginList.any(
+        (p) =>
+            p.ruleId == legacy.id ||
+            pluginNameKey(p.name) == pluginNameKey(legacy.name),
+      );
+      if (exists) continue;
+      toImport.add(buildMacCmsShortDramaPlugin(
+        ruleId: legacy.id,
+        name: legacy.name,
+        apiBaseUrl: legacy.apiBaseUrl,
+        allowedCategoryIds: [
+          for (final id in legacy.allAllowedCategoryIds) '$id',
+        ],
+        categoryGroups: {
+          for (final entry in legacy.categoryIds.entries)
+            entry.key: [for (final id in entry.value) '$id'],
+        },
+        enabled: legacy.enabled,
+        isStandardPort: legacy.isStandardPort,
+      ));
+    }
+    if (toImport.isNotEmpty) {
+      try {
+        await controller.updatePlugins(toImport);
+      } catch (e) {
+        KazumiLogger().w('ShortDramaSourceService: 迁移旧自定义短剧源失败', error: e);
+      }
+    }
+  }
+
   /// 剥离采集站附加在剧名尾部的版本/类型噪音标签（如 `    Ai`、`  漫剧`、`（全集）`），
   /// 不改动剧名正文。
   static String stripTitleNoise(String rawTitle) {
     var s = rawTitle.trim();
     if (s.isEmpty) return '';
-    // 移除末尾括号内的标签，如（全集）/(AI漫剧)/[完结]
     s = s.replaceAll(
       RegExp(
         r'(?:\s*[\[【(（]\s*(?:ai漫剧|ai短剧|ai真人版|ai版|ai|漫剧|短剧|爽剧|全集完结|全集|完结|合集|更新至全集)\s*[\]】)）])+\s*$',
@@ -71,7 +211,6 @@ class ShortDramaSourceService extends ChangeNotifier {
       ),
       '',
     );
-    // 移除末尾以空白分隔的来源后缀，如 `灵葫仙缘    Ai`、`万妖图录传第七季       漫剧`
     s = s.replaceAll(
       RegExp(
         r'(?:\s+(?:ai漫剧|ai短剧|ai真人版|ai版|ai|漫剧|短剧|爽剧|全集完结|全集|完结|合集))+\s*$',
@@ -101,7 +240,6 @@ class ShortDramaSourceService extends ChangeNotifier {
       '十': 10,
     };
 
-    // 第X季 / 第X部 / 之X / 末尾独立数字 / 末尾罗马数字（支持 1..99 中文数字如 第十五季、第二十一季）
     final seasonMatch = RegExp(
       r'第\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*[季部]',
     ).firstMatch(s);
@@ -132,7 +270,6 @@ class ShortDramaSourceService extends ChangeNotifier {
     final trailingDigits = RegExp(r'[^\d](\d{1,2})\s*$').firstMatch(s);
     if (trailingDigits != null) {
       final numVal = int.tryParse(trailingDigits.group(1)!);
-      // 忽略 2024/2025 等四位年份，只保留合理续集号 1..20
       if (numVal != null && numVal >= 1 && numVal <= 20) {
         return numVal;
       }
@@ -228,13 +365,11 @@ class ShortDramaSourceService extends ChangeNotifier {
       queries.add(mainByColon);
     }
 
-    // 剥离书名号与标点（部分 MacCMS SQL LIKE 对全角逗号/感叹号敏感）
     final noPunct = cleaned
         .replaceAll(RegExp(r'[\p{P}\p{S}]+', unicode: true), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (noPunct.length >= 4 && !queries.contains(noPunct)) {
-      // 取首个足够长的短语避免带空格全句命中失败
       final firstToken = noPunct.split(' ').first;
       if (firstToken.length >= 4 && !queries.contains(firstToken)) {
         queries.add(firstToken);
@@ -312,11 +447,7 @@ class ShortDramaSourceService extends ChangeNotifier {
     if (bestEpisodes == null || bestEpisodes.isEmpty) return null;
 
     final remarks = (vod['vod_remarks'] as String? ?? '').trim();
-    final isMerged =
-        bestEpisodes.length == 1 &&
-        (remarks.contains('全集') ||
-            remarks.contains('完结') ||
-            bestEpisodes.first.title.contains('全集'));
+    final isMerged = _isMergedEpisodes(bestEpisodes, remarks: remarks);
 
     return ShortDramaResolvedLine(
       sourceId: source.id,
@@ -332,6 +463,116 @@ class ShortDramaSourceService extends ChangeNotifier {
           .replaceAll(RegExp(r'<[^>]*>'), '')
           .trim(),
     );
+  }
+
+  static bool _isMergedEpisodes(
+    List<ShortDramaEpisode> episodes, {
+    String remarks = '',
+  }) =>
+      episodes.length == 1 &&
+      (remarks.contains('全集') ||
+          remarks.contains('完结') ||
+          episodes.first.title.contains('全集'));
+
+  /// 将统一规则引擎解析出的 [Road] 列表转换为 [ShortDramaResolvedLine]（同时兼容直链与 XPath 网页嗅探播放页）。
+  static List<ShortDramaResolvedLine> linesFromPluginRoads({
+    required Plugin plugin,
+    required String vodId,
+    required List<Road> roads,
+    String remarks = '',
+    String coverUrl = '',
+    String intro = '',
+  }) {
+    if (roads.isEmpty) return const [];
+    final isXPath =
+        plugin.searchMode == RuleMode.xpath ||
+        plugin.chapterMode == RuleMode.xpath;
+    final allowWebviewSniff = isXPath || plugin.useWebview;
+    final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+    final isStdPort =
+        channel?.isStandardPort ?? _isStandardPortUrl(plugin.baseUrl);
+    final sourceId = pluginSourceId(plugin);
+    final explicitReferer = plugin.referer.trim().isNotEmpty
+        ? plugin.referer.trim()
+        : (plugin.baseUrl.trim().isNotEmpty
+              ? '${plugin.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '')}/'
+              : '');
+
+    final candidates =
+        <({Road road, List<ShortDramaEpisode> episodes, bool needsSniff})>[];
+
+    for (final road in roads) {
+      final eps = <ShortDramaEpisode>[];
+      var epIndex = 1;
+      for (var i = 0; i < road.data.length; i++) {
+        final rawUrl = road.data[i].trim();
+        final resolvedUrl = _resolveMaybeRelativeUrl(plugin.baseUrl, rawUrl);
+        if (resolvedUrl.isEmpty) continue;
+        final isDirect = isDirectMediaUrl(resolvedUrl);
+        if (!allowWebviewSniff && !isDirect) continue;
+
+        final rawTitle = i < road.identifier.length
+            ? road.identifier[i].trim()
+            : '';
+        eps.add(
+          ShortDramaEpisode(
+            index: epIndex,
+            title: rawTitle.isEmpty ? '第 $epIndex 集' : rawTitle,
+            url: resolvedUrl,
+          ),
+        );
+        epIndex++;
+      }
+      if (eps.isEmpty) continue;
+      final needsSniff = eps.any((e) => !isDirectMediaUrl(e.url));
+      candidates.add((road: road, episodes: eps, needsSniff: needsSniff));
+    }
+
+    if (candidates.isEmpty) return const [];
+
+    // 对纯 API 直链采集源（如 MacCMS 同时返回 m3u8 与其它直链分组），若多条均为直链且未开启网页嗅探，
+    // 优先保留含 .m3u8 且集数最完整的线路；XPath / 网页嗅探源则保留全部线路供用户自由切线。
+    final selected = (!allowWebviewSniff && candidates.length > 1)
+        ? () {
+            final hlsOnly = candidates
+                .where(
+                  (c) =>
+                      c.road.name.toLowerCase().contains('m3u8') ||
+                      c.episodes.first.url.toLowerCase().contains('.m3u8'),
+                )
+                .toList();
+            final pool = hlsOnly.isNotEmpty ? hlsOnly : candidates;
+            pool.sort((a, b) => b.episodes.length.compareTo(a.episodes.length));
+            return [pool.first];
+          }()
+        : candidates;
+
+    final multiRoads = selected.length > 1;
+    return [
+      for (final entry in selected)
+        ShortDramaResolvedLine(
+          sourceId: sourceId,
+          sourceName: plugin.name,
+          roadName: multiRoads ? entry.road.name : '',
+          vodId: vodId,
+          episodes: entry.episodes,
+          isStandardPort: isStdPort,
+          isMergedCollection: _isMergedEpisodes(
+            entry.episodes,
+            remarks: remarks,
+          ),
+          remarks: remarks,
+          apiBaseUrl: plugin.baseUrl,
+          coverUrl: _resolveMaybeRelativeUrl(plugin.baseUrl, coverUrl),
+          intro: intro.replaceAll(RegExp(r'<[^>]*>'), '').trim(),
+          userAgent: plugin.userAgent,
+          customReferer: explicitReferer,
+          useLegacyParser: plugin.useLegacyParser,
+          adBlocker: plugin.adBlocker,
+          requiresWebviewSniff: entry.needsSniff,
+          isXPathRule: isXPath,
+        ),
+    ];
   }
 
   Future<void> ensureLatestLoaded(
@@ -351,17 +592,29 @@ class ShortDramaSourceService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final enabledSources = _repository.sources
-          .where((s) => s.enabled)
-          .toList(growable: false);
+      await syncLegacyCustomSourcesIfNeeded();
       final futures = <Future<List<ShortDramaItem>>>[];
 
-      for (final source in enabledSources) {
-        final tids = source.categoryIdsFor(category);
-        if (tids.isEmpty) continue;
-        // 每个来源最多取前 2 个白名单分类第一页保证加载速度与低频并发。
-        for (final tid in tids.take(2)) {
-          futures.add(_fetchCategoryPage(source, tid, category));
+      if (_pluginsController != null) {
+        for (final plugin in enabledShortDramaPlugins) {
+          final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+          if (channel == null) continue;
+          final cids = _categoryIdsForPluginChannel(channel, category);
+          if (cids.isEmpty) continue;
+          for (final cid in cids.take(2)) {
+            futures.add(_fetchPluginCategoryPage(plugin, channel, cid));
+          }
+        }
+      } else {
+        final enabledSources = _repository.sources
+            .where((s) => s.enabled)
+            .toList(growable: false);
+        for (final source in enabledSources) {
+          final tids = source.categoryIdsFor(category);
+          if (tids.isEmpty) continue;
+          for (final tid in tids.take(2)) {
+            futures.add(_fetchLegacyCategoryPage(source, tid));
+          }
         }
       }
 
@@ -393,10 +646,147 @@ class ShortDramaSourceService extends ChangeNotifier {
     }
   }
 
-  Future<List<ShortDramaItem>> _fetchCategoryPage(
+  static List<String> _categoryIdsForPluginChannel(
+    CatalogChannel channel,
+    ShortDramaCategory category,
+  ) {
+    final allowed = channel.categoryIds.toSet();
+    final List<String> raw;
+    if (category == ShortDramaCategory.all) {
+      final groupAll = channel.categoryGroups?['all'];
+      raw = (groupAll != null && groupAll.isNotEmpty)
+          ? groupAll
+          : channel.categoryIds;
+    } else {
+      raw = channel.categoryGroups?[category.name] ?? const [];
+    }
+    if (allowed.isEmpty) return raw;
+    return [
+      for (final cid in raw)
+        if (allowed.contains(cid)) cid,
+    ];
+  }
+
+  Future<List<ShortDramaItem>> _fetchPluginCategoryPage(
+    Plugin plugin,
+    CatalogChannel channel,
+    String categoryId,
+  ) async {
+    try {
+      final raw = await _ruleEngine.requestCatalog(
+        plugin.executionConfig,
+        channel.discover,
+        {
+          'categoryId': categoryId,
+          'page': 1,
+          'mediaType': MediaKind.shortDrama.name,
+        },
+        phase: 'short_drama_discover',
+      );
+      final parsed = _catalogStrategy.parse(raw, channel.discover, 1);
+      return _itemsFromCatalogResult(
+        parsed: parsed,
+        plugin: plugin,
+        channel: channel,
+        operation: channel.discover,
+        strictAllowedOnly: true,
+      );
+    } catch (e) {
+      KazumiLogger().w(
+        'ShortDramaSourceService: ${plugin.name} cat=$categoryId 拉取失败',
+        error: e,
+      );
+      return const [];
+    }
+  }
+
+  List<ShortDramaItem> _itemsFromCatalogResult({
+    required CatalogParseResult parsed,
+    required Plugin plugin,
+    required CatalogChannel channel,
+    required CatalogOperation operation,
+    required bool strictAllowedOnly,
+  }) {
+    final allowed = channel.categoryIds.toSet();
+    final sourceId = pluginSourceId(plugin);
+    final isXPathOp = operation.mode == RuleMode.xpath;
+    final items = <ShortDramaItem>[];
+
+    for (var i = 0; i < parsed.rows.length; i++) {
+      final row = parsed.rows[i];
+      final rawNode = i < parsed.rawNodes.length && parsed.rawNodes[i] is Map
+          ? Map<String, dynamic>.from(parsed.rawNodes[i] as Map)
+          : null;
+
+      final title = (row['title']?.toString() ?? '').trim();
+      final rawSource = (row['source']?.toString() ?? '').trim();
+      if (title.isEmpty || rawSource.isEmpty) continue;
+      if (_isBlockedTypeName(title)) continue;
+
+      final catId = (row['categoryId']?.toString() ?? '').trim();
+      final typeName = (rawNode?['type_name'] as String? ?? '').trim();
+      if (_isBlockedTypeName(typeName)) continue;
+
+      if (allowed.isNotEmpty && catId.isNotEmpty && !allowed.contains(catId)) {
+        if (strictAllowedOnly || !_safeShortDramaSubTags.any(typeName.contains)) {
+          continue;
+        }
+      }
+
+      // MacCMS API 列表节点自带 vod_play_url 时要求包含可播 .m3u8；XPath 列表页或不含播放串的接口直接放行。
+      int? epCount;
+      final rawPlayUrl = rawNode?['vod_play_url'] as String?;
+      if (!isXPathOp && rawPlayUrl != null && !plugin.useWebview) {
+        if (!rawPlayUrl.toLowerCase().contains('.m3u8')) continue;
+        final matches = '.m3u8'.allMatches(rawPlayUrl.toLowerCase()).length;
+        if (matches > 1) epCount = matches;
+      }
+
+      final resolvedSource = isXPathOp
+          ? normalizeEpisodeUrl(plugin.baseUrl, rawSource)
+          : rawSource;
+      final remarks = (row['status']?.toString() ?? '').trim();
+      final updatedAt =
+          (row['updatedAt']?.toString() ??
+                  rawNode?['vod_time']?.toString() ??
+                  '')
+              .trim();
+      final poster = _resolveMaybeRelativeUrl(
+        plugin.baseUrl,
+        row['poster']?.toString() ?? '',
+      );
+      final intro = (row['description']?.toString() ?? '')
+          .replaceAll(RegExp(r'<[^>]*>'), '')
+          .trim();
+
+      final tags = <String>[
+        if (typeName.isNotEmpty) typeName,
+        if (remarks.isNotEmpty) remarks,
+        if (isXPathOp) 'XPath 源',
+      ];
+
+      items.add(
+        ShortDramaItem(
+          id: 'sd:$sourceId:$resolvedSource',
+          title: title,
+          coverUrl: poster,
+          intro: intro,
+          tags: tags,
+          episodeCount: epCount,
+          heatText: remarks,
+          updatedAt: updatedAt,
+          originLabel: plugin.name,
+          directSourceId: sourceId,
+          directVodId: resolvedSource,
+        ),
+      );
+    }
+    return items;
+  }
+
+  Future<List<ShortDramaItem>> _fetchLegacyCategoryPage(
     ShortDramaSourceConfig source,
     int tid,
-    ShortDramaCategory category,
   ) async {
     try {
       final url = _appendQuery(source.apiBaseUrl, {
@@ -479,34 +869,47 @@ class ShortDramaSourceService extends ChangeNotifier {
     return items;
   }
 
-  /// 全源并发搜索短剧（排除擦边分类与非短剧条目）。
+  /// 全源并发搜索短剧（排除擦边分类与非短剧条目；兼容统一 API / XPath 规则）。
   Future<List<ShortDramaItem>> searchDramas(String rawKeyword) async {
     final keyword = rawKeyword.trim();
     if (keyword.isEmpty) return const [];
-    final enabledSources = _repository.sources
-        .where((s) => s.enabled)
-        .toList(growable: false);
+    await syncLegacyCustomSourcesIfNeeded();
 
-    final pages = await Future.wait([
-      for (final source in enabledSources)
-        () async {
-          try {
-            final url = _appendQuery(source.apiBaseUrl, {
-              'ac': 'videolist',
-              'wd': keyword,
-              'pg': '1',
-            });
-            final raw = await _fetchText(url);
-            return parseMacCmsListResponse(
-              raw,
-              source: source,
-              strictAllowedOnly: source.allAllowedCategoryIds.isNotEmpty,
-            );
-          } catch (_) {
-            return const <ShortDramaItem>[];
-          }
-        }(),
-    ]);
+    final List<List<ShortDramaItem>> pages;
+    if (_pluginsController != null) {
+      final plugins = enabledShortDramaPlugins;
+      pages = await Future.wait([
+        for (final plugin in plugins)
+          _searchPlugin(plugin, keyword).timeout(
+            const Duration(seconds: 8),
+            onTimeout: () => const <ShortDramaItem>[],
+          ),
+      ]);
+    } else {
+      final enabledSources = _repository.sources
+          .where((s) => s.enabled)
+          .toList(growable: false);
+      pages = await Future.wait([
+        for (final source in enabledSources)
+          () async {
+            try {
+              final url = _appendQuery(source.apiBaseUrl, {
+                'ac': 'videolist',
+                'wd': keyword,
+                'pg': '1',
+              });
+              final raw = await _fetchText(url);
+              return parseMacCmsListResponse(
+                raw,
+                source: source,
+                strictAllowedOnly: source.allAllowedCategoryIds.isNotEmpty,
+              );
+            } catch (_) {
+              return const <ShortDramaItem>[];
+            }
+          }(),
+      ]);
+    }
 
     final merged = <ShortDramaItem>[];
     final seen = <String>{};
@@ -522,30 +925,122 @@ class ShortDramaSourceService extends ChangeNotifier {
     return merged;
   }
 
-  /// 并发从公开无加密短剧源回源该短剧的可播全集线路（支持分集与合全集）。
-  Future<List<ShortDramaResolvedLine>> resolveLines(ShortDramaItem item) async {
-    final enabledSources = _repository.sources
-        .where((s) => s.enabled)
-        .toList(growable: false);
-    if (enabledSources.isEmpty) return const [];
-
-    final futures = <Future<List<ShortDramaResolvedLine>>>[];
-    for (final source in enabledSources) {
-      final Future<List<ShortDramaResolvedLine>> task;
-      if (item.directSourceId == source.id &&
-          item.directVodId != null &&
-          item.directVodId!.isNotEmpty) {
-        task = _resolveByVodId(source, item.directVodId!);
-      } else {
-        task = _resolveBySearchTitle(source, item.title);
+  Future<List<ShortDramaItem>> _searchPlugin(
+    Plugin plugin,
+    String keyword,
+  ) async {
+    try {
+      final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+      if (channel != null) {
+        final raw = await _ruleEngine.requestCatalog(
+          plugin.executionConfig,
+          channel.search,
+          {
+            'keyword': keyword,
+            'page': 1,
+            'mediaType': MediaKind.shortDrama.name,
+          },
+          phase: 'short_drama_search',
+        );
+        final parsed = _catalogStrategy.parse(raw, channel.search, 1);
+        return _itemsFromCatalogResult(
+          parsed: parsed,
+          plugin: plugin,
+          channel: channel,
+          operation: channel.search,
+          strictAllowedOnly: false,
+        );
       }
-      // 单源总耗时上限 8 秒，避免个别波动源（如 TLS 超时）拖慢整个详情页检索。
-      futures.add(
-        task.timeout(
-          const Duration(seconds: 8),
-          onTimeout: () => const <ShortDramaResolvedLine>[],
-        ),
+
+      // 极简动漫式短剧规则（无 catalog，仅配置 search + chapter，例如 XPath 网页短剧规则）。
+      final trace = await _ruleEngine.search(plugin.executionConfig, keyword);
+      final sourceId = pluginSourceId(plugin);
+      final isXPath = plugin.searchMode == RuleMode.xpath;
+      final items = <ShortDramaItem>[];
+      for (final item in trace.response.data) {
+        final title = item.name.trim();
+        final rawSrc = item.src.trim();
+        if (title.isEmpty || rawSrc.isEmpty || _isBlockedTypeName(title)) {
+          continue;
+        }
+        final resolvedSrc = isXPath
+            ? normalizeEpisodeUrl(plugin.baseUrl, rawSrc)
+            : rawSrc;
+        items.add(
+          ShortDramaItem(
+            id: 'sd:$sourceId:$resolvedSrc',
+            title: title,
+            originLabel: plugin.name,
+            tags: [isXPath ? 'XPath 源' : 'API 源'],
+            directSourceId: sourceId,
+            directVodId: resolvedSrc,
+          ),
+        );
+      }
+      return items;
+    } on NoResultException {
+      return const [];
+    } catch (e) {
+      KazumiLogger().w(
+        'ShortDramaSourceService: ${plugin.name} 搜索「$keyword」失败',
+        error: e,
       );
+      return const [];
+    }
+  }
+
+  /// 并发从已启用短剧规则回源该短剧的可播全集线路（支持 API 直链、分集/合全集与 XPath 网页嗅探播放页）。
+  Future<List<ShortDramaResolvedLine>> resolveLines(ShortDramaItem item) async {
+    await syncLegacyCustomSourcesIfNeeded();
+    final futures = <Future<List<ShortDramaResolvedLine>>>[];
+
+    if (_pluginsController != null) {
+      final plugins = enabledShortDramaPlugins;
+      if (plugins.isEmpty) return const [];
+      for (final plugin in plugins) {
+        final sid = pluginSourceId(plugin);
+        final Future<List<ShortDramaResolvedLine>> task;
+        if (item.directSourceId == sid &&
+            item.directVodId != null &&
+            item.directVodId!.isNotEmpty) {
+          task = _resolvePluginBySource(
+            plugin,
+            item.directVodId!,
+            fallbackCoverUrl: item.coverUrl,
+            fallbackIntro: item.intro,
+            fallbackRemarks: item.heatText,
+          );
+        } else {
+          task = _resolvePluginByTitle(plugin, item.title);
+        }
+        futures.add(
+          task.timeout(
+            const Duration(seconds: 8),
+            onTimeout: () => const <ShortDramaResolvedLine>[],
+          ),
+        );
+      }
+    } else {
+      final enabledSources = _repository.sources
+          .where((s) => s.enabled)
+          .toList(growable: false);
+      if (enabledSources.isEmpty) return const [];
+      for (final source in enabledSources) {
+        final Future<List<ShortDramaResolvedLine>> task;
+        if (item.directSourceId == source.id &&
+            item.directVodId != null &&
+            item.directVodId!.isNotEmpty) {
+          task = _resolveLegacyByVodId(source, item.directVodId!);
+        } else {
+          task = _resolveLegacyBySearchTitle(source, item.title);
+        }
+        futures.add(
+          task.timeout(
+            const Duration(seconds: 8),
+            onTimeout: () => const <ShortDramaResolvedLine>[],
+          ),
+        );
+      }
     }
 
     final nested = await Future.wait(futures);
@@ -554,7 +1049,258 @@ class ShortDramaSourceService extends ChangeNotifier {
     return sortResolvedLines(all, pinnedSourceId: pinnedId);
   }
 
-  Future<List<ShortDramaResolvedLine>> _resolveByVodId(
+  Future<List<ShortDramaResolvedLine>> _resolvePluginBySource(
+    Plugin plugin,
+    String source, {
+    String fallbackCoverUrl = '',
+    String fallbackIntro = '',
+    String fallbackRemarks = '',
+  }) async {
+    try {
+      final trace = await _ruleEngine.queryChapters(
+        plugin.executionConfig,
+        source,
+      );
+      var cover = fallbackCoverUrl;
+      var intro = fallbackIntro;
+      var remarks = fallbackRemarks;
+
+      // 若是 MacCMS JSON 详情响应，顺带提取简介/封面并复检擦边分类黑名单。
+      if (plugin.chapterMode == RuleMode.api && trace.rawResponse.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(trace.rawResponse);
+          if (decoded is Map &&
+              decoded['list'] is List &&
+              (decoded['list'] as List).isNotEmpty &&
+              (decoded['list'] as List).first is Map) {
+            final vod = Map<String, dynamic>.from(
+              (decoded['list'] as List).first as Map,
+            );
+            final typeName = (vod['type_name'] as String? ?? '').trim();
+            if (_isBlockedTypeName(typeName)) return const [];
+            if (cover.isEmpty) cover = (vod['vod_pic'] as String? ?? '').trim();
+            if (intro.isEmpty) {
+              intro =
+                  (vod['vod_blurb'] as String? ??
+                          vod['vod_content'] as String? ??
+                          '')
+                      .trim();
+            }
+            if (remarks.isEmpty) {
+              remarks = (vod['vod_remarks'] as String? ?? '').trim();
+            }
+          }
+        } catch (_) {}
+      }
+
+      return linesFromPluginRoads(
+        plugin: plugin,
+        vodId: source,
+        roads: trace.roads,
+        remarks: remarks,
+        coverUrl: cover,
+        intro: intro,
+      );
+    } catch (e) {
+      KazumiLogger().w(
+        'ShortDramaSourceService: ${plugin.name} 获取选集($source)失败',
+        error: e,
+      );
+      return const [];
+    }
+  }
+
+  Future<List<ShortDramaResolvedLine>> _resolvePluginByTitle(
+    Plugin plugin,
+    String title,
+  ) async {
+    final queries = buildSearchQueries(title);
+    if (queries.isEmpty) return const [];
+
+    final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+    if (channel != null) {
+      return _resolvePluginWithCatalogSearch(plugin, channel, title, queries);
+    }
+    return _resolvePluginWithRuleSearch(plugin, title, queries);
+  }
+
+  Future<List<ShortDramaResolvedLine>> _resolvePluginWithCatalogSearch(
+    Plugin plugin,
+    CatalogChannel channel,
+    String title,
+    List<String> queries,
+  ) async {
+    final strictResults = <ShortDramaResolvedLine>[];
+    final fallbackResults = <ShortDramaResolvedLine>[];
+    final seenSources = <String>{};
+    final allowed = channel.categoryIds.toSet();
+    final isXPathOp = channel.search.mode == RuleMode.xpath;
+    final sourceCfgForFastMacCms = ShortDramaSourceConfig(
+      id: pluginSourceId(plugin),
+      name: plugin.name,
+      apiBaseUrl: plugin.baseUrl,
+      allAllowedCategoryIds: const [],
+      isStandardPort: channel.isStandardPort,
+    );
+
+    for (final query in queries) {
+      try {
+        final raw = await _ruleEngine.requestCatalog(
+          plugin.executionConfig,
+          channel.search,
+          {
+            'keyword': query,
+            'page': 1,
+            'mediaType': MediaKind.shortDrama.name,
+          },
+          phase: 'short_drama_resolve_search',
+        );
+        final parsed = _catalogStrategy.parse(raw, channel.search, 1);
+
+        for (var i = 0; i < parsed.rows.length; i++) {
+          final row = parsed.rows[i];
+          final candTitle = (row['title']?.toString() ?? '').trim();
+          final rawSrc = (row['source']?.toString() ?? '').trim();
+          if (candTitle.isEmpty || rawSrc.isEmpty) continue;
+          if (_isBlockedTypeName(candTitle)) continue;
+
+          final resolvedSrc = isXPathOp
+              ? normalizeEpisodeUrl(plugin.baseUrl, rawSrc)
+              : rawSrc;
+          if (seenSources.contains(resolvedSrc)) continue;
+
+          final isStrict = isStrictDramaTitleMatch(title, candTitle);
+          final isSubPrefix =
+              !isStrict && isSubtitlePrefixTitleMatch(title, candTitle);
+          if (!isStrict && !isSubPrefix) continue;
+
+          final rawNode = i < parsed.rawNodes.length && parsed.rawNodes[i] is Map
+              ? Map<String, dynamic>.from(parsed.rawNodes[i] as Map)
+              : null;
+          final catId = (row['categoryId']?.toString() ?? '').trim();
+          final typeName = (rawNode?['type_name'] as String? ?? '').trim();
+          if (_isBlockedTypeName(typeName)) continue;
+
+          if (allowed.isNotEmpty && catId.isNotEmpty && !allowed.contains(catId)) {
+            if (!_safeShortDramaSubTags.any(typeName.contains)) continue;
+          }
+
+          // 若为 MacCMS API 搜索且 rawNode 已包含 vod_play_url，直接解析线路省去二次请求。
+          List<ShortDramaResolvedLine> lines = const [];
+          if (!isXPathOp &&
+              !plugin.useWebview &&
+              rawNode != null &&
+              (rawNode['vod_play_url'] as String? ?? '').isNotEmpty) {
+            final fast = parseMacCmsPlayableLine(
+              vod: rawNode,
+              source: sourceCfgForFastMacCms,
+            );
+            if (fast != null) {
+              lines = [
+                ShortDramaResolvedLine(
+                  sourceId: fast.sourceId,
+                  sourceName: fast.sourceName,
+                  vodId: fast.vodId,
+                  episodes: fast.episodes,
+                  isStandardPort: channel.isStandardPort,
+                  isMergedCollection: fast.isMergedCollection,
+                  remarks: fast.remarks,
+                  apiBaseUrl: plugin.baseUrl,
+                  coverUrl: fast.coverUrl,
+                  intro: fast.intro,
+                  userAgent: plugin.userAgent,
+                  customReferer: plugin.referer,
+                  useLegacyParser: plugin.useLegacyParser,
+                  adBlocker: plugin.adBlocker,
+                ),
+              ];
+            }
+          } else {
+            lines = await _resolvePluginBySource(
+              plugin,
+              resolvedSrc,
+              fallbackCoverUrl: row['poster']?.toString() ?? '',
+              fallbackIntro: row['description']?.toString() ?? '',
+              fallbackRemarks: row['status']?.toString() ?? '',
+            );
+          }
+
+          if (lines.isNotEmpty) {
+            seenSources.add(resolvedSrc);
+            if (isStrict) {
+              strictResults.addAll(lines);
+            } else {
+              fallbackResults.addAll(lines);
+            }
+          }
+        }
+        if (strictResults.isNotEmpty) break;
+      } on NoResultException {
+        continue;
+      } catch (_) {
+        break;
+      }
+    }
+
+    return strictResults.isNotEmpty ? strictResults : fallbackResults;
+  }
+
+  /// 极简动漫式规则（无 catalog，仅通过 `search` + `chapter` 执行，原生支持 XPath + WebView 嗅探）。
+  Future<List<ShortDramaResolvedLine>> _resolvePluginWithRuleSearch(
+    Plugin plugin,
+    String title,
+    List<String> queries,
+  ) async {
+    final strictResults = <ShortDramaResolvedLine>[];
+    final fallbackResults = <ShortDramaResolvedLine>[];
+    final seenSources = <String>{};
+    final isXPath = plugin.searchMode == RuleMode.xpath;
+
+    for (final query in queries) {
+      try {
+        final trace = await _ruleEngine.search(plugin.executionConfig, query);
+        for (final item in trace.response.data) {
+          final candTitle = item.name.trim();
+          final rawSrc = item.src.trim();
+          if (candTitle.isEmpty ||
+              rawSrc.isEmpty ||
+              _isBlockedTypeName(candTitle)) {
+            continue;
+          }
+          final resolvedSrc = isXPath
+              ? normalizeEpisodeUrl(plugin.baseUrl, rawSrc)
+              : rawSrc;
+          if (seenSources.contains(resolvedSrc)) continue;
+
+          final isStrict = isStrictDramaTitleMatch(title, candTitle);
+          final isSubPrefix =
+              !isStrict && isSubtitlePrefixTitleMatch(title, candTitle);
+          if (!isStrict && !isSubPrefix) continue;
+
+          final lines = await _resolvePluginBySource(plugin, resolvedSrc);
+          if (lines.isNotEmpty) {
+            seenSources.add(resolvedSrc);
+            if (isStrict) {
+              strictResults.addAll(lines);
+              if (strictResults.length >= 2) break;
+            } else {
+              fallbackResults.addAll(lines);
+              if (fallbackResults.isNotEmpty) break;
+            }
+          }
+        }
+        if (strictResults.isNotEmpty) break;
+      } on NoResultException {
+        continue;
+      } catch (_) {
+        break;
+      }
+    }
+
+    return strictResults.isNotEmpty ? strictResults : fallbackResults;
+  }
+
+  Future<List<ShortDramaResolvedLine>> _resolveLegacyByVodId(
     ShortDramaSourceConfig source,
     String vodId,
   ) async {
@@ -578,7 +1324,7 @@ class ShortDramaSourceService extends ChangeNotifier {
     }
   }
 
-  Future<List<ShortDramaResolvedLine>> _resolveBySearchTitle(
+  Future<List<ShortDramaResolvedLine>> _resolveLegacyBySearchTitle(
     ShortDramaSourceConfig source,
     String title,
   ) async {
@@ -620,23 +1366,7 @@ class ShortDramaSourceService extends ChangeNotifier {
           if (source.allAllowedCategoryIds.isNotEmpty &&
               typeId != null &&
               !source.allAllowedCategoryIds.contains(typeId)) {
-            // 某些采集站在搜索时会将具体子短剧名设为 type_name（如"言情总裁"），
-            // 若是同一白名单体系内合理短剧分类（含短剧/总裁/古装/逆袭/重生/甜宠/悬疑/穿越/漫剧/反转），放行；否则过滤电影/电视剧。
-            const shortTags = [
-              '短剧',
-              '爽剧',
-              '反转',
-              '总裁',
-              '言情',
-              '甜宠',
-              '重生',
-              '穿越',
-              '脑洞',
-              '漫剧',
-              '逆袭',
-              '女频',
-            ];
-            if (!shortTags.any(typeName.contains)) continue;
+            if (!_safeShortDramaSubTags.any(typeName.contains)) continue;
           }
 
           final line = parseMacCmsPlayableLine(vod: vod, source: source);
@@ -649,10 +1379,8 @@ class ShortDramaSourceService extends ChangeNotifier {
             }
           }
         }
-        // 首轮完整剧名已精确命中，无需继续发出次级检索请求。
         if (strictResults.isNotEmpty) break;
       } catch (_) {
-        // 网络或协议异常直接中止该源次级查询，避免对不可达站点重复叠加超时等待。
         break;
       }
     }
@@ -660,35 +1388,202 @@ class ShortDramaSourceService extends ChangeNotifier {
     return strictResults.isNotEmpty ? strictResults : fallbackResults;
   }
 
-  /// 排序优先级：用户固定源 > 标准 443 分集源 > 标准 443 合全集源 > 非标端口备选源。
+  /// 排序优先级：用户固定源 > 标准 443 直链分集源 > 标准 443 直链合全集源 > 网页嗅探源 > 非标端口备选源。
   static List<ShortDramaResolvedLine> sortResolvedLines(
     List<ShortDramaResolvedLine> lines, {
     String? pinnedSourceId,
   }) {
+    int tierOf(ShortDramaResolvedLine line) {
+      if (!line.isStandardPort && !line.requiresWebviewSniff) return 3;
+      if (line.requiresWebviewSniff) return 2;
+      return line.isMergedCollection ? 1 : 0;
+    }
+
     final copy = List<ShortDramaResolvedLine>.of(lines);
     copy.sort((a, b) {
       final aPinned = pinnedSourceId != null && a.sourceId == pinnedSourceId;
       final bPinned = pinnedSourceId != null && b.sourceId == pinnedSourceId;
       if (aPinned != bPinned) return aPinned ? -1 : 1;
 
-      if (a.isStandardPort != b.isStandardPort) {
-        return a.isStandardPort ? -1 : 1;
-      }
-
-      if (a.isMergedCollection != b.isMergedCollection) {
-        return a.isMergedCollection ? 1 : -1;
-      }
+      final tierDiff = tierOf(a).compareTo(tierOf(b));
+      if (tierDiff != 0) return tierDiff;
 
       if (a.episodes.length != b.episodes.length) {
         return b.episodes.length.compareTo(a.episodes.length);
       }
 
-      return a.sourceName.compareTo(b.sourceName);
+      return a.displayName.compareTo(b.displayName);
     });
     return copy;
   }
 
-  /// 探测并添加自定义 MacCMS 短剧 API 接口。
+  /// 构造标准 MacCMS 短剧规则（`plusSchemaVersion: 1`，可导出分享、导入和在规则编辑器中修改）。
+  static Plugin buildMacCmsShortDramaPlugin({
+    required String ruleId,
+    required String name,
+    required String apiBaseUrl,
+    required List<String> allowedCategoryIds,
+    Map<String, List<String>>? categoryGroups,
+    bool enabled = true,
+    bool isStandardPort = true,
+  }) {
+    final uri = Uri.parse(apiBaseUrl);
+    final origin = '${uri.scheme}://${uri.authority}';
+    final normalizedIds = [
+      for (final id in allowedCategoryIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    ];
+    final hasCatalog = normalizedIds.isNotEmpty;
+    CatalogRuleConfig? catalog;
+    if (hasCatalog) {
+      final defaultCat = normalizedIds.first;
+      catalog = CatalogRuleConfig(
+        channels: {
+          MediaKind.shortDrama.name: CatalogChannel(
+            categoryIds: normalizedIds,
+            defaultCategoryId: defaultCat,
+            categoryGroups: categoryGroups != null && categoryGroups.isNotEmpty
+                ? categoryGroups
+                : {'all': normalizedIds},
+            isStandardPort: isStandardPort,
+            categories: CatalogOperation(
+              mode: RuleMode.api,
+              request: ApiRequestConfig(
+                method: 'GET',
+                url: apiBaseUrl,
+                query: const {'ac': 'list'},
+              ),
+              listPath: r'$.class[*]',
+              fields: const {
+                'id': CatalogField(path: r'$.type_id'),
+                'name': CatalogField(path: r'$.type_name'),
+              },
+            ),
+            discover: CatalogOperation(
+              mode: RuleMode.api,
+              request: ApiRequestConfig(
+                method: 'GET',
+                url: apiBaseUrl,
+                query: const {
+                  'ac': 'videolist',
+                  't': '@categoryId',
+                  'pg': '@page',
+                },
+              ),
+              listPath: r'$.list[*]',
+              fields: const {
+                'id': CatalogField(path: r'$.vod_id'),
+                'title': CatalogField(path: r'$.vod_name'),
+                'source': CatalogField(path: r'$.vod_id'),
+                'poster': CatalogField(path: r'$.vod_pic'),
+                'categoryId': CatalogField(path: r'$.type_id'),
+                'status': CatalogField(path: r'$.vod_remarks'),
+                'description': CatalogField(path: r'$.vod_blurb'),
+                'updatedAt': CatalogField(path: r'$.vod_time'),
+              },
+              totalPagesPath: r'$.pagecount',
+            ),
+            search: CatalogOperation(
+              mode: RuleMode.api,
+              request: ApiRequestConfig(
+                method: 'GET',
+                url: apiBaseUrl,
+                query: const {
+                  'ac': 'videolist',
+                  'wd': '@keyword',
+                  'pg': '@page',
+                },
+              ),
+              listPath: r'$.list[*]',
+              fields: const {
+                'id': CatalogField(path: r'$.vod_id'),
+                'title': CatalogField(path: r'$.vod_name'),
+                'source': CatalogField(path: r'$.vod_id'),
+                'poster': CatalogField(path: r'$.vod_pic'),
+                'categoryId': CatalogField(path: r'$.type_id'),
+                'status': CatalogField(path: r'$.vod_remarks'),
+                'description': CatalogField(path: r'$.vod_blurb'),
+                'updatedAt': CatalogField(path: r'$.vod_time'),
+              },
+              totalPagesPath: r'$.pagecount',
+            ),
+            detail: CatalogOperation(
+              mode: RuleMode.api,
+              request: ApiRequestConfig(
+                method: 'GET',
+                url: apiBaseUrl,
+                query: const {'ac': 'videolist', 'ids': '@source'},
+              ),
+              listPath: r'$.list[*]',
+              fields: const {
+                'id': CatalogField(path: r'$.vod_id'),
+                'title': CatalogField(path: r'$.vod_name'),
+                'source': CatalogField(path: r'$.vod_id'),
+                'poster': CatalogField(path: r'$.vod_pic'),
+                'categoryId': CatalogField(path: r'$.type_id'),
+                'status': CatalogField(path: r'$.vod_remarks'),
+                'description': CatalogField(path: r'$.vod_content'),
+              },
+            ),
+          ),
+        },
+      );
+    }
+
+    return Plugin(
+      api: ApiEndpoints.apiLevel.toString(),
+      type: MediaKind.shortDrama.name,
+      name: name,
+      version: '1.0.0',
+      ruleId: ruleId,
+      plusSchemaVersion: hasCatalog ? 1 : 0,
+      supportedMediaTypes: [MediaKind.shortDrama.name],
+      enabled: enabled,
+      catalog: catalog,
+      muliSources: true,
+      useWebview: false,
+      useNativePlayer: true,
+      usePost: false,
+      useLegacyParser: false,
+      adBlocker: false,
+      userAgent: '',
+      baseUrl: origin,
+      searchURL: '',
+      searchList: '',
+      searchName: '',
+      searchResult: '',
+      chapterRoads: '',
+      chapterResult: '',
+      referer: '$origin/',
+      searchMode: RuleMode.api,
+      chapterMode: RuleMode.api,
+      searchApiConfig: ApiSearchConfig(
+        request: ApiRequestConfig(
+          method: 'GET',
+          url: apiBaseUrl,
+          query: const {'ac': 'videolist', 'wd': '@keyword', 'pg': 1},
+        ),
+        listPath: r'$.list[*]',
+        namePath: r'$.vod_name',
+        sourcePath: r'$.vod_id',
+      ),
+      chapterApiConfig: ApiChapterConfig(
+        request: ApiRequestConfig(
+          method: 'GET',
+          url: apiBaseUrl,
+          query: const {'ac': 'videolist', 'ids': '@source'},
+        ),
+        format: ApiChapterFormat.delimited,
+        roadNamesPath: r'$.list[0].vod_play_from',
+        roadEpisodesPath: r'$.list[0].vod_play_url',
+        roadSeparator: r'$$$',
+        episodeSeparator: '#',
+        fieldSeparator: r'$',
+      ),
+    );
+  }
+
+  /// 探测并添加自定义 MacCMS 短剧 API 接口；已接入 [PluginsController] 时保存为标准规则。
   Future<ShortDramaSourceConfig> addCustomSource({
     required String name,
     required String apiBaseUrl,
@@ -721,9 +1616,11 @@ class ShortDramaSourceService extends ChangeNotifier {
     }
 
     final isStdPort = !uri.hasPort || uri.port == 443 || uri.port == 80;
+    final resolvedName = name.trim().isEmpty ? uri.host : name.trim();
+    final id = 'sd.custom.${DateTime.now().millisecondsSinceEpoch}';
     final config = ShortDramaSourceConfig(
-      id: 'sd.custom.${DateTime.now().millisecondsSinceEpoch}',
-      name: name.trim().isEmpty ? uri.host : name.trim(),
+      id: id,
+      name: resolvedName,
       apiBaseUrl: trimmed,
       allAllowedCategoryIds: allowedIds,
       categoryIds: allowedIds.isNotEmpty ? {'all': allowedIds} : const {},
@@ -732,7 +1629,19 @@ class ShortDramaSourceService extends ChangeNotifier {
       isPreset: false,
       isStandardPort: isStdPort,
     );
-    await _repository.upsertSource(config);
+
+    if (_pluginsController != null) {
+      final plugin = buildMacCmsShortDramaPlugin(
+        ruleId: id,
+        name: resolvedName,
+        apiBaseUrl: trimmed,
+        allowedCategoryIds: [for (final tid in allowedIds) '$tid'],
+        isStandardPort: isStdPort,
+      );
+      await _pluginsController.updatePlugin(plugin);
+    } else {
+      await _repository.upsertSource(config);
+    }
     notifyListeners();
     return config;
   }

@@ -1,43 +1,87 @@
-# Kazumi Plus 红果短剧实时榜单与全集源核验架构说明（2026-12-02）
+# Kazumi Plus 红果短剧实时榜单、统一规则导入与 XPath 网页嗅探架构说明（2026-12-02）
 
 ## 1. 架构、合规路线与存储隔离
 
-- **独立频道入口**：放映室顶部频道栏新增「红果短剧」（`MediaKind.shortDrama`），提供「红果热榜（实时更新）」「最新全集（按题材实时更新）」「追剧与历史」三大视图，支持全源并发搜索（`/short-drama/search`）、剧目详情与选集（`/short-drama/detail`）及源管理（`/short-drama/sources`）。
+- **独立频道入口**：放映室顶部频道栏提供「红果短剧」（`MediaKind.shortDrama`），包含「红果热榜（实时更新）」「最新全集（按题材实时更新）」「追剧与历史」三大视图，支持全源并发搜索（`/short-drama/search`）、剧目详情与选集（`/short-drama/detail`）及短剧规则管理（`/short-drama/sources`）。
 - **合规双引擎架构（纯 Dart，零原生逆向库）**：
-  - 2026-12-02 实网排查确认：红果网页播放页（`hongguoduanju.com/player/...`）已启用 `protectedPlayback: true`、`videoList: {}`、VolcEngine `drm_kek` / `veplayer` 保护且 `vid_list` 仅保留前 5 集；红果 App 目录/搜索接口（`directory/all_items/v`、`search/tab/v`）无客户端签名时返回空体，取流接口依赖逆向 `X-Argus`/`X-Ladon`/`Medusa v5` 签名与 CENC 内容密钥解密。遵循项目「严禁绕过鉴权/加密保护」合规红线与全端轻量化原则，本频道采用**红果官方无签名实时榜单目录 + 全网公开无加密短剧全集回源引擎**。
-  - 极少数刚上线数小时、公开短剧库尚未同步的红果独播新剧（如当日榜首《初见玫瑰》《锦绣家风：岁月温情》），详情页诚实展示「公开全集源同步中」并提供**外部浏览器打开红果官网（`https://hongguoduanju.com/player/<series_id>`）**合规外链兜底，不伪造流也不绕过保护。
-- **完全隔离存储**：来源配置、榜单缓存、追剧收藏、断点续播与优选来源独立保存在本机 Hive 盒：
-  - `plus_short_drama_sources_v1`
-  - `plus_short_drama_state_v1`
-  - **不写入**点播四表（`plus_source_*`）、通用直播/赛事直播/F1 表、规则文件（`plugins.json`）或动漫 WebDAV 同步目录（`/kazumiPlusSync`）。
-- **统一播放器增强**：`ShortDramaPlaybackSession` 复用 `HlsProxyService` 本地分片预取缓冲与 `LiveStallDetector` 保进度热切源，已修复 `videoParams` 广播流首帧漏收竞态（挂载监听后同步回读 `player.state.videoParams` / `width` / `height`）、分段初始化与出画看门狗超时（22s/18s）及浏览器 `User-Agent` 透传；新增**播完自动连播下一集**与**手机竖屏友好视窗比例**（不强制锁定横屏），同时按能力隐藏 Bangumi 评论、一起看、弹幕与动漫离线下载。
+  - 2026-12-02 实网排查确认：红果网页播放页（`hongguoduanju.com/player/...`）已启用 `protectedPlayback: true`、`videoList: {}`、VolcEngine `drm_kek` / `veplayer` 保护且 `vid_list` 仅保留前 5 集；红果 App 目录/搜索接口（`directory/all_items/v`、`search/tab/v`）无客户端签名时返回空体，取流接口依赖逆向 `X-Argus`/`X-Ladon`/`Medusa v5` 签名与 CENC 内容密钥解密。遵循项目「严禁绕过鉴权/加密保护」合规红线与全端轻量化原则，本频道采用**红果官方无签名实时榜单目录 + 统一 `Plugin` 短剧回源规则引擎**。
+  - 极少数刚上线数小时、公开短剧源尚未同步的红果独播新剧，详情页诚实展示「公开全集源同步中」并提供**外部浏览器打开红果官网（`https://hongguoduanju.com/player/<series_id>`）**合规外链兜底，不伪造流也不绕过保护。
+- **接入统一 `Plugin` 规则中心（方案 A）与边界隔离**：
+  - `MediaKind.ruleSupportedValues` 扩展支持 `shortDrama`，规则系统可统一管理、编辑、测试、排序与通过 **URL / 剪贴板（JSON 或 `kazumi://` 链接）/ 本地 JSON 文件**导入短剧规则；规则支持 **API 直链** 与 **XPath + WebView 网页嗅探**两种模式，既可配置完整的 `catalog.channels.shortDrama` 驱动「最新全集」目录，也可像动漫规则一样仅配置 `search` + `chapter` 极简 XPath 规则按红果剧名回源播放。
+  - **`MediaKind.vodValues` 保持 `[anime, tv, movie, sports]` 不变**：短剧规则不进入动漫/电视剧/电影/体育目录、离线下载或点播健康页；榜单缓存、追剧收藏、断点续播与单剧固定优先源继续完全隔离保存在本机 `plus_short_drama_sources_v1` 与 `plus_short_drama_state_v1`（不进入点播四表或动漫 WebDAV `/kazumiPlusSync`）。
+  - 老版本在 `plus_short_drama_sources_v1` 中手动添加的自定义 MacCMS 源会在服务启动时平滑迁移进统一 `PluginsController`。
+- **统一播放器增强（支持直链 + WebView 网页嗅探双通道）**：
+  - `ShortDramaPlaybackSession` 复用 `WebViewVideoSourceService`、`HlsProxyService` 本地分片预取缓冲与 `LiveStallDetector` 保进度热切源。
+  - 选集 URL 为 `.m3u8`/`.mp4` 等媒体直链时跳过 WebView 秒起播；为网页播放页（如 XPath 提取的 `/vodplay/xxx.html`）时自动拉起跨平台 `VideoWebviewController` 嗅探真实流地址（支持规则内 `useLegacyParser`、`adBlocker`、`userAgent`、`referer` 透传），嗅探超时或设备无 WebView 时按线路粒度自动容灾切换至下一可用线路，并在退出播放时释放 WebView 资源。
+  - 保持播完自动连播下一集、手机竖屏友好视窗比例，以及隐藏 Bangumi 评论、一起看、弹幕与动漫离线下载。
 
 ---
 
-## 2. 红果官方实时榜单与公开短剧源核验（2026-12-02）
+## 2. 红果官方实时榜单与随包预置短剧规则（2026-12-02）
 
 ### 2.1 红果官方公开榜单接口（无签名、免登录）
 
 - **接口**：`https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/bookmall/cell/change/v`
 - **实测 5 大榜单**（2026-12-02 全部返回 `code: 0` 且 `has_more: true`）：`hot_play`（热播榜）、`new_rank`（新剧榜）、`hot_search`（热搜榜）、`comic_series_hot_play`（漫剧热播）、`comic_series_new_rank`（漫剧新剧）。
 
-### 2.2 公开无加密短剧全集回源池（按全链路端口分级）
+### 2.2 随包预置短剧规则清单（`assets/plugins/*-short-drama.json`）
 
-所有预置源均配置分类白名单，**严格剔除「擦边短剧」分类编号（红牛 `50`、金鹰 `47`）**，并补齐魔都 `42`、红牛 `51`、金鹰 `48`、爱奇艺采集 `43` 的 `AI漫剧` 合法分类；`isStandardPort` 按 **API + M3U8 + TS 分片全链路端口** 诚实标记，优先排布全链路 443 源：
+以下 **7 份**经实网与 `ffprobe` 核验的规则（6 份 API 直链 + 1 份纯 XPath + WebView 网页嗅探）随包打包，由 `PluginsController` 通过 `plus_seed_v1.json` 增量安装（保留用户的修改、停用与删除决定）。所有规则均配置分类白名单，**严格剔除「擦边短剧」分类编号（红牛 `50`、金鹰 `47`）**，`isStandardPort` 按 **API/网页 + M3U8 + TS 分片全链路端口** 诚实标记：
 
-| 稳定 ID | 名称 | 接口地址 | 全链路端口/优先级 | 合法分类白名单 | `ffprobe` 实测视频/音轨 |
+| 稳定 `ruleId` | 随包规则文件 | 名称 | 模式 / 端口 | 合法分类白名单 | `ffprobe` 实测视频/音轨 |
 | --- | --- | --- | --- | --- | --- |
-| `kazumi-plus.short-drama.modu` | 魔都短剧 | `https://www.mdzyapi.com/api.php/provide/vod/` | **全链路 443** (1) | `38` 短剧 + `42` AI漫剧 | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
-| `kazumi-plus.short-drama.zy360` | 360 短剧（分钟更新） | `https://360zy.com/api.php/provide/vod/` | **全链路 443** (2) | `46–53`（28,400 部） | 《逢君时花正开》**H.264 1080×1920 + AAC** |
-| `kazumi-plus.short-drama.ruyi` | 如意短剧（分集） | `https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8/` | **全链路 443** (3) | `46` 短剧（15,670 部，分集） | 《重生天灾末世…》63 集 **H.264 1280×720 + AAC** |
-| `kazumi-plus.short-drama.hongniu` | 红牛短剧 | `https://www.hongniuzy2.com/api.php/provide/vod/from/hnm3u8/` | 分片 `:65` 备选 (4) | `43–49` + `51` AI漫剧（排除 `50` 擦边） | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
-| `kazumi-plus.short-drama.jinying` | 金鹰短剧 | `https://jyzyapi.com/provide/vod/from/jinyingm3u8/` | 分片 `:18443` 备选 (5) | `40–46` + `48` AI漫剧（排除 `47` 擦边） | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
-| `kazumi-plus.short-drama.iqiyi` | 爱奇艺采集短剧（备选） | `https://iqiyizyapi.com/api.php/provide/vod/` | `:65` 备选 (6) | `38` 短剧 + `43` AI漫剧 | 更新至当日 12:23，排在全链路 443 源之后兜底 |
+| `kazumi-plus.short-drama.modu` | `assets/plugins/modu-short-drama.json` | 魔都短剧 | API 直链 · **443** | `38` 短剧 + `42` AI漫剧 | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
+| `kazumi-plus.short-drama.zy360` | `assets/plugins/zy360-short-drama.json` | 360 短剧（分钟更新） | API 直链 · **443** | `46–53`（28,400 部） | 《逢君时花正开》**H.264 1080×1920 + AAC** |
+| `kazumi-plus.short-drama.ruyi` | `assets/plugins/ruyi-short-drama.json` | 如意短剧（分集） | API 直链 · **443** | `46` 短剧（15,670 部，分集） | 《重生天灾末世…》63 集 **H.264 1280×720 + AAC** |
+| `kazumi-plus.short-drama.dbku` | `assets/plugins/dbku-short-drama.json` | 独播库短剧 | **XPath + 网页嗅探 · 443** | `/vodtype/21.html` 短剧（9 页约 400+ 部） | 《黑境》第 1 集 **H.264 1280×546 + AAC 48 kHz**（无加密 HLS） |
+| `kazumi-plus.short-drama.hongniu` | `assets/plugins/hongniu-short-drama.json` | 红牛短剧 | API 直链 · `:65` 备选 | `43–49` + `51` AI漫剧（排除 `50` 擦边） | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
+| `kazumi-plus.short-drama.jinying` | `assets/plugins/jinying-short-drama.json` | 金鹰短剧 | API 直链 · `:18443` 备选 | `40–46` + `48` AI漫剧（排除 `47` 擦边） | 《闪婚老公大十岁》**H.264 1080×1920 + AAC** |
+| `kazumi-plus.short-drama.iqiyi` | `assets/plugins/iqiyi-short-drama.json` | 爱奇艺采集短剧（备选） | API 直链 · `:65` 备选 | `38` 短剧 + `43` AI漫剧 | 更新至当日 12:23，排在全链路 443 源之后兜底 |
 
-- **本轮已淘汰候选**：`cenguigui` 第三方红果接口（SSL 连接失败与超时）、`baofeng` 暴风短剧（样本 HLS 返回 HTTP 404）、`liangzi` 量子短剧（样本 HLS 返回 HTTP 404）、`zuida` 最大资源（忽略 `wd` 搜索参数）、`feifan`/`dytt`/`suoni`/`niuniu`/`uku`（HLS 返回 HTTP 403/502）、`wujin`/`maotai`/`maoyan`/`kuaikan`（SSL 连接失败）。
+- **本轮已淘汰候选**：
+  - API 源：`cenguigui`（SSL 失败/超时）、`baofeng`/`liangzi`（HLS 404）、`zuida`（忽略 `wd` 搜索参数）、`feifan`/`dytt`/`suoni`/`niuniu`/`uku`（HLS 403/502）、`wujin`/`maotai`/`maoyan`/`kuaikan`（SSL 失败）。
+  - 公开网页 HTML 候选：`360zy`/`mdzyapi`/`hongniuzy2`/`jyzyapi`/`rycjapi`/`iqiyizyapi` 前台网页均返回 403/404/500/超时或安全验证；`www.duboku.info` 触发安全验证；`nnyy.in` 详情页选集为 `href="javascript:;"` 非独立 URL；`gz360.tv` 为 Nuxt 前端动态路由、`sunnafh.com` 为 Next.js 且接入极验；`tommy5.net` 返回 403、`syils.com` 连接失败、`zj-wuxing.cn` SSL 失败；`huanghuoduanju.top` 含低俗/App 下载引流、`tj-light.com` 为文字导读+下载推广页、`olevod.com` 为 Vue SPA + WASM 渲染、`4k-av.com` 搜索返回 403。
 
 ---
 
-## 3. 验收边界声明
+## 3. 自建 / 导入 XPath + 网页嗅探短剧规则模板
 
-- 以上核验基于命令行接口探测、`ffprobe` 样本解码、Dart 生产服务实网冒烟、静态分析与单元/Widget 测试；**不等同于手机竖屏播放手势、自动连播下一集、断点续播与 TV 遥控器操作真机通过**。各端真机实播须在目标构建后独立验收。
+在「红果短剧 → 源管理 → 导入短剧规则 / 新建 XPath 嗅探规则」或全局「设置 → 规则管理 → 添加规则」中，可直接导入如下结构的极简 XPath 规则（**无需编写 `catalog` 即可参与红果热榜按剧名回源与聚合搜索**；如需同时展示在「最新全集」列表，可额外添加 `plusSchemaVersion: 1`、`ruleId` 与 `catalog.channels.shortDrama`）：
+
+```json
+{
+  "api": "9",
+  "type": "shortDrama",
+  "name": "自定义XPath短剧源",
+  "version": "1.0.0",
+  "supportedMediaTypes": ["shortDrama"],
+  "muliSources": true,
+  "useWebview": true,
+  "useNativePlayer": true,
+  "usePost": false,
+  "useLegacyParser": false,
+  "adBlocker": true,
+  "userAgent": "",
+  "baseURL": "https://example.com",
+  "referer": "https://example.com/",
+  "searchMode": "xpath",
+  "chapterMode": "xpath",
+  "searchURL": "https://example.com/vodsearch/-------------.html?wd=@keyword",
+  "searchList": "//div[contains(@class,'module-search-item')]",
+  "searchName": ".//h3/a",
+  "searchResult": ".//h3/a",
+  "chapterRoads": "//div[contains(@class,'module-play-list')]",
+  "chapterRoadName": ".//preceding-sibling::div[1]",
+  "chapterResult": ".//a"
+}
+```
+
+- `searchResult` 与 `chapterResult` 需选中包含 `href`（或 `src`）属性的节点（如 `<a>`），引擎会自动结合 `baseURL` 补全相对链接。
+- 若选集链接指向网页播放页（非 `.m3u8`/`.mp4` 直链），播放器自动启用 WebView 嗅探；遇到嵌套 iframe 播放器时可在规则编辑器「高级选项」中开启「简易解析（`useLegacyParser`）」。
+
+---
+
+## 4. 验收边界声明
+
+- 本轮已完成：`flutter analyze --no-pub --no-fatal-infos --fatal-warnings` 零警告/零错误通过；`dbku-short-drama.json` 实网分类/目录/搜索/详情/选集解析与 `ffprobe` 首分片核验通过；单元与 Widget 回归测试（含 7 份预置短剧规则增量安装与点播隔离、独播库 XPath 规则解析、JSON/`kazumi://` 导入极简 XPath 规则、`ShortDramaPlaybackSession` 网页嗅探调用/失败容灾/资源释放、`ShortDramaSourcesPage` 统一规则视图）全部通过。
+- **未替代真机验收**：以上测试未替代 Windows / Android 手机 / Android TV / macOS / iOS 真机环境下的真实 WebView 网页嗅探起播、竖屏播放手势、播完自动连播与冷启动续播验收，须在目标构建后独立手测。

@@ -16,18 +16,19 @@
 
 所有探测均在本地网络直连执行，保持标准 TLS 校验，不做任何反爬或 DRM 绕过：
 
-| 稳定 ID | 名称 | 默认状态 | 更新机制 | 主 URL（jsDelivr 国内镜像） | 覆盖与 2026-12-02 实测情况 |
+| 稳定 ID | 名称 | 默认状态 | 更新机制 | 主 URL | 覆盖与 2026-12-02 实测复核情况 |
 | --- | --- | --- | --- | --- | --- |
-| `kazumi-plus.sports-live.bestfan` | 央视体育极速主源 (best-fan) | **启用**（优先级 1） | 每日构建 | `https://cdn.jsdelivr.net/gh/best-fan/iptv-sources@main/cn_all.m3u8` | CCTV-5 / CCTV-5+ 1080p 主力（实测最高 6,797 KB/s） |
-| `kazumi-plus.sports-live.vbskycn` | 央视 50fps 备源 (vbskycn) | **启用**（优先级 2） | 每 6 小时自动检测 | `https://cdn.jsdelivr.net/gh/vbskycn/iptv@master/tv/iptv4.m3u` | CCTV-5+ 1080p50 / 四海钓鱼（实测 3,830 KB/s） |
-| `kazumi-plus.sports-live.ccsh` | 国内全品类体育台 (CCSH) | **启用**（优先级 3） | 每日多次 | `https://cdn.jsdelivr.net/gh/CCSH/IPTV@main/live.m3u` | 35 路国内/港台体育台（风云足球、高尔夫网球、央视台球、五星、广东、劲爆、足球频道、山东、辽宁、纬来等），山东/辽宁/风云足球等 66–200ms 秒开 `#EXTM3U` |
-| `kazumi-plus.sports-live.jiandantv` | 国内多线体育备份 (IPTV2026) | **启用**（优先级 4） | 每日自动测速 | `https://cdn.jsdelivr.net/gh/jiandantv/IPTV2026@main/live.m3u` | 27 路国内体育台，风云足球 76ms、山东 66ms、辽宁 77ms、北京体育休闲/央视台球 200 OK `#EXTM3U` |
-| `kazumi-plus.sports-live.doms9-events` | 全球实时单场赛事流 (doms9) | **启用**（优先级 5） | 每日多次 | `https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/events.m3u8` | **353 条实时单场流**（NBA 94、NHL 56、NCAA 33、英超 20、西甲 8、国王杯 12、德国杯 12 等），聚合层自动合并同场多线；抽样 NBA 流 3/5 返回 `#EXTM3U` |
-| `kazumi-plus.sports-live.doms9-tv` | 国际一线体育频道 (doms9) | **启用**（优先级 6） | 每日多次 | `https://cdn.jsdelivr.net/gh/doms9/iptv@default/M3U8/TV.m3u8` | **345 个国际体育台**（ESPN/ESPN2、Sky Sports 全系、TNT Sports 1–4、NBA TV、beIN Sports、Tennis/Golf Channel 等），抽样 5/6 返回 `#EXTM3U`；ESPN `ffprobe` 实测 **H.264 1280×720 @ 59.94fps + AAC** |
-| `kazumi-plus.sports-live.akira-fast` | 海外免费 FAST 体育台 (akiralereal) | **启用**（优先级 7） | 每日社区维护 | `https://cdn.jsdelivr.net/gh/akiralereal/iptv@main/IPTV-overseas.m3u` | 13 个免翻 1080p FAST 体育台（FIFA+、Tennis Channel Intl、beIN Sports Xtra、World of Freesports、FloRacing、Sky Racing 1/2、SportsGrid、ACCDN、Pac-12），抽样 7/8 返回 200 `#EXTM3U` |
-| `kazumi-plus.sports-live.iptv-org` | 全球开源体育扩展池 (iptv-org) | **关闭**（可选开启） | 每日社区维护 | `https://iptv-org.github.io/iptv/categories/sports.m3u` | 533 个全球公开体育台，可在「赛事源管理」一键开启 |
+| `kazumi-plus.sports-live.bestfan` | 央视体育极速主源 (best-fan) | **启用**（优先级 1） | 每日构建 | `https://cdn.jsdelivr.net/gh/best-fan/iptv-sources@main/cn_all.m3u8` | CCTV-5 / CCTV-5+ / CCTV-16 主力，实测 10/10 可播（最快 230ms） |
+| `kazumi-plus.sports-live.vbskycn` | 央视 50fps 备源 (vbskycn · 可选) | **关闭**（优先级 2） | 每 6 小时自动检测 | `https://cdn.jsdelivr.net/gh/vbskycn/iptv@master/tv/iptv4.m3u` | 2026-12-02 复测当前已不含体育台（0 贡献），改为默认关闭按需启用 |
+| `kazumi-plus.sports-live.ccsh` | 国内全品类体育台 (CCSH) | **启用**（优先级 3） | 每日多次 | `https://cdn.jsdelivr.net/gh/CCSH/IPTV@main/live.m3u` | 国内/港台主力体育台（风云足球、高网、台球、五星、广东、劲爆、山东、辽宁、纬来等）；已过滤地区限制伪 200 节点与 TLS 坏域 |
+| `kazumi-plus.sports-live.jiandantv` | 国内多线体育备份 (IPTV2026) | **启用**（优先级 4） | 每日自动测速 | `https://cdn.jsdelivr.net/gh/jiandantv/IPTV2026@main/live.m3u` | 国内体育多线备份，实测 10/12 可播（最快 89ms） |
+| `kazumi-plus.sports-live.doms9-events` | 全球实时单场赛事流 (doms9 · 可选) | **关闭**（优先级 5） | 每日多次 | `https://raw.githubusercontent.com/doms9/iptv/default/M3U8/events.m3u8` | 2026-12-02 复测 96% 条目为短时效过期/绑 IP 403 或 410/404 死链；改为默认关闭并优先直连 raw 减少 CDN 缓存滞后，聚合层同时屏蔽已知 403/410/404 死链域 |
+| `kazumi-plus.sports-live.doms9-tv` | 国际一线体育频道 (doms9) | **启用**（优先级 6） | 每日多次 | `https://raw.githubusercontent.com/doms9/iptv/default/M3U8/TV.m3u8` | 24/7 国际体育台（ESPN/ESPN2、Sky Sports PL/F1、TNT Sports 1、NBA TV、beIN Sports、Tennis Channel、FloRacing 等），抽样 **10/12 可播**；聚合层自动过滤其中重复混入的 `Live Events` 单场死链 |
+| `kazumi-plus.sports-live.akira-fast` | 海外免费 FAST 体育台 (akiralereal) | **启用**（优先级 7） | 每日社区维护 | `https://cdn.jsdelivr.net/gh/akiralereal/iptv@main/IPTV-overseas.m3u` | 海外免费 1080p FAST 体育台（FIFA+、Tennis Channel Intl、beIN Sports Xtra、World of Freesports、FloRacing、Sky Racing 1/2、SportsGrid、ACCDN、Pac-12），抽样 **9/10 可播** |
+| `kazumi-plus.sports-live.iptv-org` | 全球开源体育扩展池 (iptv-org · 可选) | **关闭**（优先级 8） | 每日社区维护 | `https://iptv-org.github.io/iptv/categories/sports.m3u` | 全球公开体育扩展池，可在「赛事源管理」一键开启 |
 
-每条 GitHub 源均内置 `fastly.jsdelivr.net` 与 `raw.githubusercontent.com` 备用镜像；聚合层屏蔽 `live.xmcdn.com`、`ottrrs.hl.chinamobile.com`、`kkk.888.3116598.xyz`、`121.199.48.54/live1/jsbv`、`8.138.7.223/tv/migu.php`、`stream1.freetv.fun`、`dassby.qqff.top` 与 `.mpd`/`rtsp://` 坏链。
+- **伪 200 过滤与超时分级**：`LiveStreamProber` 拒绝 `text/html`/`text/plain` 地区封锁或频道不存在的伪 HTTP 200 响应；国际/海外及经代理转发的体育流将播前测速超时放宽至 5.5s、起播看门狗放宽至 16s、`libmpv` `network-timeout` 放宽至 15s（国内台维持 3s 竞速 + 9s 看门狗），并自动从 `Referer` 派生 `Origin` 请求头。
+- **海外体育台代理规则预设**：在「设置 → 网络设置 → 需代理地址列表」中支持一键导入本次实测可用的海外体育频道域名规则，按规则代理转发提速且保持国内源直连。
 
 > 画质真实性声明：频道列表与线路卡片不附带未经逐片证实的“4K”“蓝光”宣传词；仅在 `libmpv` 解出当前流实际宽高后于播放器内展示实测徽章。
 
