@@ -1,4 +1,4 @@
-#requires -Version 7.2
+﻿#requires -Version 7.2
 [CmdletBinding()]
 param(
     [ValidateSet('WindowsDebug', 'WindowsRelease', 'AndroidDebug', 'AndroidRelease', 'AndroidTvDebug', 'AndroidTvRelease')]
@@ -6,7 +6,8 @@ param(
     [string]$FlutterRoot = '',
     [switch]$AllowDirty,
     [string]$EvidenceDirectory = '',
-    [string]$UpdateUrl = ''
+    [string]$UpdateUrl = '',
+    [string]$GithubUpdateUrl = ''
 )
 
 # 构建设置仅作用于本次进程，结束后恢复调用者原来的环境变量。
@@ -158,7 +159,9 @@ if ($isWindowsHost -and $Target.StartsWith('Android')) {
     $flutterArguments += '--android-project-arg=kotlin.incremental=false'
 }
 $effectiveUpdateUrl = Resolve-KazumiPlusUpdateUrl -ProjectRoot $projectRoot -ExplicitUpdateUrl $UpdateUrl
+$effectiveGithubUpdateUrl = Resolve-KazumiPlusGithubUpdateUrl -ProjectRoot $projectRoot -ExplicitGithubUpdateUrl $GithubUpdateUrl
 $flutterArguments += "--dart-define=KAZUMI_PLUS_UPDATE_URL=$effectiveUpdateUrl"
+$flutterArguments += "--dart-define=KAZUMI_PLUS_GITHUB_UPDATE_URL=$effectiveGithubUpdateUrl"
 
 Push-Location $projectRoot
 try {
@@ -166,7 +169,8 @@ try {
         [Environment]::SetEnvironmentVariable($environmentName, $environmentUpdates[$environmentName], 'Process')
     }
     Write-Output "构建目标：$Target；日志：$logPath"
-    Write-Output "更新地址：$effectiveUpdateUrl"
+    Write-Output "更新地址（Gitee）：$effectiveUpdateUrl"
+    Write-Output "更新地址（GitHub）：$effectiveGithubUpdateUrl"
     # 完整保存命令输出；首次遥测提示属于普通文本，不能直接作为 JSON 解析。
     $flutterVersionOutputPath = Join-Path $evidenceDirectory 'flutter-version-output.log'
     $flutterVersionJsonPath = Join-Path $evidenceDirectory 'flutter-version.json'
@@ -237,7 +241,7 @@ try {
     $artifactRecords = @(foreach ($artifact in $outputFiles) {
         [ordered]@{path = [IO.Path]::GetRelativePath($projectRoot, $artifact.FullName).Replace('\', '/'); bytes = $artifact.Length; sha256 = (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
     })
-    [ordered]@{status = 'built_not_device_accepted'; target = $Target; source_commit = $sourceCommit; source_dirty = $sourceDirty; source_manifest_sha256 = $sourceDigest; signing_certificate_sha256 = $certificateFingerprint; update_url = $effectiveUpdateUrl; update_url_configured = (-not [string]::IsNullOrWhiteSpace($effectiveUpdateUrl)); artifacts = $artifactRecords} |
+    [ordered]@{status = 'built_not_device_accepted'; target = $Target; source_commit = $sourceCommit; source_dirty = $sourceDirty; source_manifest_sha256 = $sourceDigest; signing_certificate_sha256 = $certificateFingerprint; update_url = $effectiveUpdateUrl; github_update_url = $effectiveGithubUpdateUrl; update_url_configured = (-not [string]::IsNullOrWhiteSpace($effectiveUpdateUrl)); artifacts = $artifactRecords} |
         ConvertTo-Json -Depth 6 | Set-Content (Join-Path $evidenceDirectory 'result.json') -Encoding utf8
     Write-Output "构建成功：$Target"
     Write-Output "构建证据：$evidenceDirectory"

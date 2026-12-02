@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import 'package:kazumi/request/clients/download_http_client.dart';
 import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/update/release_feed_parser.dart';
 import 'package:kazumi/services/update/update_download_source.dart';
 import 'package:kazumi/services/update/update_downloader.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -46,6 +47,8 @@ class UpdateInfo {
   final InstallationType? installationType;
   final List<InstallationType> availableInstallationTypes;
   final List<dynamic> assets;
+  final Map<UpdateDownloadSource, String> releasePageUrls;
+  final List<UpdateDownloadSource> detectedSources;
 
   UpdateInfo({
     required this.version,
@@ -56,12 +59,27 @@ class UpdateInfo {
     this.installationType,
     this.availableInstallationTypes = const [],
     this.assets = const [],
+    this.releasePageUrls = const {},
+    this.detectedSources = const [],
   });
+
   InstallationType get recommendedInstallationType {
     if (availableInstallationTypes.isNotEmpty) {
       return availableInstallationTypes.first;
     }
     return installationType ?? InstallationType.unknown;
+  }
+
+  String releasePageUrlFor(UpdateDownloadSource source) {
+    final direct = releasePageUrls[source]?.trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    final primary = releaseNotes.trim();
+    if (primary.isNotEmpty) return primary;
+    for (final url in releasePageUrls.values) {
+      final trimmed = url.trim();
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+    return '';
   }
 }
 
@@ -180,51 +198,127 @@ Map<String, dynamic> buildReleaseApiHeaders(String updateUrl) {
   };
 }
 
+const Map<String, dynamic> _releaseWebHtmlHeaders = {
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+};
+
+bool _isValidSha256(String hash) => RegExp(r'^[a-f0-9]{64}$').hasMatch(hash);
+
+bool _isBlankString(Object? value) =>
+    value is! String || value.trim().isEmpty;
+
 class AutoUpdater {
   static final AutoUpdater _instance = AutoUpdater._internal();
+
+  static const Duration _defaultSecondarySourceGraceTimeout =
+      Duration(seconds: 4);
+  static const Duration _releaseMetadataTimeout = Duration(seconds: 10);
 
   factory AutoUpdater() => _instance;
 
   AutoUpdater._internal()
       : _updateUrlOverride = null,
+        _updateUrlsOverride = null,
         _currentVersionOverride = null,
         _textFetcher = null,
-        _installationTypesDetector = null;
+        _installationTypesDetector = null,
+        _secondarySourceGraceTimeout = _defaultSecondarySourceGraceTimeout,
+        _preferredDownloadSourceOverride = null;
 
   @visibleForTesting
   AutoUpdater.forTesting({
     String? updateUrl,
+    List<String>? updateUrls,
     String? currentVersion,
     UpdateTextFetcher? textFetcher,
     List<InstallationType> Function()? installationTypesDetector,
+    Duration? secondarySourceGraceTimeout,
+    UpdateDownloadSource? preferredDownloadSource,
   })  : _updateUrlOverride = updateUrl,
+        _updateUrlsOverride = updateUrls,
         _currentVersionOverride = currentVersion,
         _textFetcher = textFetcher,
-        _installationTypesDetector = installationTypesDetector;
+        _installationTypesDetector = installationTypesDetector,
+        _secondarySourceGraceTimeout =
+            secondarySourceGraceTimeout ?? _defaultSecondarySourceGraceTimeout,
+        _preferredDownloadSourceOverride = preferredDownloadSource;
 
   final String? _updateUrlOverride;
+  final List<String>? _updateUrlsOverride;
   final String? _currentVersionOverride;
   final UpdateTextFetcher? _textFetcher;
   final List<InstallationType> Function()? _installationTypesDetector;
+  final Duration _secondarySourceGraceTimeout;
+  final UpdateDownloadSource? _preferredDownloadSourceOverride;
 
   final DownloadHttpClient _downloadClient = DownloadHttpClient.instance;
 
-  String get _effectiveUpdateUrl {
-    final raw = _updateUrlOverride ?? ApiEndpoints.latestApp;
-    return ApiEndpoints.resolveUpdateUrl(raw);
+  List<String> get _effectiveUpdateUrls {
+    final urlsOverride = _updateUrlsOverride;
+    if (urlsOverride != null) {
+      final resolved = <String>[];
+      final seen = <String>{};
+      for (final raw in urlsOverride) {
+        final normalized = ApiEndpoints.resolveUpdateUrl(raw);
+        if (normalized.isEmpty) continue;
+        if (seen.add(normalized.toLowerCase())) {
+          resolved.add(normalized);
+        }
+      }
+      return List.unmodifiable(resolved);
+    }
+
+    final singleOverride = _updateUrlOverride;
+    if (singleOverride != null) {
+      final normalized = ApiEndpoints.resolveUpdateUrl(singleOverride);
+      return normalized.isEmpty ? const [] : [normalized];
+    }
+
+    return ApiEndpoints.effectiveUpdateUrls;
   }
 
+  String get _effectiveUpdateUrl =>
+      _effectiveUpdateUrls.isNotEmpty ? _effectiveUpdateUrls.first : '';
+
   String get _currentVersion => _currentVersionOverride ?? ApiEndpoints.version;
+
+  UpdateDownloadSource get _preferredDownloadSource {
+    final override = _preferredDownloadSourceOverride;
+    if (override != null) return override;
+    try {
+      final stored = GStorage.getSetting(SettingsKeys.updateDownloadSource);
+      return UpdateDownloadSource.fromStorageKey(stored);
+    } catch (_) {
+      return UpdateDownloadSource.gitee;
+    }
+  }
+
+  void _savePreferredDownloadSource(UpdateDownloadSource source) {
+    if (!source.isUserSelectablePreference) return;
+    if (_preferredDownloadSourceOverride != null) return;
+    try {
+      GStorage.putSetting(SettingsKeys.updateDownloadSource, source.storageKey);
+    } catch (_) {
+      // 测试环境未初始化 Hive 时忽略持久化。
+    }
+  }
 
   Future<String> _fetchPlainText(
     String url, {
     Map<String, dynamic> headers = const {},
+    Duration? receiveTimeout,
+    CancelToken? cancelToken,
   }) {
     final fetcher = _textFetcher;
     if (fetcher != null) {
       return fetcher(url, headers: headers);
     }
-    return _downloadClient.getPlain(url, headers: headers);
+    return _downloadClient.getPlain(
+      url,
+      headers: headers,
+      receiveTimeout: receiveTimeout,
+      cancelToken: cancelToken,
+    );
   }
 
   List<InstallationType> _detectAvailableInstallationTypes() {
@@ -243,74 +337,452 @@ class AutoUpdater {
   }
 
   Future<UpdateInfo?> checkForUpdates() async {
-    final updateUrl = _effectiveUpdateUrl;
-    if (updateUrl.isEmpty) return null;
+    final updateUrls = _effectiveUpdateUrls;
+    if (updateUrls.isEmpty) return null;
     try {
-      final data = await _latestRelease(updateUrl);
-
-      final remoteVersion = (data['tag_name'] as String?)?.trim() ?? '';
-      if (remoteVersion.isEmpty) {
-        throw Exception('无效的响应数据');
-      }
-
-      if (needUpdate(_currentVersion, remoteVersion)) {
-        final assets = data['assets'] is List ? data['assets'] as List : const [];
-        final availableTypes = resolveAvailableInstallationTypes(
-          _detectAvailableInstallationTypes(),
-          assets,
-        );
-
-        final rawHtmlUrl = (data['html_url'] as String?)?.trim() ?? '';
-        final releaseNotesUrl = rawHtmlUrl.isNotEmpty
-            ? rawHtmlUrl
-            : ApiEndpoints.deriveReleasePageUrl(
-                updateUrl,
-                tagName: remoteVersion,
-              );
-        final rawPublishedAt = (data['published_at'] as String?)?.trim() ?? '';
-        final publishedAt = rawPublishedAt.isNotEmpty
-            ? rawPublishedAt
-            : (data['created_at'] as String?)?.trim() ?? '';
-
-        return UpdateInfo(
-          version: remoteVersion,
-          description: (data['body'] as String?) ?? '发现新版本',
-          downloadUrl: '',
-          releaseNotes: releaseNotesUrl,
-          publishedAt: publishedAt,
-          installationType: availableTypes.first,
-          availableInstallationTypes: availableTypes,
-          assets: assets,
-        );
-      }
-
-      return null;
+      final releases = await _fetchLatestReleases(updateUrls);
+      return _mergeReleases(releases);
     } catch (e) {
       KazumiLogger().e('Update: check for updates failed', error: e);
       rethrow;
     }
   }
 
-  Future<Map<String, dynamic>> _latestRelease(String updateUrl) async {
-    final raw = await _fetchPlainText(
-      updateUrl,
-      headers: buildReleaseApiHeaders(updateUrl),
-    );
-    final data = json.decode(raw);
-    if (data is! Map) {
-      throw Exception('Invalid update response');
+  Future<List<ParsedRemoteRelease>> _fetchLatestReleases(
+    List<String> urls,
+  ) async {
+    if (urls.length == 1) {
+      return [
+        await _latestRelease(
+          urls.first,
+          receiveTimeout: _releaseMetadataTimeout,
+        ),
+      ];
     }
-    return Map<String, dynamic>.from(data);
+
+    final done = Completer<void>();
+    final results = <ParsedRemoteRelease>[];
+    final errors = <Object>[];
+    final tokens = <String, CancelToken>{
+      for (final url in urls) url: CancelToken(),
+    };
+    var remaining = urls.length;
+    Timer? graceTimer;
+
+    void finishIfReady() {
+      if (done.isCompleted) return;
+      graceTimer?.cancel();
+      graceTimer = null;
+      for (final token in tokens.values) {
+        if (!token.isCancelled) {
+          token.cancel('Update check already completed');
+        }
+      }
+      done.complete();
+    }
+
+    void startGraceTimerIfNeeded() {
+      if (graceTimer != null || done.isCompleted || remaining <= 0) return;
+      graceTimer = Timer(_secondarySourceGraceTimeout, () {
+        if (done.isCompleted) return;
+        KazumiLogger().i(
+          'Update: continuing with ${results.length} ready source(s) after '
+          '${_secondarySourceGraceTimeout.inMilliseconds}ms grace timeout',
+        );
+        finishIfReady();
+      });
+    }
+
+    for (final url in urls) {
+      final token = tokens[url]!;
+      unawaited(() async {
+        try {
+          final release = await _latestRelease(
+            url,
+            cancelToken: token,
+            receiveTimeout: _releaseMetadataTimeout,
+          );
+          if (done.isCompleted) return;
+          results.add(release);
+          remaining--;
+          if (remaining == 0) {
+            finishIfReady();
+          } else {
+            startGraceTimerIfNeeded();
+          }
+        } catch (error) {
+          if (done.isCompleted || token.isCancelled) return;
+          KazumiLogger().w(
+            'Update: source check failed | url=$url',
+            error: error,
+          );
+          errors.add(error);
+          remaining--;
+          if (remaining == 0) {
+            finishIfReady();
+          }
+        }
+      }());
+    }
+
+    await done.future;
+    graceTimer?.cancel();
+
+    if (results.isEmpty) {
+      if (errors.isNotEmpty) {
+        throw errors.first;
+      }
+      throw Exception('检查更新失败');
+    }
+    return results;
   }
 
-  /// 优先使用 Asset 自带的 `digest`；Gitee 等无 `digest` 的源从同 Release 的 `SHA256SUMS.txt` 回退解析。
+  UpdateInfo? _mergeReleases(List<ParsedRemoteRelease> releases) {
+    if (releases.isEmpty) return null;
+
+    // 只合并版本号最高的一组发布信息，避免同步延迟时把旧版本资产混入新版本。
+    String? bestVersion;
+    final highestReleases = <ParsedRemoteRelease>[];
+    for (final release in releases) {
+      if (compareVersions(release.version, release.version) == null) {
+        continue;
+      }
+      if (bestVersion == null) {
+        bestVersion = release.version;
+        highestReleases.add(release);
+        continue;
+      }
+      final diff = compareVersions(release.version, bestVersion);
+      if (diff == null) continue;
+      if (diff > 0) {
+        bestVersion = release.version;
+        highestReleases
+          ..clear()
+          ..add(release);
+      } else if (diff == 0) {
+        highestReleases.add(release);
+      }
+    }
+
+    if (bestVersion == null || !needUpdate(_currentVersion, bestVersion)) {
+      return null;
+    }
+
+    final preferred = _preferredDownloadSource;
+    final orderedReleases = [
+      ...highestReleases.where((r) => r.source == preferred),
+      ...highestReleases.where((r) => r.source != preferred),
+    ];
+
+    final mergedAssets = _mergeReleaseAssets(orderedReleases);
+    final availableTypes = resolveAvailableInstallationTypes(
+      _detectAvailableInstallationTypes(),
+      mergedAssets,
+    );
+
+    final releasePageUrls = <UpdateDownloadSource, String>{};
+    for (final release in highestReleases) {
+      final url = release.releasePageUrl.trim();
+      if (url.isNotEmpty && !releasePageUrls.containsKey(release.source)) {
+        releasePageUrls[release.source] = url;
+      }
+    }
+
+    final detectedSources = orderUpdateDownloadSources(
+      highestReleases.map((r) => r.source),
+    );
+
+    final primaryRelease = orderedReleases.first;
+    final description = orderedReleases
+        .map((r) => r.description)
+        .firstWhere((text) => text.trim().isNotEmpty, orElse: () => '发现新版本');
+    final publishedAt = orderedReleases
+        .map((r) => r.publishedAt)
+        .firstWhere((text) => text.trim().isNotEmpty, orElse: () => '');
+    final releaseNotesUrl = primaryRelease.releasePageUrl.trim().isNotEmpty
+        ? primaryRelease.releasePageUrl.trim()
+        : releasePageUrls.values.firstWhere(
+            (url) => url.isNotEmpty,
+            orElse: () => '',
+          );
+
+    return UpdateInfo(
+      version: bestVersion,
+      description: description,
+      downloadUrl: '',
+      releaseNotes: releaseNotesUrl,
+      publishedAt: publishedAt,
+      installationType: availableTypes.first,
+      availableInstallationTypes: availableTypes,
+      assets: mergedAssets,
+      releasePageUrls: Map.unmodifiable(releasePageUrls),
+      detectedSources: List.unmodifiable(detectedSources),
+    );
+  }
+
+  List<Map<String, dynamic>> _mergeReleaseAssets(
+    List<ParsedRemoteRelease> releases,
+  ) {
+    final mergedByName = <String, Map<String, dynamic>>{};
+
+    for (final release in releases) {
+      for (final raw in release.assets) {
+        final asset = Map<String, dynamic>.from(raw);
+        final name = (asset['name'] as String?)?.trim() ?? '';
+        if (name.isEmpty) continue;
+        final key = name.toLowerCase();
+
+        final existing = mergedByName[key];
+        final target = existing ?? Map<String, dynamic>.from(asset);
+        target['name'] = (target['name'] as String?)?.trim().isNotEmpty == true
+            ? target['name']
+            : name;
+
+        final browserUrl =
+            (asset['browser_download_url'] as String?)?.trim() ?? '';
+        final mirrorUrl =
+            (asset['mirror_download_url'] as String?)?.trim() ?? '';
+        final giteeUrl =
+            (asset['gitee_download_url'] as String?)?.trim() ?? '';
+        final githubUrl =
+            (asset['github_download_url'] as String?)?.trim() ?? '';
+
+        if (giteeUrl.isNotEmpty) {
+          target['gitee_download_url'] = giteeUrl;
+        }
+        if (githubUrl.isNotEmpty) {
+          target['github_download_url'] = githubUrl;
+        }
+        if (mirrorUrl.isNotEmpty) {
+          target['mirror_download_url'] = mirrorUrl;
+        }
+
+        if (browserUrl.isNotEmpty) {
+          if (isGiteeUpdateUrl(browserUrl) ||
+              release.source == UpdateDownloadSource.gitee) {
+            if (_isBlankString(target['gitee_download_url'])) {
+              target['gitee_download_url'] = browserUrl;
+            }
+          } else if (isGitHubUpdateUrl(browserUrl) ||
+              release.source == UpdateDownloadSource.github) {
+            if (_isBlankString(target['github_download_url'])) {
+              target['github_download_url'] = browserUrl;
+            }
+          } else if (_isBlankString(target['browser_download_url'])) {
+            target['browser_download_url'] = browserUrl;
+          }
+        }
+
+        final existingHash = getUpdateFileHashFromAsset(target);
+        final incomingHash = getUpdateFileHashFromAsset(asset);
+        if (!_isValidSha256(existingHash) && _isValidSha256(incomingHash)) {
+          target['digest'] = asset['digest'];
+        }
+
+        mergedByName[key] = target;
+      }
+    }
+
+    return mergedByName.values.toList();
+  }
+
+  Future<ParsedRemoteRelease> _latestRelease(
+    String updateUrl, {
+    CancelToken? cancelToken,
+    Duration? receiveTimeout,
+  }) async {
+    if (ApiEndpoints.extractGiteeReleaseRepo(updateUrl) != null) {
+      return _fetchGiteeReleaseWithFallback(
+        updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    }
+    if (ApiEndpoints.extractGithubReleaseRepo(updateUrl) != null) {
+      return _fetchGithubReleaseWithFallback(
+        updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    }
+    return _fetchStructuredRelease(
+      updateUrl,
+      canonicalUpdateUrl: updateUrl,
+      cancelToken: cancelToken,
+      receiveTimeout: receiveTimeout,
+    );
+  }
+
+  Future<ParsedRemoteRelease> _fetchStructuredRelease(
+    String url, {
+    required String canonicalUpdateUrl,
+    CancelToken? cancelToken,
+    Duration? receiveTimeout,
+  }) async {
+    final raw = await _fetchPlainText(
+      url,
+      headers: buildReleaseApiHeaders(url),
+      receiveTimeout: receiveTimeout,
+      cancelToken: cancelToken,
+    );
+    return parseReleasePayload(
+      raw,
+      requestUrl: url,
+      canonicalUpdateUrl: canonicalUpdateUrl,
+    );
+  }
+
+  Future<ParsedRemoteRelease> _fetchGiteeReleaseWithFallback(
+    String updateUrl, {
+    CancelToken? cancelToken,
+    Duration? receiveTimeout,
+  }) async {
+    final isApiUrl =
+        Uri.tryParse(updateUrl)?.path.toLowerCase().startsWith('/api/v5/') ??
+            false;
+    final fallbackUrl = isApiUrl
+        ? ApiEndpoints.deriveGiteeWebLatestReleaseUrl(updateUrl)
+        : ApiEndpoints.deriveGiteeApiLatestReleaseUrl(updateUrl);
+
+    try {
+      return await _fetchStructuredRelease(
+        updateUrl,
+        canonicalUpdateUrl: updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    } catch (primaryError) {
+      if (cancelToken?.isCancelled == true ||
+          fallbackUrl.isEmpty ||
+          fallbackUrl.toLowerCase() == updateUrl.toLowerCase()) {
+        rethrow;
+      }
+      KazumiLogger().w(
+        'Update: Gitee primary endpoint failed, trying fallback | '
+        'primary=$updateUrl | fallback=$fallbackUrl',
+        error: primaryError,
+      );
+      return _fetchStructuredRelease(
+        fallbackUrl,
+        canonicalUpdateUrl: updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    }
+  }
+
+  Future<ParsedRemoteRelease> _fetchGithubReleaseWithFallback(
+    String updateUrl, {
+    CancelToken? cancelToken,
+    Duration? receiveTimeout,
+  }) async {
+    final host = Uri.tryParse(updateUrl)?.host.toLowerCase() ?? '';
+    final isApiUrl = host == 'api.github.com';
+    final webUrl = ApiEndpoints.deriveGithubWebLatestReleaseUrl(updateUrl);
+    final apiUrl = ApiEndpoints.deriveGithubApiLatestReleaseUrl(updateUrl);
+
+    if (isApiUrl) {
+      try {
+        return await _fetchStructuredRelease(
+          updateUrl,
+          canonicalUpdateUrl: updateUrl,
+          cancelToken: cancelToken,
+          receiveTimeout: receiveTimeout,
+        );
+      } catch (primaryError) {
+        if (cancelToken?.isCancelled == true || webUrl.isEmpty) {
+          rethrow;
+        }
+        KazumiLogger().w(
+          'Update: GitHub API endpoint failed, trying web fallback | '
+          'primary=$updateUrl | fallback=$webUrl',
+          error: primaryError,
+        );
+        return _fetchGithubWebRelease(
+          webUrl,
+          canonicalUpdateUrl: updateUrl,
+          cancelToken: cancelToken,
+          receiveTimeout: receiveTimeout,
+        );
+      }
+    }
+
+    try {
+      return await _fetchGithubWebRelease(
+        updateUrl,
+        canonicalUpdateUrl: updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    } catch (primaryError) {
+      if (cancelToken?.isCancelled == true || apiUrl.isEmpty) {
+        rethrow;
+      }
+      KazumiLogger().w(
+        'Update: GitHub web endpoint failed, trying API fallback | '
+        'primary=$updateUrl | fallback=$apiUrl',
+        error: primaryError,
+      );
+      return _fetchStructuredRelease(
+        apiUrl,
+        canonicalUpdateUrl: updateUrl,
+        cancelToken: cancelToken,
+        receiveTimeout: receiveTimeout,
+      );
+    }
+  }
+
+  Future<ParsedRemoteRelease> _fetchGithubWebRelease(
+    String webUrl, {
+    required String canonicalUpdateUrl,
+    CancelToken? cancelToken,
+    Duration? receiveTimeout,
+  }) async {
+    final htmlText = await _fetchPlainText(
+      webUrl,
+      headers: _releaseWebHtmlHeaders,
+      receiveTimeout: receiveTimeout,
+      cancelToken: cancelToken,
+    );
+    final parsed = parseGithubWebReleaseHtml(
+      htmlText,
+      requestUrl: webUrl,
+      canonicalUpdateUrl: canonicalUpdateUrl,
+    );
+    if (parsed.expandedAssetsUrl.isEmpty || cancelToken?.isCancelled == true) {
+      return parsed.release;
+    }
+    try {
+      final assetsHtml = await _fetchPlainText(
+        parsed.expandedAssetsUrl,
+        headers: _releaseWebHtmlHeaders,
+        receiveTimeout: receiveTimeout,
+        cancelToken: cancelToken,
+      );
+      final assets = parseGithubExpandedAssetsHtml(
+        assetsHtml,
+        requestUrl: parsed.expandedAssetsUrl,
+      );
+      return parsed.release.copyWith(assets: assets);
+    } catch (e) {
+      if (cancelToken?.isCancelled == true) rethrow;
+      KazumiLogger().w(
+        'Update: GitHub expanded assets fetch failed | url=${parsed.expandedAssetsUrl}',
+        error: e,
+      );
+      return parsed.release;
+    }
+  }
+
+  /// 优先使用 Asset 自带的 `digest`；无 `digest` 时按所选下载源优先、其余可用源回退读取 `SHA256SUMS.txt`。
   Future<String> resolveExpectedHash(
     List<dynamic> assets,
     Map<String, dynamic> asset,
-    UpdateDownloadSource source,
-  ) async {
+    UpdateDownloadSource source, {
+    CancelToken? cancelToken,
+  }) async {
     final directHash = getUpdateFileHashFromAsset(asset);
-    if (RegExp(r'^[a-f0-9]{64}$').hasMatch(directHash)) {
+    if (_isValidSha256(directHash)) {
       return directHash;
     }
 
@@ -320,32 +792,46 @@ class AutoUpdater {
       return directHash;
     }
 
-    var sumsUrl = getUpdateDownloadUrlFromAsset(sumsAsset, source);
-    if (sumsUrl.isEmpty && source != UpdateDownloadSource.github) {
-      sumsUrl =
-          getUpdateDownloadUrlFromAsset(sumsAsset, UpdateDownloadSource.github);
-    }
-    if (sumsUrl.isEmpty) {
-      return directHash;
+    final candidateSources = <UpdateDownloadSource>[
+      source,
+      ...getAvailableUpdateDownloadSources(sumsAsset).where((s) => s != source),
+    ];
+    final candidateUrls = <String>[];
+    final seenUrls = <String>{};
+    for (final candidateSource in candidateSources) {
+      final url = getUpdateDownloadUrlFromAsset(sumsAsset, candidateSource);
+      if (url.isNotEmpty && seenUrls.add(url)) {
+        candidateUrls.add(url);
+      }
     }
 
-    try {
-      final sumsText = await _fetchPlainText(sumsUrl);
-      final parsed = findSha256InSums(sumsText, assetName);
-      if (parsed.isNotEmpty) {
-        return parsed;
+    for (final sumsUrl in candidateUrls) {
+      if (cancelToken?.isCancelled == true) {
+        throw cancelToken!.cancelError!;
       }
-    } catch (e) {
-      KazumiLogger().w(
-        'Update: failed to fetch SHA256SUMS.txt fallback',
-        error: e,
-      );
+      try {
+        final sumsText = await _fetchPlainText(
+          sumsUrl,
+          receiveTimeout: _releaseMetadataTimeout,
+          cancelToken: cancelToken,
+        );
+        final parsed = findSha256InSums(sumsText, assetName);
+        if (_isValidSha256(parsed)) {
+          return parsed;
+        }
+      } catch (e) {
+        if (cancelToken?.isCancelled == true) rethrow;
+        KazumiLogger().w(
+          'Update: failed to fetch SHA256SUMS.txt fallback | url=$sumsUrl',
+          error: e,
+        );
+      }
     }
     return directHash;
   }
 
   Future<void> autoCheckForUpdates() async {
-    if (_effectiveUpdateUrl.isEmpty) return;
+    if (_effectiveUpdateUrls.isEmpty) return;
     final autoUpdate = GStorage.getSetting(SettingsKeys.autoUpdate);
     if (!autoUpdate) return;
 
@@ -360,7 +846,7 @@ class AutoUpdater {
   }
 
   Future<void> manualCheckForUpdates() async {
-    if (_effectiveUpdateUrl.isEmpty) {
+    if (_effectiveUpdateUrls.isEmpty) {
       KazumiDialog.showToast(message: '尚未配置 Kazumi Plus 更新渠道，请使用独立版发布包更新。');
       return;
     }
@@ -372,7 +858,7 @@ class AutoUpdater {
         KazumiDialog.showToast(message: '当前已经是最新版本！');
       }
     } catch (e) {
-      KazumiDialog.showToast(message: '检查更新失败');
+      KazumiDialog.showToast(message: getUpdateCheckErrorMessage(e));
     }
   }
 
@@ -382,6 +868,7 @@ class AutoUpdater {
     final choice = await KazumiDialog.show<UpdateDialogChoice>(
       builder: (context) => UpdateAvailableDialog(
         updateInfo: updateInfo,
+        initialSource: _preferredDownloadSource,
         onDisableAutoUpdateChanged:
             isAutoCheck ? (value) => disableAutoUpdate = value : null,
       ),
@@ -391,6 +878,7 @@ class AutoUpdater {
       KazumiDialog.showToast(message: '已关闭自动更新');
     }
     if (choice != null) {
+      _savePreferredDownloadSource(choice.source);
       _downloadUpdateWithType(updateInfo, choice.type, choice.source);
     }
   }
@@ -400,7 +888,7 @@ class AutoUpdater {
       UpdateDownloadSource source) async {
     try {
       if (!selectedType.downloadsInApp) {
-        String releaseUrl = updateInfo.releaseNotes;
+        var releaseUrl = updateInfo.releasePageUrlFor(source);
         if (releaseUrl.isEmpty) {
           releaseUrl = ApiEndpoints.deriveReleasePageUrl(_effectiveUpdateUrl);
         }
@@ -418,23 +906,25 @@ class AutoUpdater {
         return;
       }
 
-      final expectedHash = await resolveExpectedHash(
-        updateInfo.assets,
-        asset,
-        source,
-      );
       final downloadInfo = UpdateInfo(
         version: updateInfo.version,
         description: updateInfo.description,
         downloadUrl: downloadUrl,
-        releaseNotes: updateInfo.releaseNotes,
+        releaseNotes: updateInfo.releasePageUrlFor(source),
         publishedAt: updateInfo.publishedAt,
         installationType: selectedType,
         availableInstallationTypes: [selectedType],
         assets: updateInfo.assets,
+        releasePageUrls: updateInfo.releasePageUrls,
+        detectedSources: updateInfo.detectedSources,
       );
 
-      _downloadUpdate(downloadInfo, expectedHash);
+      await _downloadUpdate(
+        downloadInfo,
+        source: source,
+        selectedType: selectedType,
+        asset: asset,
+      );
     } catch (e) {
       KazumiDialog.showToast(message: '下载失败: ${e.toString()}');
       KazumiLogger().e('Update: download update failed', error: e);
@@ -442,18 +932,38 @@ class AutoUpdater {
   }
 
   Future<void> _downloadUpdate(
-      UpdateInfo updateInfo, String expectedHash) async {
+    UpdateInfo updateInfo, {
+    required UpdateDownloadSource source,
+    required InstallationType selectedType,
+    required Map<String, dynamic> asset,
+  }) async {
     if (_downloadDialogs.isRunning) return;
+    final sourceLabel = getUpdateDownloadSourceLabel(source, asset);
+    final fallbackSources = getAvailableUpdateDownloadSources(asset)
+        .where((candidate) => candidate != source)
+        .toList();
     await _downloadDialogs.run((task) async {
       _downloadProgress.value = 0;
       final cancelToken = CancelToken();
       final downloadPath = await task.loading(
-        action: () => _downloadFile(updateInfo.downloadUrl, updateInfo.version,
-            expectedHash, cancelToken),
+        action: () async {
+          final expectedHash = await resolveExpectedHash(
+            updateInfo.assets,
+            asset,
+            source,
+            cancelToken: cancelToken,
+          );
+          return _downloadFile(
+            updateInfo.downloadUrl,
+            updateInfo.version,
+            expectedHash,
+            cancelToken,
+          );
+        },
         onCancel: cancelToken.cancel,
         builder: (context) {
           return AlertDialog(
-            title: const Text('正在下载更新'),
+            title: Text('正在从 $sourceLabel 下载更新'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -484,13 +994,33 @@ class AutoUpdater {
       _showDownloadCompleteDialog(downloadPath, updateInfo);
     }, onError: (e, stackTrace) {
       final errorMessage = getUpdateDownloadErrorMessage(e);
+      final fallbackSource =
+          fallbackSources.isNotEmpty ? fallbackSources.first : null;
+      final fallbackLabel = fallbackSource == null
+          ? null
+          : getUpdateDownloadSourceLabel(fallbackSource, asset);
 
       KazumiDialog.show(
         builder: (context) {
           return AlertDialog(
             title: const Text('下载失败'),
-            content: Text(errorMessage),
+            content: Text('$errorMessage（当前下载源：$sourceLabel）'),
             actions: [
+              if (fallbackSource != null && fallbackLabel != null)
+                TextButton(
+                  onPressed: () {
+                    KazumiDialog.dismiss(context: context);
+                    _savePreferredDownloadSource(fallbackSource);
+                    unawaited(
+                      _downloadUpdateWithType(
+                        updateInfo,
+                        selectedType,
+                        fallbackSource,
+                      ),
+                    );
+                  },
+                  child: Text('改用 $fallbackLabel 重试'),
+                ),
               TextButton(
                 onPressed: () => KazumiDialog.dismiss(context: context),
                 child: const Text('确定'),
@@ -501,7 +1031,7 @@ class AutoUpdater {
       );
 
       KazumiLogger().e(
-          'Update: download failed | source=${updateInfo.downloadUrl} | '
+          'Update: download failed | source=$sourceLabel (${updateInfo.downloadUrl}) | '
           '${describeUpdateDownloadError(e, stackTrace)}',
           error: e);
     });

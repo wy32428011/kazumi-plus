@@ -26,7 +26,8 @@ from urllib.parse import urlparse
 import zipfile
 
 
-DEFAULT_PLUS_UPDATE_URL = "https://gitee.com/api/v5/repos/ZoomEnterprise/kazumi-plus/releases/latest"
+DEFAULT_PLUS_UPDATE_URL = "https://gitee.com/ZoomEnterprise/kazumi-plus/releases/latest"
+DEFAULT_PLUS_GITHUB_UPDATE_URL = "https://api.github.com/repos/wy32428011/kazumi-plus/releases/latest"
 
 
 def is_upstream_kazumi_url(url: str) -> bool:
@@ -48,6 +49,19 @@ def extract_gitee_slug(remote_url: str) -> str | None:
     if not match:
         return None
     return f"{match.group(1)}/{match.group(2)}"
+
+
+def extract_github_slug(remote_url: str) -> str | None:
+    match = re.match(
+        r"^(?:https?://(?:www\.)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$",
+        remote_url.strip(),
+    )
+    if not match:
+        return None
+    slug = f"{match.group(1)}/{match.group(2)}"
+    if slug.lower() == "predidit/kazumi":
+        return None
+    return slug
 
 
 def resolve_update_url(project: Path, explicit_url: str = "") -> str:
@@ -74,13 +88,49 @@ def resolve_update_url(project: Path, explicit_url: str = "") -> str:
                 slug = extract_gitee_slug(url_proc.stdout.strip())
                 if not slug:
                     continue
-                candidate = f"https://gitee.com/api/v5/repos/{slug}/releases/latest"
+                candidate = f"https://gitee.com/{slug}/releases/latest"
                 break
         if not candidate:
             candidate = DEFAULT_PLUS_UPDATE_URL
 
     if not re.match(r"^https?://", candidate):
         raise BuildFailure(f"KAZUMI_PLUS_UPDATE_URL 必须是有效的 http/https 地址：{candidate}", 5)
+    if is_upstream_kazumi_url(candidate):
+        raise BuildFailure(f"禁止将 Kazumi Plus 更新地址指向原版上游仓库 Predidit/Kazumi：{candidate}", 5)
+    return candidate
+
+
+def resolve_github_update_url(project: Path, explicit_url: str = "") -> str:
+    candidate = (explicit_url or os.environ.get("KAZUMI_PLUS_GITHUB_UPDATE_URL", "")).strip()
+    if not candidate:
+        remotes_proc = subprocess.run(
+            ["git", "-C", str(project), "remote"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if remotes_proc.returncode == 0:
+            remotes = [line.strip() for line in remotes_proc.stdout.splitlines() if line.strip()]
+            ordered = (["plus"] if "plus" in remotes else []) + [r for r in remotes if r != "plus"]
+            for remote_name in ordered:
+                url_proc = subprocess.run(
+                    ["git", "-C", str(project), "remote", "get-url", remote_name],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if url_proc.returncode != 0:
+                    continue
+                slug = extract_github_slug(url_proc.stdout.strip())
+                if not slug:
+                    continue
+                candidate = f"https://api.github.com/repos/{slug}/releases/latest"
+                break
+        if not candidate:
+            candidate = DEFAULT_PLUS_GITHUB_UPDATE_URL
+
+    if not re.match(r"^https?://", candidate):
+        raise BuildFailure(f"KAZUMI_PLUS_GITHUB_UPDATE_URL 必须是有效的 http/https 地址：{candidate}", 5)
     if is_upstream_kazumi_url(candidate):
         raise BuildFailure(f"禁止将 Kazumi Plus 更新地址指向原版上游仓库 Predidit/Kazumi：{candidate}", 5)
     return candidate
@@ -718,8 +768,11 @@ def build(args: argparse.Namespace) -> int:
             if args.platform == "ios":
                 command.append("--no-codesign")
             update_url = resolve_update_url(project, args.update_url)
+            github_update_url = resolve_github_update_url(project, args.github_update_url)
             command.append(f"--dart-define=KAZUMI_PLUS_UPDATE_URL={update_url}")
+            command.append(f"--dart-define=KAZUMI_PLUS_GITHUB_UPDATE_URL={github_update_url}")
             runner.result["update_url"] = update_url
+            runner.result["github_update_url"] = github_update_url
             runner.result["update_url_configured"] = bool(update_url)
             runner.run("apple-build", command, timeout=args.build_timeout)
             verify_lock_hashes(project, hashes)
@@ -823,6 +876,7 @@ def main() -> int:
     builder.add_argument("--output-dir", type=Path)
     builder.add_argument("--bootstrap-pods", action="store_true")
     builder.add_argument("--update-url", default="")
+    builder.add_argument("--github-update-url", default="")
     builder.add_argument("--build-timeout", type=int, default=3600)
     builder.add_argument("--smoke-seconds", type=int, default=25)
     inspector = subcommands.add_parser("verify", help="只读检查已有 .app 的身份、系统版本和全部 Mach-O 架构")

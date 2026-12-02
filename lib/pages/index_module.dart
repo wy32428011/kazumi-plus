@@ -4,6 +4,7 @@ import 'package:kazumi/bean/widget/error_widget.dart';
 import 'package:kazumi/bean/widget/image_preview.dart';
 import 'package:kazumi/pages/collect/collect_module.dart';
 import 'package:kazumi/pages/index_page.dart';
+import 'package:kazumi/pages/f1/f1_module.dart';
 import 'package:kazumi/pages/info/info_module.dart';
 import 'package:kazumi/pages/init_page.dart';
 import 'package:kazumi/pages/live/live_module.dart';
@@ -119,6 +120,7 @@ final indexModule = createModule(
       ..module(infoModule)
       ..module(mediaModule)
       ..module(liveModule)
+      ..module(f1Module)
       ..module(settingsModule)
       ..module(searchModule);
   },

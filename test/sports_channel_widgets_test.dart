@@ -71,8 +71,8 @@ void main() {
         await tester.pump();
         expect(selected, kind);
       }
-      await tester.tap(find.byTooltip('搜索直播'));
-      expect(searched, MediaKind.live);
+      await tester.tap(find.byTooltip('搜索F1'));
+      expect(searched, MediaKind.f1);
       await tester.tap(find.text(MediaKind.sports.label).hitTestable());
       await tester.pump();
       await tester.tap(find.byTooltip('搜索体育'));
@@ -81,7 +81,7 @@ void main() {
     });
   }
 
-  testWidgets('电视遥控器能从电影切到体育再切到直播并打开搜索', (tester) async {
+  testWidgets('电视遥控器能从电影切到体育再越过直播与F1打开搜索', (tester) async {
     final original = PlatformEnvironmentService.formFactor;
     PlatformEnvironmentService.setFormFactorForTesting(
       AppDeviceFormFactor.television,
@@ -121,7 +121,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, MediaKind.sports);
     expect(find.text('搜索体育'), findsOneWidget);
-    // 跳过「直播」到达搜索按钮，确认仍触发体育搜索。
+    // 跳过「直播」与「F1」到达搜索按钮，确认仍触发体育搜索。
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

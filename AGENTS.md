@@ -4,11 +4,12 @@
 
 ## 项目概览
 
-Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育**、**直播** 五个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
+Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi)（基线 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`）的独立 Flutter 多平台客户端，提供 **动漫**、**电视剧**、**电影**、**体育**、**直播**、**F1** 六个频道，覆盖 Windows、Android 手机、Android TV、macOS 与 iOS/iPadOS。
 
 - **动漫**：保留 Bangumi 目录/搜索/详情、原有 XPath/API 规则、弹幕、SyncPlay、下载与 WebDAV 同步。
 - **电视剧 / 电影 / 体育**：由影视规则（`plusSchemaVersion: 1`）提供分类、目录、搜索、详情、线路与播放入口；共用原动漫播放器界面，按频道独立保存本地片单、历史与续播。体育预置仅收录按来源编号核验过的纪录片，不整类导入赛事或综合纪录片。
 - **直播**：聚合公开 M3U/TXT 国内电视频道订阅（内置高可用 IPv4 源及可选 IPv6 源，支持自定义远程链接与本地文件导入），支持异步 XMLTV 节目单（EPG）与播中自动换线容灾；共用统一播放器并按能力隐藏进度条/倍速/快进/弹幕等点播专属入口，数据独立保存于本机 `plus_live_sources_v1` 与 `plus_live_state_v1`，不进入点播四表、规则管理或动漫 WebDAV 同步。
+- **F1**：独立的 F1 赛事直播、全场回放与赛季赛历频道（`MediaKind.f1`）。直播聚合日更/多小时自动更新的 F1 转播源池（五星体育、CCTV-5+、CCTV-5、广东体育、劲爆体育、纬来/爱尔达及国际动态源，支持自定义 M3U/直链），内置播前并发测速竞速与播中防卡顿自动换线；回放采用央视体育官方双 CDN 全场录像（正赛/排位/冲刺/集锦）为主、哔哩哔哩 F1 回放为补充，支持进度拖动、倍速与本机续播；数据独立保存于 `plus_f1_sources_v1` 与 `plus_f1_state_v1`，不进入点播四表、通用直播表、规则管理或动漫 WebDAV 同步。
 
 ## 技术栈与目录结构
 
@@ -24,6 +25,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
   - `lib/pages/player/`：统一播放器层（`PlayerControlsController`、`PlayerPresentationContext`、`PlayerItem` 等）与动漫包装层 `PlayerController`。
   - `lib/pages/media/`：电视剧、电影和体育频道的浏览、详情、搜索与来源播放页。
   - `lib/pages/live/` & `lib/services/live/`：直播频道大厅、换台播放、源与 EPG 管理、M3U/TXT 解析与归一化聚合。
+  - `lib/pages/f1/` & `lib/services/f1/`：F1 独立频道大厅、F1 直播/回放双模式播放器、央视/B站双引擎回放解析、Jolpica 赛历与独立存储。
   - `lib/pages/video/`、`lib/pages/popular/`、`lib/pages/download/`：动漫播放、推荐、离线下载等页面。
   - `lib/plugins/`：规则模型（`api_rule_config.dart`、`catalog_rule_config.dart`、`anti_crawler_config.dart`）与 `PluginsController`。
   - `lib/services/media/`：影视目录服务、恢复会话与本地媒体库。
@@ -71,7 +73,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 - Android 包名为 `app.kazumiplus.client`，Windows 可执行文件为 `kazumi_plus.exe`，可与原版 Kazumi 并存。
 - 使用独立数据目录，**不扫描也不搬移原版 Kazumi 数据**。
 - 动漫 WebDAV 根目录为 `/kazumiPlusSync`。影视本地表（`plus_source_collections_v1`、`plus_source_histories_v1`、`plus_source_progress_v1`、`plus_media_preferences_v1`）仅保存在本机，不进入 Bangumi 或动漫 WebDAV 同步。
-- 不使用原版更新渠道；独立更新地址通过编译参数 `KAZUMI_PLUS_UPDATE_URL` 注入。
+- 不使用原版更新渠道；默认启用 Gitee + GitHub 双源更新检测，独立更新地址可通过编译参数 `KAZUMI_PLUS_UPDATE_URL`（Gitee/主源）与 `KAZUMI_PLUS_GITHUB_UPDATE_URL`（GitHub 源）注入。
 
 ### 2. 影视规则与身份模型
 - 完整协议见 [docs/media-rules.md](docs/media-rules.md)。
@@ -100,6 +102,7 @@ Kazumi Plus（版本见 [pubspec.yaml](pubspec.yaml)）是基于 [Predidit/Kazum
 
 - [docs/media-rules.md](docs/media-rules.md) — 影视资料规则协议与预置源清单
 - [docs/live-tv-sources.md](docs/live-tv-sources.md) — 国内电视直播源核验与架构说明
+- [docs/f1-channel-sources.md](docs/f1-channel-sources.md) — F1 直播/回放独立频道源核验与架构说明
 - [docs/unified-player-implementation.md](docs/unified-player-implementation.md) — 三类内容统一播放器架构与验收边界
 - [docs/multi-platform-implementation.md](docs/multi-platform-implementation.md) — 多平台构建与运行限制
 - [docs/kazumi-plus-implementation.md](docs/kazumi-plus-implementation.md) — 首版实施与数据边界记录

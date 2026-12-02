@@ -20,10 +20,14 @@ class UpdateAvailableDialog extends StatefulWidget {
   const UpdateAvailableDialog({
     super.key,
     required this.updateInfo,
+    this.initialSource,
     this.onDisableAutoUpdateChanged,
   });
 
   final UpdateInfo updateInfo;
+
+  /// Preferred initial download source when available.
+  final UpdateDownloadSource? initialSource;
 
   /// Shows the auto-update opt-out when non-null.
   final ValueChanged<bool>? onDisableAutoUpdateChanged;
@@ -41,12 +45,37 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
   @override
   void initState() {
     super.initState();
-    _source = _availableSourcesFor(_type).first;
+    final sources = _availableSourcesFor(_type);
+    _source = _selectInitialSource(sources);
+  }
+
+  UpdateDownloadSource _selectInitialSource(
+    List<UpdateDownloadSource> availableSources,
+  ) {
+    final preferred = widget.initialSource;
+    if (preferred != null) {
+      return resolvePreferredUpdateDownloadSource(availableSources, preferred);
+    }
+    return availableSources.isNotEmpty
+        ? availableSources.first
+        : UpdateDownloadSource.gitee;
   }
 
   List<UpdateDownloadSource> _availableSourcesFor(InstallationType type) {
-    final asset = getUpdateAssetForType(widget.updateInfo.assets, type);
-    return getAvailableUpdateDownloadSources(asset);
+    if (type.downloadsInApp) {
+      final asset = getUpdateAssetForType(widget.updateInfo.assets, type);
+      final assetSources = getAvailableUpdateDownloadSources(asset);
+      if (assetSources.isNotEmpty) {
+        return assetSources;
+      }
+    }
+    if (widget.updateInfo.releasePageUrls.isNotEmpty) {
+      return orderUpdateDownloadSources(widget.updateInfo.releasePageUrls.keys);
+    }
+    if (widget.updateInfo.detectedSources.isNotEmpty) {
+      return orderUpdateDownloadSources(widget.updateInfo.detectedSources);
+    }
+    return const [UpdateDownloadSource.github];
   }
 
   bool _canDownloadInApp(InstallationType type) {
@@ -66,12 +95,12 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final availableSources = _availableSourcesFor(_type);
-    if (!availableSources.contains(_source)) {
-      _source = availableSources.first;
+    if (availableSources.isNotEmpty && !availableSources.contains(_source)) {
+      _source = _selectInitialSource(availableSources);
     }
     final downloadInApp = _canDownloadInApp(_type);
-    final showDownloadOptions = downloadInApp &&
-        (availableSources.length > 1 ||
+    final showDownloadOptions = availableSources.isNotEmpty ||
+        (downloadInApp &&
             widget.updateInfo.availableInstallationTypes.length > 1);
 
     return AlertDialog(
@@ -94,7 +123,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
             _buildReleaseNotes(context),
             if (showDownloadOptions) ...[
               const SizedBox(height: 20),
-              _buildDownloadOptions(availableSources),
+              _buildDownloadOptions(availableSources, downloadInApp),
             ],
             if (widget.onDisableAutoUpdateChanged != null) ...[
               const SizedBox(height: 8),
@@ -143,8 +172,9 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final info = widget.updateInfo;
+    final releasePageUrl = info.releasePageUrlFor(_source);
     // The fallback action already opens the release page.
-    final showReleasePage = downloadInApp && info.releaseNotes.isNotEmpty;
+    final showReleasePage = downloadInApp && releasePageUrl.isNotEmpty;
 
     return Row(
       children: [
@@ -202,7 +232,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                       onPressed: () => launchUrl(
-                        Uri.parse(info.releaseNotes),
+                        Uri.parse(releasePageUrl),
                         mode: LaunchMode.externalApplication,
                       ),
                       iconAlignment: IconAlignment.end,
@@ -244,7 +274,10 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     );
   }
 
-  Widget _buildDownloadOptions(List<UpdateDownloadSource> availableSources) {
+  Widget _buildDownloadOptions(
+    List<UpdateDownloadSource> availableSources,
+    bool downloadInApp,
+  ) {
     final types = widget.updateInfo.availableInstallationTypes;
     final currentAsset = getUpdateAssetForType(widget.updateInfo.assets, _type);
     return SettingsSection(
@@ -260,8 +293,20 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                 source: getUpdateDownloadSourceLabel(source, currentAsset),
             },
             onChanged: (source) => setState(() => _source = source),
+          )
+        else if (availableSources.length == 1)
+          SettingsTile(
+            leading: Icons.cloud_download_rounded,
+            title: const Text('下载源'),
+            description: const Text('当前仅此源提供此版本'),
+            value: Text(
+              getUpdateDownloadSourceLabel(
+                availableSources.first,
+                currentAsset,
+              ),
+            ),
           ),
-        if (types.length > 1)
+        if (downloadInApp && types.length > 1)
           SettingsDropdownTile<InstallationType>(
             leading: Icons.inventory_2_rounded,
             title: const Text('安装类型'),
@@ -270,8 +315,8 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
             onChanged: (type) => setState(() {
               _type = type;
               final nextSources = _availableSourcesFor(type);
-              if (!nextSources.contains(_source)) {
-                _source = nextSources.first;
+              if (nextSources.isNotEmpty && !nextSources.contains(_source)) {
+                _source = _selectInitialSource(nextSources);
               }
             }),
           ),

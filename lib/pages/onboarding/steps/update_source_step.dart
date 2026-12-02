@@ -30,7 +30,7 @@ class UpdateSourceStep extends StatelessWidget {
               _OptionCard(
                 icon: Icons.rocket_launch_rounded,
                 title: '自动检查更新',
-                description: '启动时自动从 Kazumi Plus 独立发布渠道检查并获取新版本，适合大多数用户。',
+                description: '启动时自动从 Gitee 与 GitHub 双源检查并获取新版本，下载时可自由选择下载源。',
                 value: true,
                 selected: useGithubUpdate,
                 recommended: true,

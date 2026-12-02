@@ -37,41 +37,118 @@ String findSha256InSums(String content, String fileName) {
   return parseSha256Sums(content)[key] ?? '';
 }
 
+String _trimmedString(Object? value) => value is String ? value.trim() : '';
+
+bool isGiteeUpdateUrl(String url) {
+  final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  return host == 'gitee.com' || host.endsWith('.gitee.com');
+}
+
+bool isGitHubUpdateUrl(String url) {
+  final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
+  return host == 'github.com' ||
+      host == 'api.github.com' ||
+      host.endsWith('.github.com') ||
+      host.endsWith('.githubusercontent.com');
+}
+
+UpdateDownloadSource detectUpdateSourceFromUrl(String url) {
+  if (isGiteeUpdateUrl(url)) {
+    return UpdateDownloadSource.gitee;
+  }
+  if (isGitHubUpdateUrl(url)) {
+    return UpdateDownloadSource.github;
+  }
+  return UpdateDownloadSource.mirror;
+}
+
+List<UpdateDownloadSource> orderUpdateDownloadSources(
+  Iterable<UpdateDownloadSource> sources,
+) {
+  final unique = <UpdateDownloadSource>{...sources};
+  if (unique.isEmpty) return const [];
+  final order = unique.contains(UpdateDownloadSource.gitee)
+      ? const [
+          UpdateDownloadSource.gitee,
+          UpdateDownloadSource.github,
+          UpdateDownloadSource.mirror,
+        ]
+      : const [
+          UpdateDownloadSource.mirror,
+          UpdateDownloadSource.github,
+        ];
+  return [
+    for (final source in order)
+      if (unique.contains(source)) source,
+  ];
+}
+
+UpdateDownloadSource resolvePreferredUpdateDownloadSource(
+  List<UpdateDownloadSource> available,
+  UpdateDownloadSource preferred,
+) {
+  if (available.contains(preferred)) {
+    return preferred;
+  }
+  if (available.isNotEmpty) {
+    return available.first;
+  }
+  return preferred;
+}
+
 String getUpdateDownloadUrlFromAsset(
-    Map<String, dynamic>? asset, UpdateDownloadSource source) {
-  final url = asset?[switch (source) {
-    UpdateDownloadSource.mirror => 'mirror_download_url',
-    UpdateDownloadSource.github => 'browser_download_url',
-  }];
-  return url is String ? url.trim() : '';
+  Map<String, dynamic>? asset,
+  UpdateDownloadSource source,
+) {
+  if (asset == null) return '';
+  final explicitGitee = _trimmedString(asset['gitee_download_url']);
+  final explicitGithub = _trimmedString(asset['github_download_url']);
+  final hasExplicitPlatformUrl =
+      explicitGitee.isNotEmpty || explicitGithub.isNotEmpty;
+
+  switch (source) {
+    case UpdateDownloadSource.gitee:
+      if (explicitGitee.isNotEmpty) return explicitGitee;
+      if (hasExplicitPlatformUrl) return '';
+      final fallback = _trimmedString(asset['browser_download_url']);
+      if (fallback.isNotEmpty && isGiteeUpdateUrl(fallback)) {
+        return fallback;
+      }
+      return '';
+    case UpdateDownloadSource.github:
+      if (explicitGithub.isNotEmpty) return explicitGithub;
+      if (hasExplicitPlatformUrl) return '';
+      final fallback = _trimmedString(asset['browser_download_url']);
+      if (fallback.isNotEmpty && !isGiteeUpdateUrl(fallback)) {
+        return fallback;
+      }
+      return '';
+    case UpdateDownloadSource.mirror:
+      return _trimmedString(asset['mirror_download_url']);
+  }
 }
 
 List<UpdateDownloadSource> getAvailableUpdateDownloadSources(
-    Map<String, dynamic>? asset) {
+  Map<String, dynamic>? asset,
+) {
+  if (asset == null) return const [];
   final sources = <UpdateDownloadSource>[];
-  if (getUpdateDownloadUrlFromAsset(asset, UpdateDownloadSource.mirror)
-      .isNotEmpty) {
-    sources.add(UpdateDownloadSource.mirror);
+  for (final source in UpdateDownloadSource.values) {
+    if (getUpdateDownloadUrlFromAsset(asset, source).isNotEmpty) {
+      sources.add(source);
+    }
   }
-  if (getUpdateDownloadUrlFromAsset(asset, UpdateDownloadSource.github)
-      .isNotEmpty) {
-    sources.add(UpdateDownloadSource.github);
-  }
-  if (sources.isEmpty) {
-    return const [UpdateDownloadSource.github];
-  }
-  return sources;
+  return orderUpdateDownloadSources(sources);
 }
 
-/// 根据附件主下载地址域名返回适合界面展示的下载源名称。
+/// 根据下载源与附件下载地址返回适合界面展示的下载源名称。
 String getUpdateDownloadSourceLabel(
   UpdateDownloadSource source,
   Map<String, dynamic>? asset,
 ) {
   if (source == UpdateDownloadSource.github) {
     final url = getUpdateDownloadUrlFromAsset(asset, source);
-    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-    if (host == 'gitee.com' || host.endsWith('.gitee.com')) {
+    if (url.isNotEmpty && isGiteeUpdateUrl(url)) {
       return 'Gitee';
     }
   }
@@ -154,6 +231,35 @@ String getUpdateDownloadErrorMessage(Object error) {
         return '网络连接错误';
       }
       return '下载失败';
+  }
+}
+
+/// 将检查更新异常转换为面向用户的简短中文提示。
+String getUpdateCheckErrorMessage(Object error) {
+  final causes = _errorChain(error).toList();
+  final networkException = causes.whereType<NetworkException>().firstOrNull;
+  switch (networkException?.type) {
+    case NetworkExceptionType.connectionTimeout ||
+          NetworkExceptionType.receiveTimeout ||
+          NetworkExceptionType.sendTimeout:
+      return '检查更新超时，请稍后重试';
+    case NetworkExceptionType.badResponse:
+      final status = networkException?.statusCode;
+      if (status == 403 || status == 429) {
+        return '更新源暂时受限，请稍后重试';
+      }
+      return '更新源服务异常，请稍后重试';
+    case NetworkExceptionType.connectionError ||
+          NetworkExceptionType.badCertificate:
+      return '检查更新失败，请检查网络连接';
+    default:
+      if (causes.any((cause) =>
+          cause is SocketException ||
+          cause is HttpException ||
+          cause is HandshakeException)) {
+        return '检查更新失败，请检查网络连接';
+      }
+      return '检查更新失败，请稍后重试';
   }
 }
 

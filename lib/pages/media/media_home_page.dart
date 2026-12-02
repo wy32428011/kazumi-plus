@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/pages/f1/f1_browse_page.dart';
 import 'package:kazumi/pages/live/live_browse_page.dart';
 import 'package:kazumi/pages/media/source_browse_page.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
@@ -50,6 +51,8 @@ class _MediaHomePageState extends State<MediaHomePage> {
       context.pushNamed('/search/');
     } else if (_kind.isLive) {
       context.pushNamed('/live/search');
+    } else if (_kind.isF1) {
+      context.pushNamed('/f1/search');
     } else {
       context.pushNamed(
         '/media/search',
@@ -86,6 +89,8 @@ class _MediaHomePageState extends State<MediaHomePage> {
                           ? PopularPage(controller: widget.animeController)
                           : kind.isLive
                           ? const LiveBrowsePage()
+                          : kind.isF1
+                          ? const F1BrowsePage()
                           : SourceBrowsePage(key: ValueKey(kind), kind: kind),
                     ),
                 ],
@@ -132,7 +137,7 @@ class MediaChannelBar extends StatelessWidget {
                     context,
                     tokens,
                     compact:
-                        constraints.maxWidth < 568 ||
+                        constraints.maxWidth < 640 ||
                         MediaQuery.textScalerOf(context).scale(14) > 20,
                   ),
                 ),
@@ -276,6 +281,8 @@ class MediaChannelBar extends StatelessWidget {
                           ? '搜索番剧名称…'
                           : selected.isLive
                           ? '搜索电视频道或节目…'
+                          : selected.isF1
+                          ? '搜索 F1 直播、分站或回放…'
                           : '全源聚合搜索${selected.label}…',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,

@@ -47,9 +47,9 @@ class DownloadTarget {
     return -(hash == 0 ? 1 : hash);
   }
 
-  /// 旧离线入口只保存数值 ID，无法还原体育作品的 MediaRef；体育与直播仅开放在线播放。
+  /// 旧离线入口只保存数值 ID，无法还原体育作品的 MediaRef；体育、直播与 F1 仅开放在线播放。
   static bool supportsSource(MediaKind kind) =>
-      kind != MediaKind.sports && kind != MediaKind.live;
+      kind != MediaKind.sports && kind != MediaKind.live && kind != MediaKind.f1;
 
   /// 负数记录 ID 表示非 Bangumi 作品，不能用于弹弹Play 或 Bangumi 查询。
   static bool isBangumiRecord(int recordId) => recordId > 0;

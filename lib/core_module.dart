@@ -16,6 +16,10 @@ import 'package:kazumi/services/player/history_playback_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/sync/danmaku_shield_sync_service.dart';
 import 'package:kazumi/services/sync/webdav.dart';
+import 'package:kazumi/services/f1/f1_live_service.dart';
+import 'package:kazumi/services/f1/f1_replay_service.dart';
+import 'package:kazumi/services/f1/f1_repository.dart';
+import 'package:kazumi/services/f1/f1_schedule_service.dart';
 import 'package:kazumi/services/live/live_epg_service.dart';
 import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/live/live_source_service.dart';
@@ -66,6 +70,18 @@ final coreModule = createModule(
       ..addSingleton<LiveSourceService>(
         (LiveRepository repo, LiveEpgService epg) =>
             LiveSourceService(repository: repo, epgService: epg),
+      )
+      // F1 dedicated channel services (isolated local storage).
+      ..addInstance<F1Repository>(F1Repository.instance)
+      ..addSingleton<F1LiveService>(
+        (F1Repository repo, LiveEpgService epg) =>
+            F1LiveService(repository: repo, epgService: epg),
+      )
+      ..addSingleton<F1ReplayService>(
+        (F1Repository repo) => F1ReplayService(repository: repo),
+      )
+      ..addSingleton<F1ScheduleService>(
+        (F1Repository repo) => F1ScheduleService(repository: repo),
       );
   },
 );

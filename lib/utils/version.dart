@@ -61,20 +61,23 @@ int _comparePreRelease(List<String> local, List<String> remote) {
   return local.length.compareTo(remote.length);
 }
 
-bool needUpdate(String localVersion, String remoteVersion) {
-  final local = _parseVersion(localVersion);
-  final remote = _parseVersion(remoteVersion);
-  if (local == null || remote == null) return false;
+int? compareVersions(String leftVersion, String rightVersion) {
+  final left = _parseVersion(leftVersion);
+  final right = _parseVersion(rightVersion);
+  if (left == null || right == null) return null;
 
-  final maxLength = max(local.core.length, remote.core.length);
+  final maxLength = max(left.core.length, right.core.length);
   for (var i = 0; i < maxLength; i++) {
-    final localSegment = i < local.core.length ? local.core[i] : 0;
-    final remoteSegment = i < remote.core.length ? remote.core[i] : 0;
-    if (remoteSegment > localSegment) {
-      return true;
-    } else if (remoteSegment < localSegment) {
-      return false;
+    final leftSegment = i < left.core.length ? left.core[i] : 0;
+    final rightSegment = i < right.core.length ? right.core[i] : 0;
+    if (leftSegment != rightSegment) {
+      return leftSegment.compareTo(rightSegment);
     }
   }
-  return _comparePreRelease(local.preRelease, remote.preRelease) < 0;
+  return _comparePreRelease(left.preRelease, right.preRelease);
+}
+
+bool needUpdate(String localVersion, String remoteVersion) {
+  final compared = compareVersions(localVersion, remoteVersion);
+  return compared != null && compared < 0;
 }

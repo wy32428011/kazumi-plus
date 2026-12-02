@@ -879,7 +879,10 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     final primaryLabel = resume != null && history != null
         ? '继续观看 · ${history.episodeTitle} (${_duration(history.positionMs)})'
         : switch (_displayMedia.ref.kind) {
-            MediaKind.movie || MediaKind.sports || MediaKind.live => '智能播放',
+            MediaKind.movie ||
+            MediaKind.sports ||
+            MediaKind.live ||
+            MediaKind.f1 => '智能播放',
             MediaKind.tv || MediaKind.anime => '智能播放 · 第 1 集',
           };
 
