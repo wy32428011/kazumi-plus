@@ -16,6 +16,7 @@ import 'package:kazumi/pages/download/download_target.dart';
 import 'package:kazumi/pages/media/source_playback_session.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/video/episode_selection_panel.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
@@ -444,6 +445,14 @@ class _SourcePlayerPageState extends State<SourcePlayerPage>
                             icon: const Icon(Icons.swap_horiz_rounded),
                             label: const Text('切换片源'),
                           ),
+                        PlayerProxyQuickActionButton(
+                          videoUrl:
+                              _session.controls.videoUrl.isNotEmpty
+                                  ? _session.controls.videoUrl
+                                  : _session.src,
+                          sourceName: _session.sourceName,
+                          onRetry: () => _session.retry(),
+                        ),
                       ],
                     ),
                     if (_session.resumePending)

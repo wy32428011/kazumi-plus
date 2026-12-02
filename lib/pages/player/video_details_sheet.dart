@@ -10,17 +10,22 @@ import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 
 void showVideoDetailsSheet(
   BuildContext context, {
   required PlayerControlsController playerController,
+  Future<void> Function()? onRetryPlayback,
 }) {
   showAdaptiveBottomSheet<void>(
     context: context,
     maxHeightFactor: 0.86,
     compactLandscapeMaxHeightFactor: 0.95,
-    builder: (context) =>
-        _VideoDetailsSheet(playerController: playerController),
+    builder: (context) => _VideoDetailsSheet(
+      playerController: playerController,
+      onRetryPlayback: onRetryPlayback,
+    ),
   );
 }
 
@@ -59,9 +64,13 @@ class _LogEntry {
 }
 
 class _VideoDetailsSheet extends StatefulWidget {
-  const _VideoDetailsSheet({required this.playerController});
+  const _VideoDetailsSheet({
+    required this.playerController,
+    this.onRetryPlayback,
+  });
 
   final PlayerControlsController playerController;
+  final Future<void> Function()? onRetryPlayback;
 
   @override
   State<_VideoDetailsSheet> createState() => _VideoDetailsSheetState();
@@ -161,6 +170,32 @@ class _VideoDetailsSheetState extends State<_VideoDetailsSheet>
           ContentSection.group(title: '媒体', children: [
             _statusField(context, '媒体地址', playerController.videoUrl,
                 compact: true),
+            ValueListenableBuilder<int>(
+              valueListenable: ProxyRoutingService.changes,
+              builder: (context, _, _) {
+                final decision = ProxyRoutingService.describeRouteForUrl(
+                  playerController.videoUrl,
+                );
+                final effectiveLabel =
+                    decision.summaryLabel == debug.activeProxySummary
+                        ? decision.summaryLabel
+                        : '${decision.summaryLabel}（当前播放：${debug.activeProxySummary}）';
+                return ListTile(
+                  title: const Text('代理路由'),
+                  subtitle: Text(effectiveLabel),
+                  trailing: TextButton(
+                    onPressed: () {
+                      showPlayerProxyQuickSheet(
+                        context,
+                        videoUrl: playerController.videoUrl,
+                        onRetry: widget.onRetryPlayback,
+                      );
+                    },
+                    child: const Text('设置'),
+                  ),
+                );
+              },
+            ),
             _statusField(context, '播放列表', debug.playerPlaylist, compact: true),
           ]),
           const SizedBox(height: 24),

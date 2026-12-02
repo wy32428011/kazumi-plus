@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
-import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/webview/video/video_webview_controller.dart';
 import 'package:flutter_inappwebview_platform_interface/flutter_inappwebview_platform_interface.dart';
@@ -475,28 +474,26 @@ class VideoWebviewImpl
   }
 
   Future<void> _setupProxy() async {
-    final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-    if (!proxyEnable) {
-      return;
-    }
-
-    final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-    final formattedProxy = ProxyUtils.getFormattedProxyUrl(proxyUrl);
-    if (formattedProxy == null) {
-      return;
-    }
+    final proxy = await ProxyRoutingService.resolveWebViewProxy();
 
     try {
       final proxyAvailable =
           await android_webview.AndroidWebViewFeature.instance()
               .isFeatureSupported(WebViewFeature.PROXY_OVERRIDE);
       if (!proxyAvailable) {
-        KazumiLogger().w('WebView: 当前 Android 版本不支持代理');
+        if (proxy != null) {
+          KazumiLogger().w('WebView: 当前 Android 版本不支持代理');
+        }
         return;
       }
 
       final proxyController = android_webview.AndroidProxyController.instance();
       await proxyController.clearProxyOverride();
+      if (proxy == null) {
+        return;
+      }
+
+      final formattedProxy = 'http://${proxy.$1}:${proxy.$2}';
       await proxyController.setProxyOverride(
         settings: ProxySettings(
           proxyRules: [

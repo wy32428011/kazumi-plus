@@ -1,10 +1,8 @@
 import 'dart:io';
 
 import 'package:dio/io.dart';
-import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/network/system_proxy_service.dart';
-import 'package:kazumi/services/storage/storage.dart';
 
 class NetworkConfig {
   const NetworkConfig({
@@ -13,6 +11,7 @@ class NetworkConfig {
     this.sendTimeout,
     this.proxyHost,
     this.proxyPort,
+    this.useAppProxyRouting = false,
     this.allowBadCertificates = false,
     this.enableLog = true,
   });
@@ -22,6 +21,9 @@ class NetworkConfig {
   final Duration? sendTimeout;
   final String? proxyHost;
   final int? proxyPort;
+
+  /// 当未指定显式 [proxyHost]/[proxyPort] 时，遵循全应用代理分流与本地转发网关。
+  final bool useAppProxyRouting;
   final bool allowBadCertificates;
   final bool enableLog;
 
@@ -29,6 +31,9 @@ class NetworkConfig {
 
   Uri? proxyForUri(Uri uri) {
     if (hasProxy) return Uri(scheme: 'http', host: proxyHost, port: proxyPort);
+    if (useAppProxyRouting) {
+      return ProxyRoutingService.proxyUriFor(uri);
+    }
     if (Platform.isWindows) {
       final proxy = SystemProxyService.findProxy(uri);
       if (proxy.startsWith('PROXY ')) {
@@ -44,6 +49,8 @@ class NetworkConfig {
         final client = HttpClient();
         if (hasProxy) {
           client.findProxy = (_) => 'PROXY $proxyHost:$proxyPort';
+        } else if (useAppProxyRouting) {
+          client.findProxy = ProxyRoutingService.findProxyForUri;
         } else if (Platform.isWindows) {
           client.findProxy = SystemProxyService.findProxy;
         }
@@ -62,6 +69,7 @@ class NetworkConfig {
     String? proxyHost,
     int? proxyPort,
     bool? clearProxy,
+    bool? useAppProxyRouting,
     bool? allowBadCertificates,
     bool? enableLog,
   }) {
@@ -72,6 +80,10 @@ class NetworkConfig {
       sendTimeout: sendTimeout ?? this.sendTimeout,
       proxyHost: shouldClearProxy ? null : proxyHost ?? this.proxyHost,
       proxyPort: shouldClearProxy ? null : proxyPort ?? this.proxyPort,
+      useAppProxyRouting:
+          shouldClearProxy
+              ? false
+              : (useAppProxyRouting ?? this.useAppProxyRouting),
       allowBadCertificates: allowBadCertificates ?? this.allowBadCertificates,
       enableLog: enableLog ?? this.enableLog,
     );
@@ -82,33 +94,13 @@ class NetworkConfig {
     Duration receiveTimeout = const Duration(seconds: 12),
     Duration? sendTimeout,
   }) {
-    final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-    if (!proxyEnable) {
-      return NetworkConfig(
-        connectTimeout: connectTimeout,
-        receiveTimeout: receiveTimeout,
-        sendTimeout: sendTimeout,
-      );
-    }
-
-    final proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-    final parsed = ProxyUtils.parseProxyUrl(proxyUrl);
-    if (parsed == null) {
-      KazumiLogger().w('Proxy: 代理地址格式错误或为空');
-      return NetworkConfig(
-        connectTimeout: connectTimeout,
-        receiveTimeout: receiveTimeout,
-        sendTimeout: sendTimeout,
-      );
-    }
-
+    final snapshot = ProxyRoutingService.readSnapshot();
     return NetworkConfig(
       connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
       sendTimeout: sendTimeout,
-      proxyHost: parsed.$1,
-      proxyPort: parsed.$2,
-      allowBadCertificates: true,
+      useAppProxyRouting: true,
+      allowBadCertificates: snapshot.isActive,
     );
   }
 }

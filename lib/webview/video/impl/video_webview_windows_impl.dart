@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'package:webview_windows/webview_windows.dart';
 import 'package:kazumi/webview/video/video_webview_controller.dart';
-import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
 
@@ -22,16 +21,11 @@ class VideoWebviewWindowsImpl
   }
 
   Future<void> _setupProxy() async {
-    final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-    if (!proxyEnable) {
+    final proxy = await ProxyRoutingService.resolveWebViewProxy();
+    if (proxy == null) {
       return;
     }
-
-    final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-    final formattedProxy = ProxyUtils.getFormattedProxyUrl(proxyUrl);
-    if (formattedProxy == null) {
-      return;
-    }
+    final formattedProxy = 'http://${proxy.$1}:${proxy.$2}';
 
     try {
       await WebviewController.initializeEnvironment(

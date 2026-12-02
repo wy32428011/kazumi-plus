@@ -136,7 +136,7 @@ void main() async {
     SystemProxyService.init();
   }
   await MeteredNetworkService.refresh();
-  ProxyManager.applyProxy();
+  await ProxyManager.applyProxyAsync();
   runApp(
     ModularApp(
       module: appModule,

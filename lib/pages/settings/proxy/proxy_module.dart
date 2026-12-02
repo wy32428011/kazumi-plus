@@ -1,5 +1,6 @@
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/pages/settings/proxy/proxy_editor_page.dart';
+import 'package:kazumi/pages/settings/proxy/proxy_rules_page.dart';
 import 'package:kazumi/pages/settings/proxy/proxy_settings_page.dart';
 
 final proxyModule = createModule(
@@ -7,6 +8,7 @@ final proxyModule = createModule(
   register: (c) {
     c
       ..route('/', child: (context, state) => const ProxySettingsPage())
-      ..route('/editor', child: (context, state) => const ProxyEditorPage());
+      ..route('/editor', child: (context, state) => const ProxyEditorPage())
+      ..route('/rules', child: (context, state) => const ProxyRulesPage());
   },
 );

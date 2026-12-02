@@ -505,6 +505,16 @@ class SettingsKeys {
     '',
     group: SettingGroup.proxy,
   );
+  static const proxyRoutingMode = SettingKey<String>(
+    'proxyRoutingMode',
+    'global',
+    group: SettingGroup.proxy,
+  );
+  static const proxyRules = SettingKey<String>(
+    'proxyRules',
+    '',
+    group: SettingGroup.proxy,
+  );
   static const showRating = SettingKey<bool>(
     _SettingBoxKey.showRating,
     true,
@@ -732,6 +742,8 @@ class SettingsKeys {
     proxyConfigured,
     proxyUrl,
     proxyTestUrl,
+    proxyRoutingMode,
+    proxyRules,
     showRating,
     defaultCollectLayout,
     downloadParallelEpisodes,

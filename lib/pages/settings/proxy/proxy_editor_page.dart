@@ -1,11 +1,13 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
-import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
-import 'package:kazumi/services/network/proxy_manager.dart';
 import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/request/core/network_config.dart';
+import 'package:kazumi/services/network/local_proxy_relay_service.dart';
+import 'package:kazumi/services/network/proxy_manager.dart';
+import 'package:kazumi/services/network/proxy_utils.dart';
+import 'package:kazumi/services/storage/storage.dart';
 
 class ProxyEditorPage extends StatefulWidget {
   const ProxyEditorPage({super.key});
@@ -18,6 +20,10 @@ class _ProxyEditorPageState extends State<ProxyEditorPage> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController urlController = TextEditingController();
   final TextEditingController testUrlController = TextEditingController();
+
+  bool _testing = false;
+  String? _testStatusMessage;
+  bool? _testSucceeded;
 
   @override
   void initState() {
@@ -33,62 +39,219 @@ class _ProxyEditorPageState extends State<ProxyEditorPage> {
     super.dispose();
   }
 
-  Future<void> saveAndTest() async {
+  String _effectiveTestUrl() {
+    final raw = testUrlController.text.trim();
+    if (raw.isEmpty) return 'https://www.google.com';
+    return raw;
+  }
+
+  Future<void> _saveOnly({bool autoEnableIfFirst = true}) async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
-
     final url = urlController.text.trim();
-    if (url.isEmpty) {
-      KazumiDialog.showToast(message: '请输入代理地址');
+    final endpoint = ProxyUtils.parseProxyEndpoint(url);
+    if (endpoint == null) {
+      KazumiDialog.showToast(message: '代理地址格式无效');
       return;
     }
 
-    final testUrl = testUrlController.text.trim().isEmpty
-        ? 'https://www.google.com'
-        : testUrlController.text.trim();
-
+    final testUrl = testUrlController.text.trim();
+    final wasConfigured = GStorage.getSetting(SettingsKeys.proxyConfigured);
     await GStorage.putSetting(SettingsKeys.proxyUrl, url);
     await GStorage.putSetting(SettingsKeys.proxyTestUrl, testUrl);
-    await GStorage.putSetting(SettingsKeys.proxyConfigured, false);
+    await GStorage.putSetting(SettingsKeys.proxyConfigured, true);
+    if (autoEnableIfFirst && !wasConfigured) {
+      await GStorage.putSetting(SettingsKeys.proxyEnable, true);
+    }
+    await ProxyManager.applyProxyAsync();
+    if (mounted) {
+      KazumiDialog.showToast(
+        message: '已保存 ${endpoint.protocol.label} 代理配置',
+      );
+    }
+  }
 
-    await GStorage.putSetting(SettingsKeys.proxyEnable, true);
-    ProxyManager.applyProxy();
-
+  Future<bool> _runConnectivityTest(ProxyEndpoint endpoint) async {
+    final testUrl = _effectiveTestUrl();
+    final sw = Stopwatch()..start();
+    LocalProxyRelayService? tempRelay;
+    Dio? dio;
     try {
-      final parsed = ProxyUtils.parseProxyUrl(url);
-      if (parsed == null) {
-        throw StateError('Invalid proxy URL');
+      String connectHost = endpoint.host;
+      int connectPort = endpoint.port;
+      if (endpoint.requiresLocalRelay) {
+        tempRelay = LocalProxyRelayService(
+          connectTimeout: const Duration(seconds: 10),
+          headerReadTimeout: const Duration(seconds: 10),
+        );
+        tempRelay.updateConfig(
+          LocalProxyRelayConfig(
+            upstream: endpoint,
+            routingMode: ProxyRoutingMode.global,
+          ),
+        );
+        connectHost = '127.0.0.1';
+        connectPort = await tempRelay.ensureForceUpstreamPort();
       }
-      final dio = DioFactory.createForConfig(
+
+      dio = DioFactory.createForConfig(
         NetworkConfig(
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 10),
           sendTimeout: const Duration(seconds: 10),
-          proxyHost: parsed.$1,
-          proxyPort: parsed.$2,
+          proxyHost: connectHost,
+          proxyPort: connectPort,
           allowBadCertificates: true,
           enableLog: false,
         ),
       );
-      await dio
-          .get(
+      final resp = await dio
+          .get<Object?>(
             testUrl,
+            options: Options(
+              validateStatus: (status) => status != null && status < 500,
+              responseType: ResponseType.plain,
+            ),
           )
           .timeout(const Duration(seconds: 15));
-      await GStorage.putSetting(SettingsKeys.proxyConfigured, true);
-      KazumiDialog.showToast(message: '测试成功');
+      sw.stop();
+      if (mounted) {
+        setState(() {
+          _testSucceeded = true;
+          _testStatusMessage =
+              '测试成功（HTTP ${resp.statusCode ?? 200} · ${sw.elapsedMilliseconds}ms）';
+        });
+      }
+      return true;
     } catch (e) {
-      await GStorage.putSetting(SettingsKeys.proxyEnable, false);
-      ProxyManager.clearProxy();
-      KazumiDialog.showToast(message: '代理连接失败');
+      sw.stop();
+      if (mounted) {
+        setState(() {
+          _testSucceeded = false;
+          _testStatusMessage = '连接失败：${_describeError(e)}';
+        });
+      }
+      return false;
+    } finally {
+      dio?.close(force: true);
+      await tempRelay?.stop();
     }
+  }
+
+  Future<void> _testConnection() async {
+    if (_testing) return;
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    final endpoint = ProxyUtils.parseProxyEndpoint(urlController.text.trim());
+    if (endpoint == null) {
+      KazumiDialog.showToast(message: '请输入有效的代理地址');
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _testSucceeded = null;
+      _testStatusMessage = '正在通过 ${endpoint.toDisplayUrl()} 测试连通性...';
+    });
+    try {
+      final ok = await _runConnectivityTest(endpoint);
+      if (mounted) {
+        KazumiDialog.showToast(message: ok ? '代理测试成功' : '代理连接失败，请检查地址与端口');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _testing = false);
+      }
+    }
+  }
+
+  Future<void> _saveAndTest() async {
+    if (_testing) return;
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    final url = urlController.text.trim();
+    final endpoint = ProxyUtils.parseProxyEndpoint(url);
+    if (endpoint == null) {
+      KazumiDialog.showToast(message: '请输入有效的代理地址');
+      return;
+    }
+
+    setState(() {
+      _testing = true;
+      _testSucceeded = null;
+      _testStatusMessage = '正在保存并测试 ${endpoint.toDisplayUrl()}...';
+    });
+
+    try {
+      await GStorage.putSetting(SettingsKeys.proxyUrl, url);
+      await GStorage.putSetting(
+        SettingsKeys.proxyTestUrl,
+        testUrlController.text.trim(),
+      );
+      await GStorage.putSetting(SettingsKeys.proxyConfigured, true);
+
+      final ok = await _runConnectivityTest(endpoint);
+      if (ok) {
+        await GStorage.putSetting(SettingsKeys.proxyEnable, true);
+      }
+      await ProxyManager.applyProxyAsync();
+      if (mounted) {
+        KazumiDialog.showToast(
+          message:
+              ok
+                  ? '测试成功，已保存并启用代理'
+                  : '配置已保存，但测试地址未连通（如代理仅限特定视频源，可手动开启代理开关）',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _testing = false);
+      }
+    }
+  }
+
+  String _describeError(Object error) {
+    if (error is DioException) {
+      if (error.response?.statusCode != null) {
+        return 'HTTP ${error.response!.statusCode}';
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        return '连接超时';
+      }
+      return error.message ?? '无法连接代理服务器';
+    }
+    return error.toString();
+  }
+
+  void _applyPreset(String prefix) {
+    final current = urlController.text.trim();
+    if (current.isEmpty) {
+      urlController.text = prefix;
+    } else {
+      final parsed = ProxyUtils.parseProxyEndpoint(current);
+      if (parsed != null) {
+        final scheme = prefix.split('://').first;
+        urlController.text = '$scheme://${parsed.authority}';
+      } else {
+        urlController.text = prefix;
+      }
+    }
+    urlController.selection = TextSelection.fromPosition(
+      TextPosition(offset: urlController.text.length),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
     return SettingsDetailScaffold(
-      title: const Text('代理配置'),
+      title: const Text('代理服务器配置'),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Center(
@@ -97,32 +260,125 @@ class _ProxyEditorPageState extends State<ProxyEditorPage> {
             child: Form(
               key: _formKey,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TextFormField(
                     controller: urlController,
                     decoration: const InputDecoration(
                       labelText: '代理地址',
-                      hintText: 'http://127.0.0.1:7890',
+                      hintText:
+                          'http://127.0.0.1:7890 或 socks5://127.0.0.1:1080',
+                      helperText:
+                          '支持 HTTP / HTTPS / SOCKS5 及用户名密码认证（如 socks5://user:pass@127.0.0.1:1080）',
+                      helperMaxLines: 2,
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
+                      if (value == null || value.trim().isEmpty) {
                         return '请输入代理地址';
                       }
                       if (!ProxyUtils.isValidProxyUrl(value)) {
-                        return '格式错误，请使用 http://host:port 格式';
+                        return '格式错误，请使用 http://host:port 或 socks5://host:port 格式';
                       }
                       return null;
                     },
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('HTTP (7890)'),
+                        onPressed: () => _applyPreset('http://127.0.0.1:7890'),
+                      ),
+                      ActionChip(
+                        label: const Text('SOCKS5 (1080)'),
+                        onPressed:
+                            () => _applyPreset('socks5://127.0.0.1:1080'),
+                      ),
+                      ActionChip(
+                        label: const Text('SOCKS5 (7890)'),
+                        onPressed:
+                            () => _applyPreset('socks5://127.0.0.1:7890'),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: testUrlController,
                     decoration: const InputDecoration(
-                      labelText: '测试地址',
+                      labelText: '测试地址（可选）',
                       hintText: 'https://www.google.com',
+                      helperText: '用于检测代理连通性，留空默认使用 https://www.google.com',
                       border: OutlineInputBorder(),
                     ),
+                  ),
+                  if (_testStatusMessage != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: switch (_testSucceeded) {
+                          true => colorScheme.primaryContainer.withValues(
+                            alpha: 0.45,
+                          ),
+                          false => colorScheme.errorContainer.withValues(
+                            alpha: 0.45,
+                          ),
+                          null => colorScheme.surfaceContainerHighest,
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          if (_testing)
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          else
+                            Icon(
+                              _testSucceeded == true
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.error_outline_rounded,
+                              size: 20,
+                              color:
+                                  _testSucceeded == true
+                                      ? colorScheme.primary
+                                      : colorScheme.error,
+                            ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _testStatusMessage!,
+                              style: textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _testing ? null : _testConnection,
+                        icon: const Icon(Icons.network_check_rounded),
+                        label: const Text('仅测试连接'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed:
+                            _testing
+                                ? null
+                                : () => _saveOnly(autoEnableIfFirst: false),
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text('直接保存'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -131,9 +387,9 @@ class _ProxyEditorPageState extends State<ProxyEditorPage> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: saveAndTest,
-        icon: const Icon(Icons.save),
-        label: const Text('保存并测试'),
+        onPressed: _testing ? null : _saveAndTest,
+        icon: const Icon(Icons.save_rounded),
+        label: Text(_testing ? '测试中...' : '保存并测试'),
       ),
     );
   }

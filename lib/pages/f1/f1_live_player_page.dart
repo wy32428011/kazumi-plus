@@ -12,6 +12,7 @@ import 'package:kazumi/modules/f1/f1_models.dart';
 import 'package:kazumi/pages/f1/f1_live_playback_session.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/video_page_layout.dart';
@@ -377,6 +378,14 @@ class _F1LivePlayerPageState extends State<F1LivePlayerPage>
                             icon: const Icon(Icons.swap_horiz_rounded),
                             label: const Text('切换线路'),
                           ),
+                        PlayerProxyQuickActionButton(
+                          videoUrl:
+                              _session.controls.videoUrl.isNotEmpty
+                                  ? _session.controls.videoUrl
+                                  : _session.src,
+                          sourceName: _session.sourceName,
+                          onRetry: () => _session.retry(),
+                        ),
                       ],
                     ),
                   ] else ...[

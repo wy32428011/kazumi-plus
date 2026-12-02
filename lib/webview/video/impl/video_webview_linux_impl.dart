@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:kazumi/webview/video/video_webview_controller.dart';
-import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:kazumi/utils/media.dart';
@@ -11,7 +10,7 @@ class VideoWebviewLinuxImpl extends VideoWebviewController<Webview> {
 
   @override
   Future<void> init() async {
-    final proxyConfig = _getProxyConfiguration();
+    final proxyConfig = await _getProxyConfiguration();
     webviewController ??= await WebviewWindow.create(
       configuration: CreateConfiguration(
         headless: true,
@@ -36,14 +35,8 @@ class VideoWebviewLinuxImpl extends VideoWebviewController<Webview> {
     initEventController.add(true);
   }
 
-  ProxyConfiguration? _getProxyConfiguration() {
-    final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-    if (!proxyEnable) {
-      return null;
-    }
-
-    final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-    final parsed = ProxyUtils.parseProxyUrl(proxyUrl);
+  Future<ProxyConfiguration?> _getProxyConfiguration() async {
+    final parsed = await ProxyRoutingService.resolveWebViewProxy();
     if (parsed == null) {
       return null;
     }

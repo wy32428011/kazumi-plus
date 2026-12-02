@@ -6,7 +6,9 @@ import 'package:kazumi/modules/media/work_cluster_models.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_presentation_context.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_super_resolution_sheet.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/television/tv_focus.dart';
@@ -228,6 +230,12 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       _buildTelemetryCard(features),
                       if (controlsController != null) ...[
                         const SizedBox(height: 12),
+                        _buildProxyRoutingCard(
+                          context,
+                          controlsController!,
+                          features,
+                        ),
+                        const SizedBox(height: 12),
                         _buildSuperResolutionCard(
                           context,
                           controlsController!,
@@ -425,6 +433,108 @@ class PlayerSourceQualityPanel extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildProxyRoutingCard(
+    BuildContext context,
+    PlayerControlsController controls,
+    PlayerSourceSwitchingFeatures? features,
+  ) {
+    return ValueListenableBuilder<int>(
+      valueListenable: ProxyRoutingService.changes,
+      builder: (context, _, _) {
+        final videoUrl = controls.videoUrl.trim();
+        final decision = ProxyRoutingService.describeRouteForUrl(videoUrl);
+        final active = decision.usesAnyProxy;
+        return TvFocusFrame(
+          radius: 10,
+          child: Material(
+            color: _DarkroomPalette.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color:
+                    active
+                        ? _DarkroomPalette.tungsten.withValues(alpha: 0.65)
+                        : _DarkroomPalette.hairline,
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => unawaited(
+                showPlayerProxyQuickSheet(
+                  context,
+                  videoUrl: videoUrl,
+                  sourceName: features?.currentSourceLabel,
+                  onRetry:
+                      features != null
+                          ? () => features.refreshSources()
+                          : null,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      active ? Icons.vpn_key_rounded : Icons.alt_route_rounded,
+                      size: 16,
+                      color:
+                          active
+                              ? _DarkroomPalette.tungsten
+                              : _DarkroomPalette.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            active ? '代理转发 · 已启用' : '代理转发',
+                            style: const TextStyle(
+                              color: _DarkroomPalette.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            decision.summaryLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _DarkroomPalette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      active ? '调整' : '加入代理',
+                      style: const TextStyle(
+                        color: _DarkroomPalette.tungsten,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: _DarkroomPalette.textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

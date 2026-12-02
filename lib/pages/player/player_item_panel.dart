@@ -29,6 +29,7 @@ import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/utils/format.dart';
 import 'package:kazumi/pages/player/player_transport_bar.dart';
 import 'package:kazumi/pages/player/player_screenshot_controls.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 
 class PlayerItemPanel extends StatefulWidget {
   const PlayerItemPanel({
@@ -55,6 +56,7 @@ class PlayerItemPanel extends StatefulWidget {
     required this.handleDanmaku,
     required this.skipOP,
     required this.showVideoInfo,
+    this.showProxyQuickSheet,
     required this.showSyncPlayPanel,
     required this.pauseForTimedShutdown,
     this.onOpenSkipSettings,
@@ -85,6 +87,7 @@ class PlayerItemPanel extends StatefulWidget {
   final VoidCallback onNextEpisode;
   final VoidCallback skipOP;
   final VoidCallback showVideoInfo;
+  final VoidCallback? showProxyQuickSheet;
   final VoidCallback showSyncPlayPanel;
   final VoidCallback pauseForTimedShutdown;
   final VoidCallback? onOpenSkipSettings;
@@ -1166,6 +1169,26 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                     KazumiMenuItem(
                       onPressed: widget.onOpenSkipSettings!,
                       label: '跳过片头/片尾',
+                    ),
+                  if (widget.showProxyQuickSheet != null)
+                    ValueListenableBuilder<int>(
+                      valueListenable: ProxyRoutingService.changes,
+                      builder: (context, _, _) {
+                        final activeUrl =
+                            playerController.videoUrl.trim().isNotEmpty
+                                ? playerController.videoUrl.trim()
+                                : videoPageController.src.trim();
+                        final decision = ProxyRoutingService.describeRouteForUrl(
+                          activeUrl,
+                        );
+                        return KazumiMenuItem(
+                          onPressed: widget.showProxyQuickSheet!,
+                          label:
+                              decision.usesAnyProxy
+                                  ? '代理转发 · 已启用'
+                                  : '代理转发',
+                        );
+                      },
                     ),
                   KazumiMenuItem(
                     onPressed: widget.showVideoInfo,

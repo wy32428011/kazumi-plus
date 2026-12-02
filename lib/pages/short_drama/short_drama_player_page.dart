@@ -10,6 +10,7 @@ import 'package:kazumi/bean/widget/media_error_widget.dart';
 import 'package:kazumi/modules/short_drama/short_drama_models.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/short_drama/short_drama_playback_session.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
@@ -390,6 +391,14 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
                             icon: const Icon(Icons.swap_horiz_rounded),
                             label: const Text('切换短剧源'),
                           ),
+                        PlayerProxyQuickActionButton(
+                          videoUrl:
+                              _session.controls.videoUrl.isNotEmpty
+                                  ? _session.controls.videoUrl
+                                  : _session.src,
+                          sourceName: _session.sourceName,
+                          onRetry: () => _session.retry(),
+                        ),
                       ],
                     ),
                   ] else ...[

@@ -11,6 +11,7 @@ import 'package:kazumi/bean/widget/media_error_widget.dart';
 import 'package:kazumi/modules/sports_live/sports_live_models.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/sports_live/sports_live_playback_session.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
@@ -380,6 +381,14 @@ class _SportsLivePlayerPageState extends State<SportsLivePlayerPage>
                             icon: const Icon(Icons.swap_horiz_rounded),
                             label: const Text('切换线路'),
                           ),
+                        PlayerProxyQuickActionButton(
+                          videoUrl:
+                              _session.controls.videoUrl.isNotEmpty
+                                  ? _session.controls.videoUrl
+                                  : _session.src,
+                          sourceName: _session.sourceName,
+                          onRetry: () => _session.retry(),
+                        ),
                       ],
                     ),
                   ] else ...[

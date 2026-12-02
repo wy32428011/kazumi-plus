@@ -15,8 +15,7 @@ import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
-import 'package:kazumi/services/network/system_proxy_service.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/player/hls_proxy_service.dart';
 import 'package:kazumi/services/player/playback_cache_policy.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
@@ -152,18 +151,9 @@ abstract class _PlayerPlaybackController with Store {
     return '1048576'; // 1MiB (桌面端)
   }
 
-  HlsProxyFinder? _buildProxyFinder() {
-    final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-    if (proxyEnable) {
-      final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-      final parsed = ProxyUtils.parseProxyUrl(proxyUrl);
-      if (parsed != null) {
-        return (_) => 'PROXY ${parsed.$1}:${parsed.$2}';
-      }
-    } else if (SystemProxyService.isActive) {
-      return SystemProxyService.findProxy;
-    }
-    return null;
+  Future<HlsProxyFinder?> _buildProxyFinder(String sourceUrl) async {
+    await ProxyRoutingService.ensureRelayReadyForUrl(sourceUrl);
+    return ProxyRoutingService.buildSessionProxyFinder(initialUrl: sourceUrl);
   }
 
   bool hAenable = true;
@@ -400,8 +390,14 @@ abstract class _PlayerPlaybackController with Store {
         Uri.tryParse(rawVideoUrl)?.path.toLowerCase().endsWith('.m3u8') == true;
 
     HlsProxyPreparedSession? preparedHls;
+    final routeDecision = ProxyRoutingService.describeRouteForUrl(rawVideoUrl);
+    debug.activeProxySummary = routeDecision.summaryLabel;
     // 直播流为持续滑动窗口，直接交由 libmpv 原生拉取，避免额外清单请求与 VOD 预取干扰。
     if (!isLocalPlayback() && isHls && !isLive) {
+      final proxyFinder = await _buildProxyFinder(rawVideoUrl);
+      if (!canInstall()) {
+        return null;
+      }
       preparedHls = await HlsProxyService.instance.prepareSession(
         url: rawVideoUrl,
         headers: httpHeaders,
@@ -409,7 +405,8 @@ abstract class _PlayerPlaybackController with Store {
         startOffsetSeconds: offset,
         constrained: cachePolicy.isConstrained,
         prefetchSuspended: _prefetchSuspendWanted,
-        findProxy: _buildProxyFinder(),
+        findProxy: proxyFinder,
+        allowBadCertificates: ProxyRoutingService.readSnapshot().isActive,
         preFetchedSeed: hlsPreFetchedSeed,
         failoverAware: failoverAware,
         onPrioritySegmentFailure: onPrioritySegmentFailure,
@@ -591,28 +588,22 @@ abstract class _PlayerPlaybackController with Store {
         }
       }
 
-      // 使用本地 HLS 代理时，由代理自身走上游 HTTP/系统代理，mpv 直连 127.0.0.1。
+      // 使用本地 HLS 代理时，由代理自身走上游 HTTP/SOCKS5/规则代理，mpv 直连 127.0.0.1。
       if (!usingLocalHlsProxy) {
-        final bool proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-        if (proxyEnable) {
-          final String proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-          final formattedProxy = ProxyUtils.getFormattedProxyUrl(proxyUrl);
-          if (formattedProxy != null) {
-            await pp.setProperty("http-proxy", formattedProxy);
-            if (!isCurrentPlayer(player)) {
-              return await _discardIfNotCurrent(candidate);
-            }
-            KazumiLogger().i('Player: HTTP 代理设置成功 $formattedProxy');
+        final mpvProxy = await ProxyRoutingService.resolveMpvProxyForUrl(
+          rawVideoUrl,
+        );
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
+        if (mpvProxy != null && mpvProxy.isNotEmpty) {
+          await pp.setProperty("http-proxy", mpvProxy);
+          if (!isCurrentPlayer(player)) {
+            return await _discardIfNotCurrent(candidate);
           }
-        } else if (SystemProxyService.isActive) {
-          final proxy = SystemProxyService.proxyFor('https');
-          if (proxy != null) {
-            await pp.setProperty("http-proxy", 'http://${proxy.$1}:${proxy.$2}');
-            if (!isCurrentPlayer(player)) {
-              return await _discardIfNotCurrent(candidate);
-            }
-            KazumiLogger().i('Player: 跟随系统代理 http://${proxy.$1}:${proxy.$2}');
-          }
+          KazumiLogger().i(
+            'Player: 网络代理路由已启用 ($mpvProxy, ${routeDecision.summaryLabel})',
+          );
         }
       }
 

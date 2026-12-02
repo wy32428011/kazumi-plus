@@ -5,6 +5,7 @@ import 'package:kazumi/pages/player/player_failover_banner.dart';
 import 'package:kazumi/pages/player/player_skip_banner.dart';
 import 'package:kazumi/pages/player/player_skip_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
+import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/services/player/skip_intro_outro_service.dart';
 import 'package:kazumi/pages/player/player_keyboard_shortcuts.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
@@ -1413,7 +1414,29 @@ class _PlayerItemState extends State<PlayerItem>
   }
 
   void showVideoInfo() {
-    showVideoDetailsSheet(context, playerController: playerController);
+    showVideoDetailsSheet(
+      context,
+      playerController: playerController,
+      onRetryPlayback: () => videoPageController.retry(),
+    );
+  }
+
+  void showProxyQuickSheet() {
+    final activeUrl =
+        playerController.videoUrl.trim().isNotEmpty
+            ? playerController.videoUrl.trim()
+            : videoPageController.src.trim();
+    final hold = acquirePlayerPanelHold();
+    unawaited(
+      showPlayerProxyQuickSheet(
+        context,
+        videoUrl: activeUrl,
+        sourceName: videoPageController.sourceName,
+        onRetry: () => videoPageController.retry(),
+      ).whenComplete(() {
+        hold.release();
+      }),
+    );
   }
 
   void showSyncPlayPanel() {
@@ -1733,6 +1756,7 @@ class _PlayerItemState extends State<PlayerItem>
                                   _handlePlayerMenuVisibilityChanged,
                               handleDanmaku: handleDanmaku,
                               showVideoInfo: showVideoInfo,
+                              showProxyQuickSheet: showProxyQuickSheet,
                               showSyncPlayPanel: showSyncPlayPanel,
                               pauseForTimedShutdown:
                                   widget.pauseForTimedShutdown,
@@ -1988,6 +2012,24 @@ class _PlayerItemState extends State<PlayerItem>
               onPressed: showSkipIntroOutroPanel,
               child: const Text('跳过片头尾'),
             ),
+          OutlinedButton(
+            onPressed: () async {
+              final activeUrl =
+                  playerController.videoUrl.trim().isNotEmpty
+                      ? playerController.videoUrl.trim()
+                      : videoPageController.src.trim();
+              await showPlayerProxyQuickSheet(
+                context,
+                videoUrl: activeUrl,
+                sourceName: videoPageController.sourceName,
+                onRetry: () => videoPageController.retry(),
+              );
+              if (mounted) {
+                (widget.tvOverlay ?? _localTvOverlay).requestFocus();
+              }
+            },
+            child: const Text('代理转发'),
+          ),
           Observer(
             builder: (context) {
               final disabled =

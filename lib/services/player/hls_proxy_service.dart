@@ -122,6 +122,7 @@ class HlsProxyService {
     bool constrained = false,
     bool prefetchSuspended = false,
     HlsProxyFinder? findProxy,
+    bool allowBadCertificates = false,
     Duration initialTimeout = const Duration(seconds: 8),
     HlsPreFetchedSeed? preFetchedSeed,
     bool failoverAware = false,
@@ -154,6 +155,7 @@ class HlsProxyService {
       constrained: constrained,
       prefetchSuspended: prefetchSuspended,
       findProxy: findProxy,
+      allowBadCertificates: allowBadCertificates,
       httpClientFactory: _httpClientFactory,
       preFetchedSeed: effectiveSeed,
       failoverAware: failoverAware,
@@ -250,6 +252,7 @@ class _HlsProxySession {
     required bool constrained,
     required bool prefetchSuspended,
     required HlsProxyFinder? findProxy,
+    bool allowBadCertificates = false,
     HttpClient Function()? httpClientFactory,
     HlsPreFetchedSeed? preFetchedSeed,
     this.failoverAware = false,
@@ -267,6 +270,9 @@ class _HlsProxySession {
     _client.idleTimeout = const Duration(seconds: 30);
     if (findProxy != null) {
       _client.findProxy = findProxy;
+    }
+    if (allowBadCertificates) {
+      _client.badCertificateCallback = (cert, host, port) => true;
     }
   }
 

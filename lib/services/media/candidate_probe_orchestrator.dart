@@ -7,6 +7,7 @@ import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/modules/media/work_cluster_models.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_traffic_guard.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/player/hls_proxy_service.dart';
 import 'package:kazumi/utils/m3u8_parser.dart';
 
@@ -852,8 +853,15 @@ class CandidateProbeOrchestrator {
     int maxBytes = 65536,
     bool Function()? isCancelled,
   }) async {
+    await ProxyRoutingService.ensureRelayReadyForUrl(url);
     final client = HttpClient();
     client.connectionTimeout = timeout;
+    client.findProxy = ProxyRoutingService.buildSessionProxyFinder(
+      initialUrl: url,
+    );
+    if (ProxyRoutingService.readSnapshot().isActive) {
+      client.badCertificateCallback = (cert, host, port) => true;
+    }
     final sw = Stopwatch()..start();
     try {
       final uri = Uri.parse(url);

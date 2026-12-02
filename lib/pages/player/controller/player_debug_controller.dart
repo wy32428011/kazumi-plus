@@ -15,6 +15,9 @@ abstract class _PlayerDebugController with Store {
   /// LogLevel 0: 错误 1: 警告 2: 简略 3: 详细
   int playerLogLevel = 2;
 
+  /// 最近一次初始化播放会话时实际采用的网络路由描述（直连 / 经代理转发）。
+  String activeProxySummary = '直连';
+
   @observable
   ObservableList<String> playerLog = ObservableList.of([]);
   @observable

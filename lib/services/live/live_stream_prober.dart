@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:kazumi/modules/live/live_models.dart';
-import 'package:kazumi/services/network/proxy_utils.dart';
-import 'package:kazumi/services/network/system_proxy_service.dart';
-import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/utils/http_headers.dart';
 
 /// 单条直播线路实网吞吐与首包探测结果。
@@ -81,7 +79,8 @@ class LiveStreamProber {
       );
     }
 
-    final client = _createClient(timeout: timeout);
+    await ProxyRoutingService.ensureRelayReadyForUrl(line.url);
+    final client = _createClient(timeout: timeout, initialUrl: line.url);
     trackedClients?.add(client);
     try {
       final res = await _probeWithClient(
@@ -542,21 +541,16 @@ class LiveStreamProber {
     return merged;
   }
 
-  static HttpClient _createClient({required Duration timeout}) {
+  static HttpClient _createClient({
+    required Duration timeout,
+    required String initialUrl,
+  }) {
     final client = HttpClient()..connectionTimeout = timeout;
-    try {
-      final proxyEnable = GStorage.getSetting(SettingsKeys.proxyEnable);
-      if (proxyEnable) {
-        final proxyUrl = GStorage.getSetting(SettingsKeys.proxyUrl);
-        final parsed = ProxyUtils.parseProxyUrl(proxyUrl);
-        if (parsed != null) {
-          client.findProxy = (_) => 'PROXY ${parsed.$1}:${parsed.$2}';
-        }
-      } else if (SystemProxyService.isActive) {
-        client.findProxy = SystemProxyService.findProxy;
-      }
-    } catch (_) {
-      // 单测环境可能未初始化 GStorage，保持直连。
+    client.findProxy = ProxyRoutingService.buildSessionProxyFinder(
+      initialUrl: initialUrl,
+    );
+    if (ProxyRoutingService.readSnapshot().isActive) {
+      client.badCertificateCallback = (cert, host, port) => true;
     }
     return client;
   }
