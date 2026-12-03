@@ -531,6 +531,7 @@ class FederatedCatalogCoordinator {
         RichMediaMeta(
           dubVariant: MediaTextNormalizer.detectDubVariant(
             title: summary.title,
+            statusText: summary.statusText,
             region: summary.region,
           ),
           seasonToken: MediaTextNormalizer.extractExplicitSeasonToken(

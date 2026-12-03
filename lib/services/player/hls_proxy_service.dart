@@ -314,6 +314,7 @@ class _HlsProxySession {
 
   final List<String> _variantUrls = [];
   final Set<int> _subtitleVariantIds = {};
+  final Set<int> _audioVariantIds = {};
   final Map<int, _VariantMediaState> _variants = {};
   final Map<int, Future<_VariantMediaState?>> _variantLoads = {};
 
@@ -553,9 +554,13 @@ class _HlsProxySession {
       if (line.isEmpty) continue;
 
       if (line.startsWith('#EXT-X-MEDIA:')) {
+        final mediaAttrs = line.substring('#EXT-X-MEDIA:'.length);
         final isSubtitle = RegExp(
           r'(?:^|,)TYPE=SUBTITLES(?:,|$)',
-        ).hasMatch(line.substring('#EXT-X-MEDIA:'.length));
+        ).hasMatch(mediaAttrs);
+        final isAudio = RegExp(
+          r'(?:^|,)TYPE=AUDIO(?:,|$)',
+        ).hasMatch(mediaAttrs);
         final rewritten = _rewriteQuotedUriAttribute(
           line,
           baseUrl,
@@ -563,6 +568,9 @@ class _HlsProxySession {
             final id = _registerVariantUrl(resolvedUrl);
             if (isSubtitle) {
               _subtitleVariantIds.add(id);
+            }
+            if (isAudio) {
+              _audioVariantIds.add(id);
             }
             return '$basePath/variant/$id.m3u8';
           },
@@ -670,6 +678,7 @@ class _HlsProxySession {
     }
 
     final isSubtitleVariant = _subtitleVariantIds.contains(variantId);
+    final isAudioVariant = _audioVariantIds.contains(variantId);
 
     // 若缺少 ENDLIST 且分片数很少，大概率是直播滑动窗口，回退直连（字幕清单可能只有极少分片）。
     if (!isSubtitleVariant && !hasEndList && parsed.segments.length < 10) {
@@ -684,7 +693,8 @@ class _HlsProxySession {
     }
 
     var segments = parsed.segments;
-    final applyAdFilter = adBlockerEnabled && !isSubtitleVariant;
+    final applyAdFilter =
+        adBlockerEnabled && !isSubtitleVariant && !isAudioVariant;
     if (applyAdFilter) {
       final m3u8Segs = segments
           .map(

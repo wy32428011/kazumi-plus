@@ -516,6 +516,7 @@ class RuleMediaProvider implements MediaProvider {
       statusText: summary.statusText,
       region: summary.region,
       playFrom: playFrom,
+      language: language,
     );
     final seasonToken = MediaTextNormalizer.extractExplicitSeasonToken(
       summary.title,

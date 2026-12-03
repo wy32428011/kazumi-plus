@@ -20,6 +20,7 @@ import 'package:kazumi/services/media/candidate_probe_orchestrator.dart';
 import 'package:kazumi/services/media/failover_controller.dart';
 import 'package:kazumi/services/media/media_catalog.dart';
 import 'package:kazumi/services/media/media_resume_session.dart';
+import 'package:kazumi/services/media/media_text_normalizer.dart';
 import 'package:kazumi/services/media/playback_stall_monitor.dart';
 import 'package:kazumi/services/media/source_fanout_service.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
@@ -27,6 +28,7 @@ import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/services/media/source_scoring_engine.dart';
 import 'package:kazumi/services/platform/display_mode_service.dart';
 import 'package:kazumi/services/player/hls_proxy_service.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
 import 'package:kazumi/services/video_source/webview_video_source_service.dart';
@@ -54,7 +56,10 @@ class _FailoverUndoSnapshot {
 /// 影视保留真实来源会话，同时承载跨源热切、实测遥测上报、全频道公开弹幕与单 mpv Make-Before-Break 四阶容灾。
 class SourcePlaybackSession extends PlayerPresentationContext
     with ChangeNotifier
-    implements PlayerDanmakuFeatures, PlayerSourceSwitchingFeatures {
+    implements
+        PlayerDanmakuFeatures,
+        PlayerSourceSwitchingFeatures,
+        PlayerAudioSwitchingFeatures {
   SourcePlaybackSession({
     required this.context,
     required this.controls,
@@ -210,6 +215,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
   VerifiedStreamProfile? _decodedProfile;
   bool _hasStarted = false;
   String? _error;
+  String? _audioSwitchError;
   FailoverBannerState? _failoverBanner;
   _FailoverUndoSnapshot? _undoSnapshot;
   Timer? _bannerAutoHideTimer;
@@ -299,6 +305,8 @@ class SourcePlaybackSession extends PlayerPresentationContext
   void cancelAutomaticDanmakuLoad() => _danmakuSessions.cancel();
   @override
   PlayerSourceSwitchingFeatures? get sourceSwitchingFeatures => this;
+  @override
+  PlayerAudioSwitchingFeatures? get audioSwitchingFeatures => this;
   @override
   MediaKind? get mediaKind => _activeMedia.ref.kind;
   @override
@@ -490,8 +498,29 @@ class SourcePlaybackSession extends PlayerPresentationContext
 
   @override
   void selectDubVariant(AudioDubVariant variant) {
-    if (_selectedDubVariant == variant) return;
+    final variantChanged = _selectedDubVariant != variant;
+    final activeDiffers = _activeCandidate.richMeta.dubVariant != variant;
+    if (!variantChanged && !activeDiffers) return;
+
     _selectedDubVariant = variant;
+    _mergeSiblingCandidatesForVariant(variant);
+    _candidates = _applyPinnedAndRank(_candidates);
+    _notify();
+
+    if (activeDiffers &&
+        _candidatesForDub(variant).any(
+          (c) => _catalog.providerById(c.ruleId) != null,
+        )) {
+      unawaited(
+        _switchToBestCandidateForDub(
+          variant,
+          preserveSelectionOnFailure: true,
+        ),
+      );
+    }
+  }
+
+  void _mergeSiblingCandidatesForVariant(AudioDubVariant variant) {
     for (final sib in _cluster.siblingDubClusters) {
       if (sib.dubVariant == variant) {
         for (final c in sib.candidates) {
@@ -501,8 +530,400 @@ class SourcePlaybackSession extends PlayerPresentationContext
         }
       }
     }
+  }
+
+  // === PlayerAudioSwitchingFeatures ===
+
+  @override
+  Listenable get audioChanges => this;
+
+  @override
+  bool get isSwitchingAudioSource => _manualSwitchInProgress || _failoverInProgress;
+
+  @override
+  bool get isDiscoveringAudioSources => _isDiscoveringSources;
+
+  @override
+  String? get audioSwitchError => _audioSwitchError;
+
+  AudioTrackLanguage? _candidateLanguage(MediaCandidate candidate) {
+    return MediaTextNormalizer.inferAudioLanguage(
+      dubVariant: candidate.richMeta.dubVariant,
+      title: candidate.summary.title,
+      statusText: candidate.summary.statusText,
+      region: candidate.summary.region.isNotEmpty
+          ? candidate.summary.region
+          : _cluster.region,
+      language: candidate.richMeta.language,
+      playFrom: candidate.richMeta.playFrom,
+    );
+  }
+
+  AudioTrackLanguage? _inferEpisodeLanguage(
+    PlayableEpisode episode, {
+    AudioTrackLanguage? fallbackClusterLang,
+  }) {
+    final direct = MediaTextNormalizer.detectRoadOrEpisodeLanguage(
+      episode.title,
+    );
+    if (direct != null) return direct;
+    if (RegExp(r'原声|original', caseSensitive: false).hasMatch(episode.title)) {
+      return fallbackClusterLang;
+    }
+    return null;
+  }
+
+  AudioTrackLanguage? _inferRoadLanguage(
+    PlaybackRoad road, {
+    AudioTrackLanguage? fallbackClusterLang,
+  }) {
+    final direct = MediaTextNormalizer.detectRoadOrEpisodeLanguage(road.name);
+    if (direct != null) return direct;
+    if (road.episodes.length == 1) {
+      final epLang = _inferEpisodeLanguage(
+        road.episodes.single,
+        fallbackClusterLang: fallbackClusterLang,
+      );
+      if (epLang != null) return epLang;
+    }
+    if (RegExp(r'原声|original', caseSensitive: false).hasMatch(road.name)) {
+      return fallbackClusterLang;
+    }
+    return null;
+  }
+
+  int? _alignEpisodeIndexForRoad(
+    PlaybackRoad road, {
+    required String? targetEpisodeId,
+    required int? targetNumber,
+    required int fallbackIndex,
+  }) {
+    if (road.episodes.isEmpty) return null;
+    if (_activeMedia.ref.kind == MediaKind.sports) {
+      if (targetEpisodeId == null || targetEpisodeId.isEmpty) return null;
+      final matched = SourcePlaylist(
+        roads: [road],
+        season: _activePlaylist.season,
+      ).matchStableEpisode(
+        targetEpisodeId,
+        seasonId: _activePlaylist.season?.id,
+      );
+      return matched?.$2;
+    }
+    if (targetNumber != null) {
+      for (var i = 0; i < road.episodes.length; i++) {
+        if (road.episodes[i].number == targetNumber) return i;
+      }
+    }
+    return fallbackIndex.clamp(0, road.episodes.length - 1);
+  }
+
+  String _roadOrEpisodeDisplayLabel(
+    String rawTitle,
+    AudioTrackLanguage language,
+  ) {
+    final clean = MediaTextNormalizer.decodeHtmlRecursive(rawTitle);
+    if (clean.isEmpty || clean == language.label) return language.label;
+    return '${language.label} · $clean';
+  }
+
+  @override
+  AudioTrackLanguage? get currentSourceAudioLanguage {
+    final clusterLang = _candidateLanguage(_activeCandidate);
+    final road = _road;
+    final episode = _episode;
+    if (_activeMedia.ref.kind == MediaKind.movie &&
+        road != null &&
+        road.episodes.length > 1 &&
+        episode != null) {
+      final epLang = _inferEpisodeLanguage(
+        episode,
+        fallbackClusterLang: clusterLang,
+      );
+      if (epLang != null) return epLang;
+    }
+    if (road != null) {
+      final roadLang = _inferRoadLanguage(
+        road,
+        fallbackClusterLang: clusterLang,
+      );
+      if (roadLang != null) return roadLang;
+    }
+    return clusterLang;
+  }
+
+  @override
+  String get currentSourceAudioLabel {
+    final clusterLang = _candidateLanguage(_activeCandidate);
+    final activeLang = currentSourceAudioLanguage;
+    final road = _road;
+    final episode = _episode;
+    if (activeLang != null && activeLang != clusterLang) {
+      final rawName = (_activeMedia.ref.kind == MediaKind.movie &&
+              road != null &&
+              road.episodes.length > 1 &&
+              episode != null)
+          ? episode.title
+          : (road?.name ?? '');
+      return _roadOrEpisodeDisplayLabel(rawName, activeLang);
+    }
+    return MediaTextNormalizer.displayDubVariantLabel(
+      _activeCandidate.richMeta.dubVariant,
+      inferredLanguage: activeLang,
+    );
+  }
+
+  @override
+  List<PlayerAudioSwitchOption> get externalAudioOptions {
+    final options = <PlayerAudioSwitchOption>[];
+    final clusterLang = _candidateLanguage(_activeCandidate);
+    final currentRoad = _road;
+
+    // 1. 同片源多语言播放项（电影多版本）或多语言线路
+    if (_activeMedia.ref.kind == MediaKind.movie &&
+        currentRoad != null &&
+        currentRoad.episodes.length > 1) {
+      final langs = [
+        for (final ep in currentRoad.episodes)
+          _inferEpisodeLanguage(ep, fallbackClusterLang: clusterLang),
+      ];
+      final distinct = langs.whereType<AudioTrackLanguage>().toSet();
+      if (distinct.length > 1 ||
+          (distinct.length == 1 &&
+              clusterLang != null &&
+              distinct.single != clusterLang)) {
+        for (var e = 0; e < currentRoad.episodes.length; e++) {
+          final lang = langs[e];
+          if (lang == null) continue;
+          final ep = currentRoad.episodes[e];
+          options.add(
+            PlayerAudioSwitchOption(
+              id: 'ep:$_roadIndex:${ep.id}',
+              label: _roadOrEpisodeDisplayLabel(ep.title, lang),
+              subtitle: '同片源多版本 · 按当前进度切换',
+              sourceKind: PlayerAudioSwitchSourceKind.sameSourceRoad,
+              isCurrent: e == _episodeIndex,
+              language: lang,
+              roadIndex: _roadIndex,
+              episodeIndex: e,
+            ),
+          );
+        }
+      }
+    } else if (_activePlaylist.roads.length > 1) {
+      final langs = [
+        for (final road in _activePlaylist.roads)
+          _inferRoadLanguage(road, fallbackClusterLang: clusterLang),
+      ];
+      final distinct = langs.whereType<AudioTrackLanguage>().toSet();
+      if (distinct.length > 1 ||
+          (distinct.length == 1 &&
+              clusterLang != null &&
+              distinct.single != clusterLang)) {
+        for (var r = 0; r < _activePlaylist.roads.length; r++) {
+          final lang = langs[r];
+          if (lang == null) continue;
+          final road = _activePlaylist.roads[r];
+          final epIdx = _alignEpisodeIndexForRoad(
+            road,
+            targetEpisodeId: _episode?.id,
+            targetNumber: _episode?.number,
+            fallbackIndex: _episodeIndex,
+          );
+          if (epIdx == null) continue;
+          options.add(
+            PlayerAudioSwitchOption(
+              id: 'road:${road.id}',
+              label: _roadOrEpisodeDisplayLabel(road.name, lang),
+              subtitle: '同片源多线路 · 按当前进度切换',
+              sourceKind: PlayerAudioSwitchSourceKind.sameSourceRoad,
+              isCurrent: r == _roadIndex,
+              language: lang,
+              roadIndex: r,
+              episodeIndex: epIdx,
+            ),
+          );
+        }
+      }
+    }
+
+    // 2. 跨源兄弟配音簇版本
+    final variants = availableDubVariants;
+    if (variants.length > 1) {
+      final activeVariant = _activeCandidate.richMeta.dubVariant;
+      for (final variant in variants) {
+        final pool = _candidatesForDub(variant)
+            .where((c) => _catalog.providerById(c.ruleId) != null)
+            .toList(growable: false);
+        AudioTrackLanguage? varLang;
+        for (final candidate in pool) {
+          varLang = _candidateLanguage(candidate);
+          if (varLang != null) break;
+        }
+        varLang ??= switch (variant) {
+          AudioDubVariant.mandarinDub ||
+          AudioDubVariant.cantoneseDub ||
+          AudioDubVariant.taiwaneseDub => AudioTrackLanguage.chinese,
+          AudioDubVariant.englishDub => AudioTrackLanguage.english,
+          AudioDubVariant.original => clusterLang,
+          AudioDubVariant.unknown => null,
+        };
+        final sourceCount = pool.map((c) => c.ruleId).toSet().length;
+        options.add(
+          PlayerAudioSwitchOption(
+            id: 'dub:${variant.name}',
+            label: MediaTextNormalizer.displayDubVariantLabel(
+              variant,
+              inferredLanguage: varLang,
+            ),
+            subtitle: sourceCount > 0
+                ? '$sourceCount 个片源 · 按当前进度切换'
+                : '暂无可用片源',
+            sourceKind: PlayerAudioSwitchSourceKind.crossSourceVariant,
+            isCurrent: variant == activeVariant,
+            language: varLang,
+            dubVariant: variant,
+            sourceCount: sourceCount,
+          ),
+        );
+      }
+    }
+
+    return options;
+  }
+
+  @override
+  Future<bool> switchToAudioOption(PlayerAudioSwitchOption option) async {
+    if (_disposed || _exiting) return false;
+    if (option.isCurrent && _error == null) return true;
+    _audioSwitchError = null;
+    _notify();
+
+    switch (option.sourceKind) {
+      case PlayerAudioSwitchSourceKind.sameSourceRoad:
+        final roadIndex = option.roadIndex;
+        final episodeIndex = option.episodeIndex;
+        if (roadIndex == null ||
+            episodeIndex == null ||
+            roadIndex < 0 ||
+            roadIndex >= _activePlaylist.roads.length ||
+            episodeIndex < 0 ||
+            episodeIndex >= _activePlaylist.roads[roadIndex].episodes.length) {
+          _audioSwitchError = '目标音轨线路不可用。';
+          _notify();
+          return false;
+        }
+        final preservedMs = _captureSafeResumeMs();
+        await saveProgress();
+        if (_disposed || _exiting) return false;
+        await _switchEpisode(
+          roadIndex,
+          episodeIndex,
+          resume: preservedMs > 0,
+          explicitResumeMs: preservedMs,
+          isCrossSourceSwitch: true,
+        );
+        if (_error != null) {
+          _audioSwitchError = _error;
+          _notify();
+          return false;
+        }
+        return true;
+
+      case PlayerAudioSwitchSourceKind.crossSourceVariant:
+        final variant = option.dubVariant;
+        if (variant == null) return false;
+        return _switchToBestCandidateForDub(
+          variant,
+          preserveSelectionOnFailure: false,
+        );
+    }
+  }
+
+  Future<bool> _switchToBestCandidateForDub(
+    AudioDubVariant variant, {
+    required bool preserveSelectionOnFailure,
+  }) async {
+    if (_disposed || _exiting) return false;
+    final previousVariant = _selectedDubVariant;
+    _audioSwitchError = null;
+    _selectedDubVariant = variant;
+    _mergeSiblingCandidatesForVariant(variant);
     _candidates = _applyPinnedAndRank(_candidates);
     _notify();
+
+    final enabledPool = _candidatesForDub(variant)
+        .where((c) => _catalog.providerById(c.ruleId) != null)
+        .toList(growable: false);
+    if (enabledPool.isEmpty) {
+      if (!preserveSelectionOnFailure) {
+        _selectedDubVariant = previousVariant;
+      }
+      _audioSwitchError = '暂未发现可用的${variant.label}片源，可刷新重新检索。';
+      _notify();
+      return false;
+    }
+
+    final preferred = enabledPool.where(
+      (c) => c.isAutoEligible && !_failover.failedCandidateKeys.contains(c.refKey),
+    );
+    final target = preferred.isNotEmpty ? preferred.first : enabledPool.first;
+    _failover.clearCandidateFailure(target.refKey);
+    dismissFailoverBanner();
+    final switched = await _switchToCandidateRef(
+      target.refKey,
+      isManual: true,
+      allowSavedProgressFallback: false,
+    );
+    if (!switched && !_disposed) {
+      if (!preserveSelectionOnFailure) {
+        _selectedDubVariant = previousVariant;
+      }
+      _audioSwitchError = '无法切换到${variant.label}片源，请尝试其他片源或重试。';
+      _notify();
+    }
+    return switched;
+  }
+
+  @override
+  Future<bool> switchToPreferredLanguage(AudioTrackLanguage language) async {
+    final options = externalAudioOptions;
+    if (options.any((o) => o.isCurrent && o.language == language)) {
+      return true;
+    }
+    for (final option in options) {
+      if (option.sourceKind == PlayerAudioSwitchSourceKind.sameSourceRoad &&
+          option.language == language) {
+        return switchToAudioOption(option);
+      }
+    }
+    for (final option in options) {
+      if (option.sourceKind == PlayerAudioSwitchSourceKind.crossSourceVariant &&
+          option.language == language &&
+          option.sourceCount > 0) {
+        return switchToAudioOption(option);
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<void> refreshAudioSources() => refreshSources();
+
+  bool _hasChineseAndEnglishCandidates() {
+    var hasChinese = false;
+    var hasEnglish = false;
+    final pool = <MediaCandidate>[
+      ..._candidates,
+      for (final sib in _cluster.siblingDubClusters) ...sib.candidates,
+    ];
+    for (final candidate in pool) {
+      final lang = _candidateLanguage(candidate);
+      if (lang == AudioTrackLanguage.chinese) hasChinese = true;
+      if (lang == AudioTrackLanguage.english) hasEnglish = true;
+      if (hasChinese && hasEnglish) return true;
+    }
+    return false;
   }
 
   @override
@@ -592,7 +1013,12 @@ class SourcePlaybackSession extends PlayerPresentationContext
     final mergedByRef = <String, MediaCandidate>{
       for (final c in _candidates) c.refKey: c,
     };
-    for (final c in updated.candidates) {
+    final incomingCandidates = <MediaCandidate>[
+      ...updated.candidates,
+      for (final sib in updated.siblingDubClusters)
+        if (sib.dubVariant == _selectedDubVariant) ...sib.candidates,
+    ];
+    for (final c in incomingCandidates) {
       final prev = mergedByRef[c.refKey];
       if (prev == null) {
         mergedByRef[c.refKey] = c;
@@ -665,8 +1091,10 @@ class SourcePlaybackSession extends PlayerPresentationContext
   Future<void> start() async {
     if (_hasStarted || _exiting || _disposed) return;
     _hasStarted = true;
-    // 后台按需补全其余健康源，确保玩家随时可在抽屉中热切或播中自动容灾。
-    if (_candidates.length <= 1) {
+    // 后台按需补全其余健康源（以及缺失中/英文配对版本的非体育作品），确保播中随时可热切或容灾。
+    if (_candidates.length <= 1 ||
+        (_activeMedia.ref.kind != MediaKind.sports &&
+            !_hasChineseAndEnglishCandidates())) {
       unawaited(refreshSources());
     }
     if (_activePlaylist.roads.isEmpty ||
@@ -727,7 +1155,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
     return 0;
   }
 
-  Future<void> _switchToCandidateRef(
+  Future<bool> _switchToCandidateRef(
     String targetRefKey, {
     int? overrideResumeMs,
     int? preferredRoadIndex,
@@ -735,16 +1163,17 @@ class SourcePlaybackSession extends PlayerPresentationContext
     HlsPreFetchedSeed? preFetchedSeed,
     required bool isManual,
     FailoverBannerState? bannerOnSuccess,
+    bool allowSavedProgressFallback = true,
   }) async {
     final targetCandidate = _candidates
         .where((c) => c.refKey == targetRefKey)
         .firstOrNull;
-    if (targetCandidate == null) return;
+    if (targetCandidate == null) return false;
 
     final provider = _catalog.providerById(targetCandidate.ruleId);
     if (provider == null) {
       KazumiLogger().w('SourcePlaybackSession: 目标片源已禁用 ${targetCandidate.ruleId}');
-      return;
+      return false;
     }
 
     final sourceGeneration = _generation;
@@ -759,7 +1188,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
 
     try {
       final targetPlaylist = await _playlistForCandidate(targetCandidate, provider);
-      if (!_isCurrent(sourceGeneration)) return;
+      if (!_isCurrent(sourceGeneration)) return false;
       if (targetPlaylist.roads.isEmpty ||
           targetPlaylist.roads.every((r) => r.episodes.isEmpty)) {
         throw StateError('${targetCandidate.sourceName} 暂无可播线路');
@@ -797,7 +1226,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
 
       // 切换来源身份前保存旧播放项，避免把旧位置写入尚未定位的新线路。
       await saveProgress();
-      if (!_isCurrent(sourceGeneration)) return;
+      if (!_isCurrent(sourceGeneration)) return false;
       _ready = false;
       _candidates = _candidates
           .map(
@@ -819,11 +1248,12 @@ class SourcePlaybackSession extends PlayerPresentationContext
       await _switchEpisode(
         nextRoad,
         nextEpisode,
-        resume: true,
+        resume: allowSavedProgressFallback || preservedResumeMs > 0,
         explicitResumeMs: preservedResumeMs,
         isCrossSourceSwitch: true,
         preFetchedSeed: preFetchedSeed,
       );
+      return !_disposed && !_exiting && _error == null;
     } catch (error) {
       KazumiLogger().w('SourcePlaybackSession: 切换片源失败', error: error);
       _candidates = _applyPinnedAndRank(
@@ -839,6 +1269,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
             .toList(),
       );
       _notify();
+      return false;
     } finally {
       if (isManual && !_disposed) {
         _manualSwitchInProgress = false;
@@ -929,6 +1360,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
       }
       _loading = true;
       _error = null;
+      _audioSwitchError = null;
       _notify();
 
       try {
@@ -1411,7 +1843,7 @@ class SourcePlaybackSession extends PlayerPresentationContext
     completed: controls.playback.playerCompleted,
     backgroundSuspended: _backgroundSuspended,
     seeking: controls.seeking.hasActiveInteractiveSeek,
-    qualitySwitching: controls.quality.switching,
+    qualitySwitching: controls.quality.switching || controls.audioTrack.switching,
     manualSwitchInProgress: _manualSwitchInProgress || _failoverInProgress,
     buffering: controls.playback.playerBuffering,
     position: controls.playback.playerPosition,

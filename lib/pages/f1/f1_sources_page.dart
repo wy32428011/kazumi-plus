@@ -328,7 +328,7 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
                         leading: Icon(Icons.verified_rounded),
                         title: Text('央视体育官方 F1 全场回放（主引擎）'),
                         subtitle: Text(
-                          '覆盖 2024–2026 正赛全场、排位赛、冲刺赛与官方集锦，双国内 CDN 自动容灾切换',
+                          '覆盖 2024–2026 正赛全场、排位赛、冲刺赛与官方集锦（采用公开未加密标清流，双 CDN 自动容灾）',
                         ),
                       ),
                     ),
@@ -343,7 +343,7 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
                         value: _liveService.repository.bilibiliReplayEnabled,
                         title: const Text('启用哔哩哔哩 F1 回放补充源'),
                         subtitle: const Text(
-                          '补充广东体育/五星体育排位赛、冲刺赛及全场集锦（国内高速直连）',
+                          '提供 720P 未加密高清正赛、排位赛、冲刺赛及粤语/五星解说回放（推荐开启）',
                         ),
                         onChanged: (value) async {
                           await _liveService.repository

@@ -13,6 +13,7 @@ import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/skip_intro_outro_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/bean/settings/settings_list.dart';
 import 'package:kazumi/utils/device.dart';
 
@@ -32,6 +33,7 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   late double defaultShortcutForwardPlaySpeed;
   late PlayerAspectRatio defaultAspectRatioMode;
   late SuperResolutionMode defaultSuperResolutionMode;
+  late AudioTrackLanguagePreference preferredAudioLanguage;
   late bool hAenable;
   late bool androidEnableOpenSLES;
   late bool androidAutoEnterPIP;
@@ -68,6 +70,9 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     );
     defaultSuperResolutionMode = SuperResolutionMode.fromStorageValue(
       GStorage.getSetting<int>(SettingsKeys.defaultSuperResolutionMode),
+    );
+    preferredAudioLanguage = AudioTrackLanguagePreference.parse(
+      GStorage.getSetting<String>(SettingsKeys.preferredAudioLanguage),
     );
     hAenable = GStorage.getSetting<bool>(SettingsKeys.hAenable);
     androidEnableOpenSLES =
@@ -162,6 +167,16 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
     );
     setState(() {
       defaultAspectRatioMode = mode;
+    });
+  }
+
+  void updatePreferredAudioLanguage(AudioTrackLanguagePreference pref) {
+    GStorage.putSetting<String>(
+      SettingsKeys.preferredAudioLanguage,
+      pref.storageValue,
+    );
+    setState(() {
+      preferredAudioLanguage = pref;
     });
   }
 
@@ -659,6 +674,17 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
                   for (final mode in PlayerAspectRatio.values) mode: mode.label,
                 },
                 onChanged: updateDefaultAspectRatioMode,
+              ),
+              SettingsDropdownTile<AudioTrackLanguagePreference>(
+                leading: Icons.audiotrack_rounded,
+                title: const Text('默认首选音轨语言'),
+                description: const Text('播放多音轨片源时优先选择的音频语言'),
+                value: preferredAudioLanguage,
+                options: {
+                  for (final pref in AudioTrackLanguagePreference.values)
+                    pref: pref.label,
+                },
+                onChanged: updatePreferredAudioLanguage,
               ),
             ],
           ),

@@ -1,5 +1,6 @@
 import 'package:html/parser.dart' as html;
 import 'package:kazumi/modules/media/work_cluster_models.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 
 /// 影视元数据清洗与标准化工具：
 /// - 递归 HTML 解码（最多 4 轮至收敛，根治 &amp;amp;amp;）
@@ -163,11 +164,13 @@ class MediaTextNormalizer {
     String statusText = '',
     String region = '',
     String playFrom = '',
+    String language = '',
   }) {
     final normTitle = toSimplifiedChinese(decodeHtmlRecursive(title)).toLowerCase();
     final normStatus = toSimplifiedChinese(decodeHtmlRecursive(statusText)).toLowerCase();
     final normRegion = toSimplifiedChinese(decodeHtmlRecursive(region));
     final normPlayFrom = toSimplifiedChinese(decodeHtmlRecursive(playFrom)).toLowerCase();
+    final normLanguage = toSimplifiedChinese(decodeHtmlRecursive(language)).toLowerCase();
 
     final isMandarinNativeRegion =
         normRegion.contains('中国') ||
@@ -175,6 +178,13 @@ class MediaTextNormalizer {
         normRegion.contains('内地') ||
         normRegion.contains('台湾');
     final isCantoneseNativeRegion = normRegion.contains('香港');
+    final isNonEnglishNativeRegion =
+        normRegion.isNotEmpty &&
+        (isMandarinNativeRegion ||
+            isCantoneseNativeRegion ||
+            RegExp(
+              r'日本|韩国|法国|德国|意大利|西班牙|俄罗斯|泰国|印度',
+            ).hasMatch(normRegion));
 
     // 片名显式标配始终拆簇
     if (RegExp(r'粤语|粤配|cantonese').hasMatch(normTitle)) {
@@ -190,7 +200,9 @@ class MediaTextNormalizer {
     if (RegExp(r'台语|台配|闽南语').hasMatch(normTitle)) {
       return AudioDubVariant.taiwaneseDub;
     }
-    if (RegExp(r'英语配音|英配|英语版').hasMatch(normTitle)) {
+    if (RegExp(
+      r'英语配音|英配|英语版|英文版|英文配音|english\s*dub',
+    ).hasMatch(normTitle)) {
       return AudioDubVariant.englishDub;
     }
 
@@ -208,10 +220,148 @@ class MediaTextNormalizer {
     if (RegExp(r'台配|台语|闽南语').hasMatch(combinedHint)) {
       return AudioDubVariant.taiwaneseDub;
     }
-    if (RegExp(r'英配|英语配音').hasMatch(combinedHint)) {
+    if (RegExp(
+          r'英配|英语配音|英文配音|english\s*dub',
+        ).hasMatch(combinedHint) ||
+        (RegExp(r'英语|英文').hasMatch(combinedHint) && isNonEnglishNativeRegion)) {
       return AudioDubVariant.englishDub;
     }
+
+    // `vod_lang` 补强识别：仅在单一明确语言且非本地原生语言时拆为配音版本。
+    final vodLang = _singleLanguageHint(normLanguage);
+    if (vodLang != null) {
+      if (vodLang == AudioTrackLanguage.chinese) {
+        if (RegExp(r'粤语|粤配').hasMatch(normLanguage) &&
+            !isCantoneseNativeRegion &&
+            normRegion.isNotEmpty) {
+          return AudioDubVariant.cantoneseDub;
+        }
+        if (RegExp(r'台语|闽南语').hasMatch(normLanguage) &&
+            normRegion.isNotEmpty &&
+            !normRegion.contains('台湾')) {
+          return AudioDubVariant.taiwaneseDub;
+        }
+        if (RegExp(r'国语|普通话|汉语|中文').hasMatch(normLanguage) &&
+            !isMandarinNativeRegion &&
+            normRegion.isNotEmpty) {
+          return AudioDubVariant.mandarinDub;
+        }
+      } else if (vodLang == AudioTrackLanguage.english &&
+          isNonEnglishNativeRegion) {
+        return AudioDubVariant.englishDub;
+      }
+    }
     return AudioDubVariant.original;
+  }
+
+  static final RegExp _bilingualMarkerRegex = RegExp(r'双语|双音|多语|国粤|中英');
+
+  static AudioTrackLanguage? _singleLanguageHint(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || _bilingualMarkerRegex.hasMatch(trimmed)) {
+      return null;
+    }
+    return classifyAudioLanguageText(trimmed);
+  }
+
+  /// 推断片源实际发音语种（中文 / 英文 / 日语 / 韩语）；字幕词或混合/未知信息返回 `null`。
+  static AudioTrackLanguage? inferAudioLanguage({
+    required AudioDubVariant dubVariant,
+    String title = '',
+    String statusText = '',
+    String region = '',
+    String language = '',
+    String playFrom = '',
+  }) {
+    switch (dubVariant) {
+      case AudioDubVariant.mandarinDub:
+      case AudioDubVariant.cantoneseDub:
+      case AudioDubVariant.taiwaneseDub:
+        return AudioTrackLanguage.chinese;
+      case AudioDubVariant.englishDub:
+        return AudioTrackLanguage.english;
+      case AudioDubVariant.original:
+      case AudioDubVariant.unknown:
+        break;
+    }
+
+    final normLang = toSimplifiedChinese(decodeHtmlRecursive(language));
+    final fromVodLang = _singleLanguageHint(normLang);
+    if (fromVodLang != null) return fromVodLang;
+
+    final normStatus = toSimplifiedChinese(decodeHtmlRecursive(statusText));
+    final normPlayFrom = toSimplifiedChinese(decodeHtmlRecursive(playFrom));
+    final fromStatusOrRoad = _singleLanguageHint('$normStatus $normPlayFrom');
+    if (fromStatusOrRoad != null) return fromStatusOrRoad;
+
+    // 仅读取片名括号/尾部修饰中的显式语种标记，避免误判片名正文词汇（如《英文老师》）。
+    final normTitle = toSimplifiedChinese(decodeHtmlRecursive(title));
+    if (normTitle.isNotEmpty) {
+      final tagParts = <String>[
+        for (final m in _noiseBracketRegex.allMatches(normTitle))
+          m.group(0) ?? '',
+        for (final m in _noiseSuffixRegex.allMatches(normTitle))
+          m.group(0) ?? '',
+      ];
+      if (tagParts.isNotEmpty) {
+        final fromTitleTags = _singleLanguageHint(tagParts.join(' '));
+        if (fromTitleTags != null) return fromTitleTags;
+      }
+    }
+
+    final normRegion = toSimplifiedChinese(decodeHtmlRecursive(region));
+    if (normRegion.isEmpty) return null;
+
+    if (RegExp(
+      r'加拿大|新加坡|马来西亚|印度|法国|德国|西班牙|意大利|俄罗斯|泰国|其他',
+    ).hasMatch(normRegion)) {
+      return null;
+    }
+
+    final hasChineseRegion = RegExp(
+      r'中国|大陆|内地|香港|台湾|华语',
+    ).hasMatch(normRegion);
+    final hasEnglishRegion = RegExp(
+      r'美国|英国|澳大利亚|澳洲|新西兰|爱尔兰|欧美',
+    ).hasMatch(normRegion);
+    final hasJapaneseRegion = normRegion.contains('日本');
+    final hasKoreanRegion = normRegion.contains('韩国');
+
+    final matched = <AudioTrackLanguage>{
+      if (hasChineseRegion) AudioTrackLanguage.chinese,
+      if (hasEnglishRegion) AudioTrackLanguage.english,
+      if (hasJapaneseRegion) AudioTrackLanguage.japanese,
+      if (hasKoreanRegion) AudioTrackLanguage.korean,
+    };
+    return matched.length == 1 ? matched.single : null;
+  }
+
+  /// 识别同条目内多语言线路名或电影版本项的语种（屏蔽 `中字` / `双字` 等字幕词）。
+  static AudioTrackLanguage? detectRoadOrEpisodeLanguage(String label) {
+    final norm = toSimplifiedChinese(decodeHtmlRecursive(label));
+    if (norm.isEmpty) return null;
+    return _singleLanguageHint(norm);
+  }
+
+  /// 生成用于详情页与音轨抽屉的清晰语言/配音版本标签。
+  static String displayDubVariantLabel(
+    AudioDubVariant variant, {
+    AudioTrackLanguage? inferredLanguage,
+  }) {
+    return switch (variant) {
+      AudioDubVariant.original => switch (inferredLanguage) {
+        AudioTrackLanguage.chinese => '中文原声',
+        AudioTrackLanguage.english => '英文原声',
+        AudioTrackLanguage.japanese => '日语原声',
+        AudioTrackLanguage.korean => '韩语原声',
+        _ => variant.label,
+      },
+      AudioDubVariant.mandarinDub => '中文（国语）',
+      AudioDubVariant.cantoneseDub => '中文（粤语）',
+      AudioDubVariant.taiwaneseDub => '中文（台语）',
+      AudioDubVariant.englishDub => '英文配音',
+      AudioDubVariant.unknown => variant.label,
+    };
   }
 
   /// 提取剧集完结状态与声明集数，用于防误并校验。

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -20,8 +21,77 @@ import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/platform/display_mode_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
-import 'package:media_kit/media_kit.dart' show Player, VideoParams;
+import 'package:media_kit/media_kit.dart' show Player, PlayerLog, VideoParams;
 import 'package:mobx/mobx.dart' show Observable, runInAction;
+
+/// 监测短时间内连续出现的高频视频解码错误（如私有加密流引发的花屏/宏块损坏）。
+class F1DecodeCorruptionTracker {
+  F1DecodeCorruptionTracker({
+    this.window = const Duration(seconds: 4),
+    this.threshold = 12,
+  });
+
+  final Duration window;
+  final int threshold;
+
+  static final RegExp _severeErrorRx = RegExp(
+    r'error while decoding mb|corrupt decoded frame|'
+    r'top block unavailable for requested intra|'
+    r'left block unavailable for requested intra|'
+    r'decode_slice_header error|concealing \d+ .* errors|non-existing pps',
+    caseSensitive: false,
+  );
+
+  final Queue<DateTime> _timestamps = Queue<DateTime>();
+  bool _triggered = false;
+
+  bool get triggered => _triggered;
+
+  static bool isSevereVideoDecodeLog({
+    required String prefix,
+    required String level,
+    required String text,
+  }) {
+    final p = prefix.toLowerCase();
+    final l = level.toLowerCase();
+    final isVideoDecoder =
+        p.contains('ffmpeg/video') || p.contains('vd') || p.contains('lavc');
+    final isErrorLevel = l == 'error' || l == 'fatal' || l == 'warn';
+    if (!isVideoDecoder || !isErrorLevel) {
+      return false;
+    }
+    return _severeErrorRx.hasMatch(text);
+  }
+
+  /// 记录一条播放器日志；若在时间窗口内达到严重解码错误阈值则首次返回 `true`。
+  bool recordLog({
+    required String prefix,
+    required String level,
+    required String text,
+    DateTime? now,
+  }) {
+    if (_triggered) return false;
+    if (!isSevereVideoDecodeLog(prefix: prefix, level: level, text: text)) {
+      return false;
+    }
+    final ts = now ?? DateTime.now();
+    _timestamps.addLast(ts);
+    final cutoff = ts.subtract(window);
+    while (_timestamps.isNotEmpty && _timestamps.first.isBefore(cutoff)) {
+      _timestamps.removeFirst();
+    }
+    if (_timestamps.length >= threshold) {
+      _triggered = true;
+      return true;
+    }
+    return false;
+  }
+
+  void reset() {
+    _timestamps.clear();
+    _triggered = false;
+  }
+}
 
 /// F1 赛事回放点播会话：支持多 CDN 解析切换、断点续播、防卡顿保进度热切与同站场次切换。
 class F1ReplayPlaybackSession extends PlayerPresentationContext
@@ -70,9 +140,12 @@ class F1ReplayPlaybackSession extends PlayerPresentationContext
   StreamSubscription<bool>? _bufferingSub;
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<PlayerLog>? _logSub;
   Future<void>? _closeFuture;
   DateTime? _lastSavedAt;
   DateTime? _lineStartedAt;
+  final F1DecodeCorruptionTracker _corruptionTracker =
+      F1DecodeCorruptionTracker();
 
   int _generation = 0;
   int _readyGeneration = -1;
@@ -466,6 +539,7 @@ class F1ReplayPlaybackSession extends PlayerPresentationContext
     _decodedProfile = null;
     _startupWatchdog?.cancel();
     _stallDetector.stop();
+    _corruptionTracker.reset();
     await _cancelPlayerSubs();
 
     await _switches.run(() async {
@@ -623,6 +697,24 @@ class F1ReplayPlaybackSession extends PlayerPresentationContext
       if (!_isCurrent(generation) || !_ready) return;
       _stallDetector.onPlayingChanged(playing);
     });
+
+    _logSub = player.stream.log.listen((event) {
+      if (!_isCurrent(generation)) return;
+      if (_corruptionTracker.recordLog(
+        prefix: event.prefix,
+        level: event.level,
+        text: event.text,
+      )) {
+        KazumiLogger().w(
+          'F1ReplayPlaybackSession: ${currentItem.title} ${line.label} 连续出现解码错误 (${event.prefix}: ${event.text})',
+        );
+        _handleLineFailure(
+          generation,
+          '检测到视频解码花屏/流异常',
+          allowAutoFailover: _autoFailoverEnabled,
+        );
+      }
+    });
   }
 
   Future<void> _performDeferredAndroidResume(
@@ -693,10 +785,22 @@ class F1ReplayPlaybackSession extends PlayerPresentationContext
       }
     }
 
+    final shouldStopPlayer =
+        _ready ||
+        controls.playback.playerPlaying ||
+        controls.playback.mediaPlayer != null;
     _ready = false;
     _loading = false;
     _error = '当前 F1 回放流暂时无法播放（$reason），请点击重试或切换其他回放线路。';
     _notify();
+    if (shouldStopPlayer) {
+      unawaited(
+        _switches.run(() async {
+          if (!_isCurrent(generation)) return;
+          await controls.stop();
+        }),
+      );
+    }
   }
 
   int? _findNextLineIndex() {
@@ -786,6 +890,8 @@ class F1ReplayPlaybackSession extends PlayerPresentationContext
     _playingSub = null;
     await _positionSub?.cancel();
     _positionSub = null;
+    await _logSub?.cancel();
+    _logSub = null;
   }
 
   Future<void> close() => _closeFuture ??= _close();

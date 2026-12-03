@@ -22,10 +22,11 @@ typedef F1HttpFetcher =
 /// F1 赛事回放双引擎聚合与多 CDN 选流服务。
 ///
 /// - **主引擎（央视体育 `sports.cctv.com` + `vdn.apps.cntv.cn`）**：覆盖 2024–2026 完整
-///   正赛全场（90–120 分钟）、排位赛、冲刺赛与官方集锦；双官方 CDN（`hls_h5e_url` 网宿
-///   与 `hls_enc_url` 蓝汛）自动提取最高码率清晰度流，免登录无广告且国内实测 20+ MB/s。
-/// - **补充引擎（哔哩哔哩公开接口）**：补充广东体育/五星体育解说排位赛、冲刺赛、练习赛
-///   与完整复盘集锦，使用公开 HTML5 高清直连 MP4 及多 `backup_url` 容灾。
+///   正赛全场（90–120 分钟）、排位赛、冲刺赛与官方集锦；显式拦截专有加密路径（`/asp/h5e/`、
+///   `/asp/enc/`），仅采用公开未加密 `hls_url`（`/asp/hls/850` 与 `/asp/hls/450`）并在
+///   双公开 CDN 间自动校验容灾。
+/// - **补充引擎（哔哩哔哩公开接口）**：提供未加密 720P 正赛、排位赛、冲刺赛（含广东体育/
+///   五星体育解说）与复盘集锦，使用公开 HTML5 高清直连 MP4 及多 `backup_url` 容灾。
 class F1ReplayService extends ChangeNotifier {
   F1ReplayService({F1Repository? repository, F1HttpFetcher? httpFetcher})
     : _repository = repository ?? F1Repository.instance,
@@ -80,6 +81,14 @@ class F1ReplayService extends ChangeNotifier {
     r'''(?:var\s+guid\s*=|guid\s*[:=])\s*["']([0-9a-fA-F]{32})["']''',
   );
   static final RegExp _yearRx = RegExp(r'(20[12]\d)');
+  static final RegExp _encryptedCctvHlsPathRx = RegExp(
+    r'/asp/(?:h5e|enc\d*)/hls/',
+    caseSensitive: false,
+  );
+  static const List<String> _cctvPlainCdnHosts = [
+    'newcntv.qcloudcdn.com',
+    'hls.cntv.lxdns.com',
+  ];
 
   final F1Repository _repository;
   final F1HttpFetcher? _httpFetcher;
@@ -200,6 +209,7 @@ class F1ReplayService extends ChangeNotifier {
         if (_repository.bilibiliReplayEnabled) {
           final currentYear = DateTime.now().year;
           final biliQueries = [
+            ('F1 $currentYear 正赛', '4'),
             ('F1 $currentYear 排位赛', '4'),
             ('F1 $currentYear 冲刺赛', '3'),
             ('F1 $currentYear 正赛 全场集锦', '2'),
@@ -486,72 +496,118 @@ class F1ReplayService extends ChangeNotifier {
       throw const FormatException('央视视频流接口返回格式异常');
     }
 
-    final manifest = info['manifest'] is Map
-        ? Map<String, dynamic>.from(info['manifest'] as Map)
-        : const <String, dynamic>{};
-    final masterCandidates = <({String label, String url, String note})>[
-      if ((manifest['hls_h5e_url'] as String? ?? '').startsWith('http'))
-        (
-          label: '央视主线 (高速 CDN)',
-          url: manifest['hls_h5e_url'] as String,
-          note: 'CNTV H5E',
-        ),
-      if ((manifest['hls_enc_url'] as String? ?? '').startsWith('http'))
-        (
-          label: '央视备线 (蓝汛 CDN)',
-          url: manifest['hls_enc_url'] as String,
-          note: 'CNTV ENC',
-        ),
-      if ((info['hls_url'] as String? ?? '').startsWith('http'))
-        (
-          label: '央视兼容线',
-          url: info['hls_url'] as String,
-          note: 'CNTV Main',
-        ),
-    ];
+    // 禁用 manifest.hls_h5e_url / hls_enc_url / hls_enc2_url：
+    // 这些路径对应央视私有加密切片，标准解码器会出现严重花屏。仅采用公开未加密 hls_url。
+    final rawHlsUrl = (info['hls_url'] as String? ?? '').trim();
+    if (!rawHlsUrl.startsWith('http') ||
+        isUnsupportedEncryptedCctvHlsUrl(rawHlsUrl)) {
+      throw const FormatException('当前央视回放暂未提供未加密可播流，请切换哔哩哔哩来源观看');
+    }
+
+    final masterRes = await _get(
+      rawHlsUrl,
+      headers: const {'User-Agent': _browserUa, 'Referer': cctvReferer},
+    );
+    if (masterRes.statusCode >= 400) {
+      throw HttpException('读取央视未加密播放清单失败 (HTTP ${masterRes.statusCode})');
+    }
+    if (isUnsupportedEncryptedCctvHlsUrl(masterRes.finalUri.toString()) ||
+        !masterRes.body.contains('#EXTM3U')) {
+      throw const FormatException('当前央视回放暂未提供未加密可播流，请切换哔哩哔哩来源观看');
+    }
+
+    final bestVariant = pickHighestBandwidthHlsVariant(
+      masterRes.body,
+      masterRes.finalUri,
+    );
+    if (bestVariant == null ||
+        isUnsupportedEncryptedCctvHlsUrl(bestVariant.url)) {
+      throw const FormatException('当前央视回放暂未提供未加密可播流，请切换哔哩哔哩来源观看');
+    }
+    final baseVariantUrl = bestVariant.url;
 
     final resolvedLines = <F1ResolvedStreamLine>[];
     final seenUrls = <String>{};
-    for (final cand in masterCandidates) {
-      try {
-        final masterRes = await _get(
-          cand.url,
-          headers: const {'User-Agent': _browserUa, 'Referer': cctvReferer},
+    void addLine({
+      required String label,
+      required String url,
+      required String cdnNote,
+    }) {
+      if (url.isEmpty ||
+          isUnsupportedEncryptedCctvHlsUrl(url) ||
+          !seenUrls.add(url)) {
+        return;
+      }
+      resolvedLines.add(
+        F1ResolvedStreamLine(
+          id: 'cctv-${resolvedLines.length}',
+          label: label,
+          url: url,
+          format: VideoSourceFormat.hls,
+          headers: const {
+            'User-Agent': _browserUa,
+            'Referer': cctvReferer,
+          },
+          referer: cctvReferer,
+          cdnNote: cdnNote,
+        ),
+      );
+    }
+
+    final upgraded850 = deriveCctvUnencrypted850Url(baseVariantUrl);
+    if (upgraded850 != null) {
+      final candidates850 = [
+        upgraded850,
+        ...deriveCctvAlternatePlainCdnUrls(upgraded850),
+      ];
+      final verified850 = await Future.wait(
+        candidates850.map(_verifyUnencryptedMediaPlaylist),
+      );
+      final valid850 = verified850.whereType<String>().toList(growable: false);
+      if (valid850.isNotEmpty) {
+        addLine(
+          label: '央视未加密主线',
+          url: valid850.first,
+          cdnNote: 'CNTV Plain 850',
         );
-        if (masterRes.statusCode >= 400 ||
-            !masterRes.body.contains('#EXTM3U')) {
-          continue;
-        }
-        final bestVariant = pickHighestBandwidthHlsVariant(
-          masterRes.body,
-          masterRes.finalUri,
-        );
-        final chosenUrl = bestVariant?.url ?? masterRes.finalUri.toString();
-        if (seenUrls.add(chosenUrl)) {
-          resolvedLines.add(
-            F1ResolvedStreamLine(
-              id: 'cctv-${resolvedLines.length}',
-              label: cand.label,
-              url: chosenUrl,
-              format: VideoSourceFormat.hls,
-              headers: const {
-                'User-Agent': _browserUa,
-                'Referer': cctvReferer,
-              },
-              referer: cctvReferer,
-              cdnNote: bestVariant?.resolution.isNotEmpty == true
-                  ? '${cand.note} · ${bestVariant!.resolution}'
-                  : cand.note,
-            ),
+        for (final alt in valid850.skip(1)) {
+          addLine(
+            label: '央视未加密备线',
+            url: alt,
+            cdnNote: 'CNTV Plain 850 备',
           );
         }
-      } catch (err) {
-        KazumiLogger().w('F1ReplayService: 央视候选线路解析失败 (${cand.label})', error: err);
+      }
+    }
+
+    addLine(
+      label: resolvedLines.isEmpty ? '央视未加密主线' : '央视流畅备线',
+      url: baseVariantUrl,
+      cdnNote: bestVariant.resolution.isNotEmpty
+          ? 'CNTV Plain · ${bestVariant.resolution}'
+          : 'CNTV Plain',
+    );
+
+    if (resolvedLines.length < 2) {
+      final altBaseUrls = deriveCctvAlternatePlainCdnUrls(baseVariantUrl);
+      if (altBaseUrls.isNotEmpty) {
+        final verifiedAltBase = await Future.wait(
+          altBaseUrls.map(_verifyUnencryptedMediaPlaylist),
+        );
+        for (final alt in verifiedAltBase.whereType<String>()) {
+          addLine(
+            label: '央视流畅备线',
+            url: alt,
+            cdnNote: bestVariant.resolution.isNotEmpty
+                ? 'CNTV Plain · ${bestVariant.resolution} 备'
+                : 'CNTV Plain 备',
+          );
+        }
       }
     }
 
     if (resolvedLines.isEmpty) {
-      throw const FormatException('未能获取到可播放的央视 F1 回放流');
+      throw const FormatException('未能获取到可播放的央视未加密 F1 回放流');
     }
 
     final totalLen =
@@ -569,16 +625,77 @@ class F1ReplayService extends ChangeNotifier {
     );
   }
 
+  Future<String?> _verifyUnencryptedMediaPlaylist(String url) async {
+    if (isUnsupportedEncryptedCctvHlsUrl(url)) return null;
+    try {
+      final res = await _get(
+        url,
+        headers: const {'User-Agent': _browserUa, 'Referer': cctvReferer},
+      );
+      final finalUrl = res.finalUri.toString();
+      if (res.statusCode >= 400 ||
+          isUnsupportedEncryptedCctvHlsUrl(finalUrl) ||
+          !res.body.contains('#EXTM3U') ||
+          !res.body.contains('#EXTINF:')) {
+        return null;
+      }
+      return finalUrl;
+    } catch (err) {
+      KazumiLogger().w('F1ReplayService: 央视未加密备选线路校验失败 ($url)', error: err);
+      return null;
+    }
+  }
+
+  /// 判断是否为央视专有加密 HLS 路径（`/asp/h5e/hls/`、`/asp/enc/hls/` 等）。
+  static bool isUnsupportedEncryptedCctvHlsUrl(String url) =>
+      _encryptedCctvHlsPathRx.hasMatch(url);
+
+  /// 仅当传入未加密 `/asp/hls/450/.../450.m3u8` 时推导同路径未加密 `850.m3u8`。
+  static String? deriveCctvUnencrypted850Url(String variantUrl) {
+    if (isUnsupportedEncryptedCctvHlsUrl(variantUrl)) return null;
+    final uri = Uri.tryParse(variantUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return null;
+    }
+    final path = uri.path;
+    if (!path.contains('/asp/hls/450/') || !path.endsWith('/450.m3u8')) {
+      return null;
+    }
+    final upgradedPath = path
+        .replaceFirst('/asp/hls/450/', '/asp/hls/850/')
+        .replaceFirst(RegExp(r'/450\.m3u8$'), '/850.m3u8');
+    return uri.replace(path: upgradedPath).toString();
+  }
+
+  /// 为已知公开未加密 CNTV CDN 推导其余互备 CDN URL。
+  static List<String> deriveCctvAlternatePlainCdnUrls(String plainUrl) {
+    if (isUnsupportedEncryptedCctvHlsUrl(plainUrl)) return const [];
+    final uri = Uri.tryParse(plainUrl);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        !uri.path.contains('/asp/hls/')) {
+      return const [];
+    }
+    final currentHost = uri.host.toLowerCase();
+    if (!_cctvPlainCdnHosts.contains(currentHost)) return const [];
+    return [
+      for (final host in _cctvPlainCdnHosts)
+        if (host != currentHost) uri.replace(host: host).toString(),
+    ];
+  }
+
   /// 从央视 `.shtml` 页面源码提取 32 位十六进制 `guid`。
   static String? extractGuidFromCctvHtml(String html) =>
       _guidInHtmlRx.firstMatch(html)?.group(1);
 
-  /// 从 HLS 主清单选出最高 `BANDWIDTH`（同码率优先高分辨率）的子清单 URL。
+  /// 从 HLS 主清单选出最高 `BANDWIDTH`（跳过专有加密路径）的子清单 URL。
   static ({String url, int bandwidth, String resolution})?
   pickHighestBandwidthHlsVariant(String masterPlaylist, Uri baseUri) {
     final lines = masterPlaylist.split(RegExp(r'\r?\n'));
     if (!masterPlaylist.contains('#EXT-X-STREAM-INF')) {
-      return (url: baseUri.toString(), bandwidth: 0, resolution: '');
+      final selfUrl = baseUri.toString();
+      if (isUnsupportedEncryptedCctvHlsUrl(selfUrl)) return null;
+      return (url: selfUrl, bandwidth: 0, resolution: '');
     }
 
     ({String url, int bandwidth, String resolution})? best;
@@ -604,6 +721,7 @@ class F1ReplayService extends ChangeNotifier {
       }
       if (target == null) continue;
       final resolved = baseUri.resolve(target).toString();
+      if (isUnsupportedEncryptedCctvHlsUrl(resolved)) continue;
       if (best == null || bw >= best.bandwidth) {
         best = (url: resolved, bandwidth: bw, resolution: res);
       }
@@ -903,6 +1021,9 @@ class F1ReplayService extends ChangeNotifier {
       'f3',
       'f4',
       'motogp',
+      '女子学院',
+      'f1 academy',
+      'f1学院',
       '模拟器',
       '神力科莎',
       'gt7',
@@ -917,14 +1038,22 @@ class F1ReplayService extends ChangeNotifier {
     }
     const replaySignals = [
       '正赛',
+      '正賽',
+      '主赛事',
+      '主賽事',
       '排位',
+      '排位賽',
       '冲刺',
+      '衝刺',
       '练习',
+      '練習',
       '一练',
       '二练',
       '三练',
       '集锦',
+      '集錦',
       '全场',
+      '全場',
       '大奖赛',
       '大獎賽',
       'race',
@@ -981,17 +1110,21 @@ class F1ReplayService extends ChangeNotifier {
   static F1SessionType _classifySession(String title, int durationSeconds) {
     final lower = title.toLowerCase();
     if (title.contains('集锦') ||
+        title.contains('集錦') ||
         lower.contains('highlight') ||
         (durationSeconds > 0 && durationSeconds < 1200)) {
       return F1SessionType.highlights;
     }
-    if (title.contains('冲刺') || lower.contains('sprint')) {
+    if (title.contains('冲刺') ||
+        title.contains('衝刺') ||
+        lower.contains('sprint')) {
       return F1SessionType.sprint;
     }
     if (title.contains('排位') || lower.contains('qualifying')) {
       return F1SessionType.qualifying;
     }
     if (title.contains('练习') ||
+        title.contains('練習') ||
         title.contains('一练') ||
         title.contains('二练') ||
         title.contains('三练') ||
@@ -999,7 +1132,11 @@ class F1ReplayService extends ChangeNotifier {
       return F1SessionType.practice;
     }
     if (title.contains('正赛') ||
+        title.contains('正賽') ||
+        title.contains('主赛事') ||
+        title.contains('主賽事') ||
         title.contains('决赛') ||
+        title.contains('決賽') ||
         lower.contains('race')) {
       return F1SessionType.race;
     }

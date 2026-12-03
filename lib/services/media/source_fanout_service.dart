@@ -12,6 +12,7 @@ import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_scoring_engine.dart';
 import 'package:kazumi/services/media/vod_payload_cache.dart';
 import 'package:kazumi/services/media/work_cluster_matcher.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 
 /// 单次并发扇出检索的结果摘要。
 class FanOutSearchSummary {
@@ -204,11 +205,19 @@ class SourceFanOutService {
         for (final c in sibling.candidates) c.ruleId,
     };
 
+    final hasBilingualPair = _clusterHasChineseAndEnglish(seedCluster);
     final providers = _catalog.providersFor(kind);
     final now = _health.currentTime;
     final targetProviders = <MediaProvider>[];
     for (final provider in providers) {
-      if (existingRuleIds.contains(provider.ruleId)) continue;
+      final isCurated =
+          provider.plugin.catalog?.channels[kind.name]?.curatedWorks != null;
+      if (existingRuleIds.contains(provider.ruleId)) {
+        // 缺中/英文配对版本时，非体育且非精选白名单来源允许补搜同站兄弟语种条目。
+        if (hasBilingualPair || kind == MediaKind.sports || isCurated) {
+          continue;
+        }
+      }
       final identityKey = SourceHealthRepository.pluginIdentityKey(
         provider.plugin,
       );
@@ -236,6 +245,16 @@ class SourceFanOutService {
       for (final cluster in clusters) {
         if (cluster.candidates.any((c) => seedRefKeys.contains(c.refKey))) {
           return cluster;
+        }
+        for (final sibling in cluster.siblingDubClusters) {
+          if (sibling.candidates.any((c) => seedRefKeys.contains(c.refKey))) {
+            final remainingSiblings = <WorkCluster>[
+              cluster.copyWith(siblingDubClusters: const []),
+              for (final other in cluster.siblingDubClusters)
+                if (other.clusterKey != sibling.clusterKey) other,
+            ];
+            return sibling.copyWith(siblingDubClusters: remainingSiblings);
+          }
         }
       }
       return _rerankCluster(seedCluster, strategy: strategy);
@@ -313,6 +332,7 @@ class SourceFanOutService {
         RichMediaMeta(
           dubVariant: MediaTextNormalizer.detectDubVariant(
             title: summary.title,
+            statusText: summary.statusText,
             region: summary.region,
           ),
           seasonToken: MediaTextNormalizer.extractExplicitSeasonToken(
@@ -349,6 +369,31 @@ class SourceFanOutService {
           !plugin.useNativePlayer,
       hasAntiCrawler: plugin?.antiCrawlerConfig.enabled ?? false,
     );
+  }
+
+  bool _clusterHasChineseAndEnglish(WorkCluster cluster) {
+    var hasChinese = false;
+    var hasEnglish = false;
+    final allCandidates = <MediaCandidate>[
+      ...cluster.candidates,
+      for (final sib in cluster.siblingDubClusters) ...sib.candidates,
+    ];
+    for (final candidate in allCandidates) {
+      final lang = MediaTextNormalizer.inferAudioLanguage(
+        dubVariant: candidate.richMeta.dubVariant,
+        title: candidate.summary.title,
+        statusText: candidate.summary.statusText,
+        region: candidate.summary.region.isNotEmpty
+            ? candidate.summary.region
+            : cluster.region,
+        language: candidate.richMeta.language,
+        playFrom: candidate.richMeta.playFrom,
+      );
+      if (lang == AudioTrackLanguage.chinese) hasChinese = true;
+      if (lang == AudioTrackLanguage.english) hasEnglish = true;
+      if (hasChinese && hasEnglish) return true;
+    }
+    return false;
   }
 
   WorkCluster _rerankCluster(

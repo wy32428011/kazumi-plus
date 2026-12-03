@@ -9,6 +9,7 @@ import 'package:kazumi/pages/player/player_panel_hold.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
 import 'package:kazumi/pages/video/video_fullscreen_controller.dart';
 import 'package:kazumi/services/media/failover_controller.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 
 /// 展示层统一使用一基集数、零基线路；来源内部索引只在适配边界转换。
 class VideoEpisodeSelection {
@@ -115,12 +116,61 @@ abstract interface class PlayerSourceSwitchingFeatures {
   Future<void> undoLastFailover();
 }
 
+/// 跨源或同源切音轨来源分类。
+enum PlayerAudioSwitchSourceKind {
+  sameSourceRoad,
+  crossSourceVariant,
+}
+
+/// 播放器音轨面板展示的同作品可选语言片源或线路。
+class PlayerAudioSwitchOption {
+  const PlayerAudioSwitchOption({
+    required this.id,
+    required this.label,
+    required this.sourceKind,
+    required this.isCurrent,
+    this.language,
+    this.subtitle = '',
+    this.dubVariant,
+    this.roadIndex,
+    this.episodeIndex,
+    this.sourceCount = 1,
+  });
+
+  final String id;
+  final String label;
+  final PlayerAudioSwitchSourceKind sourceKind;
+  final bool isCurrent;
+  final AudioTrackLanguage? language;
+  final String subtitle;
+  final AudioDubVariant? dubVariant;
+  final int? roadIndex;
+  final int? episodeIndex;
+  final int sourceCount;
+}
+
+/// 影视会话提供给播放器音轨抽屉的同源多语言线路与跨源中/英文兄弟片源联动契约。
+abstract interface class PlayerAudioSwitchingFeatures {
+  Listenable get audioChanges;
+  AudioTrackLanguage? get currentSourceAudioLanguage;
+  String get currentSourceAudioLabel;
+  List<PlayerAudioSwitchOption> get externalAudioOptions;
+  bool get isSwitchingAudioSource;
+  bool get isDiscoveringAudioSources;
+  String? get audioSwitchError;
+
+  Future<bool> switchToAudioOption(PlayerAudioSwitchOption option);
+  Future<bool> switchToPreferredLanguage(AudioTrackLanguage language);
+  Future<void> refreshAudioSources();
+}
+
 /// 播放画面只读取展示契约，作品身份、恢复与历史始终归具体会话所有。
 abstract class PlayerPresentationContext {
   PlayerControlsController get controls;
   AnimePlayerFeatures? get animeFeatures;
   PlayerDanmakuFeatures? get danmakuFeatures => null;
   PlayerSourceSwitchingFeatures? get sourceSwitchingFeatures => null;
+  PlayerAudioSwitchingFeatures? get audioSwitchingFeatures => null;
   MediaKind? get mediaKind => null;
   bool get isMovie => mediaKind == MediaKind.movie;
   bool get isLive => mediaKind == MediaKind.live;

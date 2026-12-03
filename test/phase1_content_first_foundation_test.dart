@@ -7,11 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/modules/media/work_cluster_models.dart';
 import 'package:kazumi/plugins/plugins.dart';
+import 'package:kazumi/services/media/media_catalog.dart';
 import 'package:kazumi/services/media/media_text_normalizer.dart';
 import 'package:kazumi/services/media/rule_media_catalog_service.dart';
+import 'package:kazumi/services/media/source_fanout_service.dart';
+import 'package:kazumi/services/media/source_health_repository.dart';
+import 'package:kazumi/services/media/source_scoring_engine.dart';
 import 'package:kazumi/services/media/source_traffic_guard.dart';
 import 'package:kazumi/services/media/vod_payload_cache.dart';
 import 'package:kazumi/services/media/work_cluster_matcher.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/plugin/rule_engine.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart';
 
@@ -551,6 +556,364 @@ void main() {
       expect(guard.activeGlobalRequests, 0);
     });
   });
+
+  group('Bilingual Audio Variant & Fan-out', () {
+    test('detects dub variants with vod_lang and prevents bilingual false splitting', () {
+      // 欧美影片 + vod_lang="国语" 应识别为国语配音
+      expect(
+        MediaTextNormalizer.detectDubVariant(
+          title: '沙丘2',
+          statusText: 'HD',
+          region: '美国',
+          language: '国语',
+        ),
+        AudioDubVariant.mandarinDub,
+      );
+      // 国产剧 + vod_lang="国语" 保持原声不误分裂
+      expect(
+        MediaTextNormalizer.detectDubVariant(
+          title: '庆余年',
+          statusText: 'HD',
+          region: '中国大陆',
+          language: '国语',
+        ),
+        AudioDubVariant.original,
+      );
+      // 非英语原生地区 + vod_lang="英语" 识别为英语配音
+      expect(
+        MediaTextNormalizer.detectDubVariant(
+          title: '流浪地球2',
+          statusText: 'HD',
+          region: '中国大陆',
+          language: '英语',
+        ),
+        AudioDubVariant.englishDub,
+      );
+      // 双语混写不强拆
+      expect(
+        MediaTextNormalizer.detectDubVariant(
+          title: '沙丘2',
+          statusText: 'HD',
+          region: '美国',
+          language: '国语/英语',
+        ),
+        AudioDubVariant.original,
+      );
+    });
+
+    test('infers audio language without misreading subtitles or title words', () {
+      expect(
+        MediaTextNormalizer.inferAudioLanguage(
+          dubVariant: AudioDubVariant.original,
+          title: '沙丘2',
+          statusText: 'HD中字',
+          region: '美国',
+        ),
+        AudioTrackLanguage.english,
+      );
+      expect(
+        MediaTextNormalizer.inferAudioLanguage(
+          dubVariant: AudioDubVariant.mandarinDub,
+          title: '沙丘2(国语)',
+          statusText: 'HD',
+          region: '美国',
+        ),
+        AudioTrackLanguage.chinese,
+      );
+      // 正文片名含"英文"不误判为英文原声
+      expect(
+        MediaTextNormalizer.inferAudioLanguage(
+          dubVariant: AudioDubVariant.original,
+          title: '英文老师',
+          statusText: 'HD',
+          region: '中国大陆',
+        ),
+        AudioTrackLanguage.chinese,
+      );
+      // 模糊/缺失地区诚实返回 null
+      expect(
+        MediaTextNormalizer.inferAudioLanguage(
+          dubVariant: AudioDubVariant.original,
+          title: '未知纪录片',
+          statusText: 'HD中字',
+          region: '加拿大',
+        ),
+        isNull,
+      );
+
+      expect(
+        MediaTextNormalizer.detectRoadOrEpisodeLanguage('国语m3u8'),
+        AudioTrackLanguage.chinese,
+      );
+      expect(
+        MediaTextNormalizer.detectRoadOrEpisodeLanguage('英语线路'),
+        AudioTrackLanguage.english,
+      );
+      expect(
+        MediaTextNormalizer.detectRoadOrEpisodeLanguage('HD中字'),
+        isNull,
+      );
+      expect(
+        MediaTextNormalizer.displayDubVariantLabel(
+          AudioDubVariant.original,
+          inferredLanguage: AudioTrackLanguage.english,
+        ),
+        '英文原声',
+      );
+      expect(
+        MediaTextNormalizer.displayDubVariantLabel(AudioDubVariant.mandarinDub),
+        '中文（国语）',
+      );
+    });
+
+    test('enrichWorkCluster discovers same-source bilingual siblings and respects sports boundary', () async {
+      final cache = VodPayloadCache();
+      final health = SourceHealthRepository(clock: () => DateTime(2026, 12, 3));
+      final scoring = SourceScoringEngine(healthRepository: health);
+
+      final moviePlugin = Plugin.fromJson({
+        'api': '1',
+        'type': 'movie',
+        'name': '测试影视源',
+        'version': '1.0',
+        'ruleId': 'kazumi-plus.test-bilingual',
+        'plusSchemaVersion': 1,
+        'supportedMediaTypes': ['movie'],
+        'baseURL': 'https://bilingual.example.com',
+        'searchURL': 'https://bilingual.example.com/search?wd=@keyword',
+        'searchList': '',
+        'searchName': '',
+        'searchResult': '',
+        'chapterRoads': '',
+        'chapterResult': '',
+      });
+
+      final origRef = MediaRef.source(
+        ruleId: 'kazumi-plus.test-bilingual',
+        kind: MediaKind.movie,
+        id: '101',
+      );
+      final dubRef = MediaRef.source(
+        ruleId: 'kazumi-plus.test-bilingual',
+        kind: MediaKind.movie,
+        id: '102',
+      );
+      final origSummary = MediaSummary(
+        ref: origRef,
+        title: '沙丘2',
+        detailSource: '101',
+        sourceName: '测试影视源',
+        year: '2024',
+        region: '美国',
+        statusText: 'HD中字',
+      );
+      final dubSummary = MediaSummary(
+        ref: dubRef,
+        title: '沙丘2(国语)',
+        detailSource: '102',
+        sourceName: '测试影视源',
+        year: '2024',
+        region: '美国',
+        statusText: 'HD国语',
+      );
+      cache.put(
+        CachedVodPayload(
+          ref: origRef,
+          summary: origSummary,
+          richMeta: const RichMediaMeta(
+            doubanId: '35575567',
+            dubVariant: AudioDubVariant.original,
+            language: '英语',
+          ),
+          cachedAt: DateTime(2026, 12, 3),
+        ),
+      );
+      cache.put(
+        CachedVodPayload(
+          ref: dubRef,
+          summary: dubSummary,
+          richMeta: const RichMediaMeta(
+            doubanId: '35575567',
+            dubVariant: AudioDubVariant.mandarinDub,
+            language: '国语',
+          ),
+          cachedAt: DateTime(2026, 12, 3),
+        ),
+      );
+
+      final movieProvider = _FanoutStubProvider(
+        plugin: moviePlugin,
+        supportedKinds: const [MediaKind.movie],
+        searchResults: [origSummary, dubSummary],
+      );
+      final fanOut = SourceFanOutService(
+        catalog: _FanoutStubCatalog([movieProvider]),
+        healthRepository: health,
+        scoringEngine: scoring,
+        payloadCache: cache,
+      );
+
+      // 从配音副簇出发补源，也应补全同源站原声兄弟簇并保留当前配音簇为顶层
+      final dubSeed = fanOut.seedClusterFromSummary(dubSummary);
+      final enriched = await fanOut.enrichWorkCluster(seedCluster: dubSeed);
+      expect(movieProvider.searchCalls, 1);
+      expect(enriched.dubVariant, AudioDubVariant.mandarinDub);
+      expect(enriched.siblingDubClusters.length, 1);
+      expect(
+        enriched.siblingDubClusters.single.dubVariant,
+        AudioDubVariant.original,
+      );
+      expect(enriched.siblingDubClusters.single.candidates.single.refKey, origRef.key);
+
+      // 体育精选来源已有同 ruleId 时不得越界再次补搜
+      final sportsPlugin = Plugin.fromJson({
+        'api': '9',
+        'type': 'sports',
+        'name': '体育精选',
+        'version': '1.0',
+        'ruleId': 'kazumi-plus.sports-curated',
+        'plusSchemaVersion': 1,
+        'supportedMediaTypes': ['sports'],
+        'baseURL': 'https://sports.example.com',
+        'searchURL': '',
+        'searchList': '',
+        'searchName': '',
+        'searchResult': '',
+        'chapterRoads': '',
+        'chapterResult': '',
+        'catalog': {
+          'channels': {
+            'sports': {
+              'categoryIds': ['24'],
+              'defaultCategoryId': '24',
+              'curatedWorks': {
+                '52104': ['F1'],
+              },
+              'categories': {
+                'mode': 'api',
+                'request': {'method': 'GET', 'url': 'https://sports.example.com'},
+                'listPath': r'$.class[*]',
+                'fields': {'id': r'$.id', 'name': r'$.name'},
+              },
+              'discover': {
+                'mode': 'api',
+                'request': {'method': 'GET', 'url': 'https://sports.example.com'},
+                'listPath': r'$.list[*]',
+                'fields': {'id': r'$.id', 'title': r'$.title', 'source': r'$.id', 'categoryId': r'$.cid'},
+              },
+              'search': {
+                'mode': 'api',
+                'request': {'method': 'GET', 'url': 'https://sports.example.com'},
+                'listPath': r'$.list[*]',
+                'fields': {'id': r'$.id', 'title': r'$.title', 'source': r'$.id', 'categoryId': r'$.cid'},
+              },
+              'detail': {
+                'mode': 'api',
+                'request': {'method': 'GET', 'url': 'https://sports.example.com'},
+                'listPath': r'$.list[*]',
+                'fields': {'id': r'$.id', 'title': r'$.title', 'source': r'$.id', 'categoryId': r'$.cid'},
+              },
+            },
+          },
+        },
+      });
+      final sportsProvider = _FanoutStubProvider(
+        plugin: sportsPlugin,
+        supportedKinds: const [MediaKind.sports],
+        searchResults: const [],
+      );
+      final sportsFanOut = SourceFanOutService(
+        catalog: _FanoutStubCatalog([sportsProvider]),
+        healthRepository: health,
+        scoringEngine: scoring,
+        payloadCache: cache,
+      );
+      final sportsSeed = sportsFanOut.seedClusterFromSummary(
+        MediaSummary(
+          ref: MediaRef.source(
+            ruleId: 'kazumi-plus.sports-curated',
+            kind: MediaKind.sports,
+            id: '52104',
+          ),
+          title: '一级方程式：疾速争胜',
+          detailSource: '52104',
+          region: '英国',
+        ),
+      );
+      await sportsFanOut.enrichWorkCluster(seedCluster: sportsSeed);
+      expect(sportsProvider.searchCalls, 0);
+    });
+  });
+}
+
+class _FanoutStubProvider implements MediaProvider {
+  _FanoutStubProvider({
+    required this.plugin,
+    required this.supportedKinds,
+    required this.searchResults,
+  });
+
+  @override
+  final Plugin plugin;
+  @override
+  String get ruleId => plugin.ruleId;
+  @override
+  final List<MediaKind> supportedKinds;
+
+  final List<MediaSummary> searchResults;
+  int searchCalls = 0;
+
+  @override
+  Future<List<MediaCategory>> queryCategories(
+    MediaKind kind, {
+    CancelToken? cancelToken,
+  }) async => const [];
+
+  @override
+  Future<MediaPage> queryDiscover(
+    MediaKind kind, {
+    String? categoryId,
+    MediaSort? sort,
+    int page = 1,
+    CancelToken? cancelToken,
+  }) async => const MediaPage(items: [], page: 1, hasMore: false);
+
+  @override
+  Future<MediaPage> searchMedia(
+    MediaKind kind,
+    String keyword, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) async {
+    searchCalls++;
+    return MediaPage(items: searchResults, page: page, hasMore: false);
+  }
+
+  @override
+  Future<MediaDetail> queryDetail(
+    MediaSummary item, {
+    CancelToken? cancelToken,
+  }) async => MediaDetail(summary: item);
+
+  @override
+  Future<SourcePlaylist> queryPlaylist(
+    MediaSummary item, {
+    MediaSeason? season,
+    CancelToken? cancelToken,
+  }) async => const SourcePlaylist(roads: []);
+}
+
+class _FanoutStubCatalog implements MediaCatalogService {
+  _FanoutStubCatalog(this._providers);
+  final List<MediaProvider> _providers;
+
+  @override
+  List<MediaProvider> providersFor(MediaKind kind) =>
+      _providers.where((p) => p.supportedKinds.contains(kind)).toList();
+
+  @override
+  MediaProvider? providerById(String ruleId) =>
+      _providers.where((p) => p.ruleId == ruleId).firstOrNull;
 }
 
 class _CountingExecutor implements RuleRequestExecutor {

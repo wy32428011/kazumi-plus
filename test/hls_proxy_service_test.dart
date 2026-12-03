@@ -83,6 +83,13 @@ void main() {
         return;
       }
 
+      if (path.endsWith('.aac')) {
+        req.response.statusCode = HttpStatus.ok;
+        req.response.add(utf8.encode('AUDIO:$path'));
+        await req.response.close();
+        return;
+      }
+
       if (path.startsWith('/seg_') && path.endsWith('.ts')) {
         currentConcurrentSegments++;
         if (currentConcurrentSegments > maxConcurrentSegments) {
@@ -397,5 +404,79 @@ seg_0.ts
     expect(vttRes.statusCode, HttpStatus.ok);
     expect(vttRes.contentType, contains('text/vtt'));
     expect(utf8.decode(vttRes.bytes), contains('WEBVTT'));
+  });
+
+  test('preserves TYPE=AUDIO dual-audio playlists, MIME types, and skips independent ad filtering', () async {
+    playlists['/master_audio.m3u8'] = '''
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="中文配音",LANGUAGE="zh",DEFAULT=YES,AUTOSELECT=YES,URI="audio_zh.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="audio_en.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080,AUDIO="aud"
+video_audio.m3u8
+''';
+    playlists['/audio_zh.m3u8'] = '''
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:10
+#EXTINF:5.0,
+/zh_0.aac
+#EXT-X-DISCONTINUITY
+#EXTINF:60.0,
+/zh_1.aac
+#EXT-X-ENDLIST
+''';
+    playlists['/audio_en.m3u8'] = '''
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:10
+#EXTINF:5.0,
+/en_0.aac
+#EXT-X-DISCONTINUITY
+#EXTINF:60.0,
+/en_1.aac
+#EXT-X-ENDLIST
+''';
+    playlists['/video_audio.m3u8'] = '''
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:60
+#EXTINF:5.0,
+/seg_ad.ts
+#EXT-X-DISCONTINUITY
+#EXTINF:60.0,
+/seg_main.ts
+#EXT-X-ENDLIST
+''';
+
+    final prepared = await proxy.prepareSession(
+      url: upstreamUrl('/master_audio.m3u8'),
+      headers: const {},
+      adBlockerEnabled: true,
+    );
+    expect(prepared, isNotNull);
+
+    final masterRes = await _httpGet(prepared!.localPlaylistUrl);
+    expect(masterRes.statusCode, HttpStatus.ok);
+    final masterBody = utf8.decode(masterRes.bytes);
+    final audioMatches = RegExp(
+      r'TYPE=AUDIO[^\n]*URI="([^"]+)"',
+    ).allMatches(masterBody).toList();
+    expect(audioMatches.length, 2);
+
+    final origin = Uri.parse(prepared.localPlaylistUrl).origin;
+    final zhRes = await _httpGet('$origin${audioMatches.first.group(1)!}');
+    expect(zhRes.statusCode, HttpStatus.ok);
+    final zhBody = utf8.decode(zhRes.bytes);
+    // 音频变体不执行独立广告裁剪，确保双段均保留。
+    expect(zhBody, contains('/seg/0.aac'));
+    expect(zhBody, contains('/seg/1.aac'));
+
+    final segLine = zhBody
+        .split('\n')
+        .map((l) => l.trim())
+        .firstWhere((l) => l.endsWith('/seg/0.aac'));
+    final aacRes = await _httpGet('$origin$segLine');
+    expect(aacRes.statusCode, HttpStatus.ok);
+    expect(aacRes.contentType, contains('audio/aac'));
   });
 }

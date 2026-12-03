@@ -19,12 +19,14 @@ import 'package:kazumi/pages/download/download_episode_sheet.dart';
 import 'package:kazumi/pages/download/download_target.dart';
 import 'package:kazumi/pages/media/media_widgets.dart';
 import 'package:kazumi/services/media/media_catalog.dart';
+import 'package:kazumi/services/media/media_text_normalizer.dart';
 import 'package:kazumi/services/media/source_fanout_service.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/services/media/source_scoring_engine.dart';
 import 'package:kazumi/services/media/vod_payload_cache.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
@@ -1139,6 +1141,31 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     );
   }
 
+  String _clusterDubLabel(WorkCluster target) {
+    AudioTrackLanguage? inferred;
+    for (final c in target.candidates) {
+      inferred = MediaTextNormalizer.inferAudioLanguage(
+        dubVariant: target.dubVariant,
+        title: c.summary.title,
+        statusText: c.summary.statusText,
+        region: c.summary.region.isNotEmpty ? c.summary.region : target.region,
+        language: c.richMeta.language,
+        playFrom: c.richMeta.playFrom,
+      );
+      if (inferred != null) break;
+    }
+    inferred ??= MediaTextNormalizer.inferAudioLanguage(
+      dubVariant: target.dubVariant,
+      title: target.primaryTitle,
+      statusText: target.statusText,
+      region: target.region,
+    );
+    return MediaTextNormalizer.displayDubVariantLabel(
+      target.dubVariant,
+      inferredLanguage: inferred,
+    );
+  }
+
   Widget _buildDubVariantRow(BuildContext context, KazumiThemeTokens tokens) {
     return Row(
       children: [
@@ -1155,7 +1182,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
             runSpacing: 8,
             children: [
               ChoiceChip(
-                label: Text(_cluster.dubVariant.label),
+                label: Text(_clusterDubLabel(_cluster)),
                 selected: true,
                 showCheckmark: false,
                 onSelected: (_) {},
@@ -1164,7 +1191,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
                 TvFocusFrame(
                   radius: 8,
                   child: ChoiceChip(
-                    label: Text('${sib.dubVariant.label} (${sib.sourceCount})'),
+                    label: Text('${_clusterDubLabel(sib)} (${sib.sourceCount})'),
                     selected: false,
                     showCheckmark: false,
                     onSelected: (_) => _switchDubCluster(sib),

@@ -16,6 +16,7 @@ import 'package:kazumi/pages/player/controller/player_seek_controller.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/player/audio_controller.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/services/player/external_playback_launcher.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
@@ -59,6 +60,10 @@ class PlayerControlsController implements Disposable {
   late final PlaybackQualityController quality = PlaybackQualityController(
     canInteract: () => interactionsEnabled && !playback.loading,
   );
+  late final PlaybackAudioTrackController audioTrack =
+      PlaybackAudioTrackController(
+        canInteract: () => interactionsEnabled && !playback.loading,
+      );
   late final PlayerPlaybackController playback = PlayerPlaybackController(
     shaderAssetService: shaderAssetService,
     debug: debug,
@@ -287,6 +292,14 @@ class PlayerControlsController implements Disposable {
       isHls: params.videoSourceFormat == VideoSourceFormat.hls ||
           Uri.tryParse(params.videoUrl)?.path.toLowerCase().endsWith('.m3u8') == true,
     );
+    String rawAudioPref = 'auto';
+    try {
+      rawAudioPref = GStorage.getSetting(SettingsKeys.preferredAudioLanguage);
+    } catch (_) {}
+    audioTrack.attach(
+      player,
+      preference: AudioTrackLanguagePreference.parse(rawAudioPref),
+    );
     KazumiLogger().i('PlayerControlsController: 播放器初始化完成');
     return true;
   }
@@ -414,6 +427,7 @@ class PlayerControlsController implements Disposable {
 
   Future<void> _releasePlaybackResources() async {
     quality.detach();
+    audioTrack.detach();
     hideVolumeUITimer?.cancel();
     hideVolumeUITimer = null;
     _volumeGestureSyncTimer?.cancel();
@@ -454,6 +468,7 @@ class PlayerControlsController implements Disposable {
     if (_shutdownFuture != null) return;
     screenshots.dispose();
     quality.dispose();
+    audioTrack.dispose();
     final shutdown = Future.wait([
       _releasePlaybackResources(),
       audioController.deactivate(owner: audioOwner),

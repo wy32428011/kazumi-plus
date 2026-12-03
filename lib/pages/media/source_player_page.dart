@@ -293,6 +293,7 @@ class _SourcePlayerPageState extends State<SourcePlayerPage>
         final sourcePanel = PlayerSourceQualityPanel(
           controller: _session.controls.quality,
           sourceFeatures: _session,
+          audioFeatures: _session,
           controlsController: _session.controls,
           embedded: true,
         );
@@ -439,6 +440,7 @@ class _SourcePlayerPageState extends State<SourcePlayerPage>
                                 context,
                                 _session.controls.quality,
                                 sourceFeatures: _session,
+                                audioFeatures: _session,
                                 controlsController: _session.controls,
                               ),
                             ),

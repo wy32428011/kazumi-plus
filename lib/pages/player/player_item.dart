@@ -4,6 +4,7 @@ import 'package:kazumi/pages/player/player_item_panel.dart';
 import 'package:kazumi/pages/player/player_failover_banner.dart';
 import 'package:kazumi/pages/player/player_skip_banner.dart';
 import 'package:kazumi/pages/player/player_skip_sheet.dart';
+import 'package:kazumi/pages/player/player_audio_track_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/services/player/skip_intro_outro_service.dart';
@@ -1980,6 +1981,7 @@ class _PlayerItemState extends State<PlayerItem>
             context,
             playerController.quality,
             sourceFeatures: videoPageController.sourceSwitchingFeatures,
+            audioFeatures: videoPageController.audioSwitchingFeatures,
             controlsController: playerController,
             onSuperResolutionSelected: handleSuperResolutionChange,
           );
@@ -1994,6 +1996,7 @@ class _PlayerItemState extends State<PlayerItem>
                 context,
                 playerController.quality,
                 sourceFeatures: videoPageController.sourceSwitchingFeatures,
+                audioFeatures: videoPageController.audioSwitchingFeatures,
                 controlsController: playerController,
                 onSuperResolutionSelected: handleSuperResolutionChange,
               );
@@ -2006,6 +2009,34 @@ class _PlayerItemState extends State<PlayerItem>
                   ? (_isLive ? '线路与清晰度' : '片源与清晰度')
                   : '清晰度',
             ),
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              playerController.audioTrack,
+              if (videoPageController.audioSwitchingFeatures != null)
+                videoPageController.audioSwitchingFeatures!.audioChanges,
+            ]),
+            builder: (context, _) {
+              final audioFeatures = videoPageController.audioSwitchingFeatures;
+              final shortLabel =
+                  playerController.audioTrack.selectedLanguage?.label ??
+                  audioFeatures?.currentSourceAudioLanguage?.label;
+              return OutlinedButton(
+                onPressed: () async {
+                  await showPlayerAudioTrackSheet(
+                    context,
+                    playerController,
+                    audioFeatures: audioFeatures,
+                  );
+                  if (mounted) {
+                    (widget.tvOverlay ?? _localTvOverlay).requestFocus();
+                  }
+                },
+                child: Text(
+                  shortLabel != null ? '音轨 · $shortLabel' : '音轨',
+                ),
+              );
+            },
           ),
           if (!_isLive)
             OutlinedButton(

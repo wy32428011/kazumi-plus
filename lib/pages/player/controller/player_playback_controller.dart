@@ -17,6 +17,7 @@ import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/player/hls_proxy_service.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/player/playback_cache_policy.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/services/player/player_error_mapper.dart';
@@ -613,6 +614,18 @@ abstract class _PlayerPlaybackController with Store {
       );
       if (!isCurrentPlayer(player)) {
         return await _discardIfNotCurrent(candidate);
+      }
+
+      String rawAudioPref = 'auto';
+      try {
+        rawAudioPref = GStorage.getSetting(SettingsKeys.preferredAudioLanguage);
+      } catch (_) {}
+      final audioAlang = AudioTrackLanguagePreference.parse(rawAudioPref).mpvAlang;
+      if (audioAlang != null) {
+        await pp.setProperty('alang', audioAlang);
+        if (!isCurrentPlayer(player)) {
+          return await _discardIfNotCurrent(candidate);
+        }
       }
 
       await player.setAudioTrack(AudioTrack.auto());

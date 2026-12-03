@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:kazumi/modules/media/work_cluster_models.dart';
 import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
+import 'package:kazumi/pages/player/player_audio_track_sheet.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/player/player_presentation_context.dart';
 import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_super_resolution_sheet.dart';
 import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/television/tv_focus.dart';
 
@@ -38,6 +40,7 @@ Future<void> showPlayerQualitySheet(
   BuildContext context,
   PlaybackQualityController controller, {
   PlayerSourceSwitchingFeatures? sourceFeatures,
+  PlayerAudioSwitchingFeatures? audioFeatures,
   PlayerControlsController? controlsController,
   Future<void> Function(SuperResolutionMode mode)? onSuperResolutionSelected,
 }) {
@@ -68,6 +71,7 @@ Future<void> showPlayerQualitySheet(
                 child: PlayerSourceQualityPanel(
                   controller: controller,
                   sourceFeatures: sourceFeatures,
+                  audioFeatures: audioFeatures,
                   controlsController: controlsController,
                   onSuperResolutionSelected: onSuperResolutionSelected,
                   onClose: () => Navigator.of(dialogContext).pop(),
@@ -108,6 +112,7 @@ Future<void> showPlayerQualitySheet(
       child: PlayerSourceQualityPanel(
         controller: controller,
         sourceFeatures: sourceFeatures,
+        audioFeatures: audioFeatures,
         controlsController: controlsController,
         onSuperResolutionSelected: onSuperResolutionSelected,
         showDragHandle: true,
@@ -123,12 +128,14 @@ class PlayerQualityDialog extends StatelessWidget {
     super.key,
     required this.controller,
     this.sourceFeatures,
+    this.audioFeatures,
     this.controlsController,
     this.onSuperResolutionSelected,
   });
 
   final PlaybackQualityController controller;
   final PlayerSourceSwitchingFeatures? sourceFeatures;
+  final PlayerAudioSwitchingFeatures? audioFeatures;
   final PlayerControlsController? controlsController;
   final Future<void> Function(SuperResolutionMode mode)?
       onSuperResolutionSelected;
@@ -146,6 +153,7 @@ class PlayerQualityDialog extends StatelessWidget {
         child: PlayerSourceQualityPanel(
           controller: controller,
           sourceFeatures: sourceFeatures,
+          audioFeatures: audioFeatures,
           controlsController: controlsController,
           onSuperResolutionSelected: onSuperResolutionSelected,
           onClose: () => Navigator.of(context).pop(),
@@ -161,6 +169,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     super.key,
     required this.controller,
     this.sourceFeatures,
+    this.audioFeatures,
     this.controlsController,
     this.onSuperResolutionSelected,
     this.showDragHandle = false,
@@ -170,6 +179,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
 
   final PlaybackQualityController controller;
   final PlayerSourceSwitchingFeatures? sourceFeatures;
+  final PlayerAudioSwitchingFeatures? audioFeatures;
   final PlayerControlsController? controlsController;
   final Future<void> Function(SuperResolutionMode mode)?
       onSuperResolutionSelected;
@@ -182,6 +192,8 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     final listenables = <Listenable>[
       controller,
       if (sourceFeatures != null) sourceFeatures!.sourceChanges,
+      if (controlsController != null) controlsController!.audioTrack,
+      if (audioFeatures != null) audioFeatures!.audioChanges,
     ];
     return ListenableBuilder(
       listenable: Listenable.merge(listenables),
@@ -230,6 +242,12 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       _buildTelemetryCard(features),
                       if (controlsController != null) ...[
                         const SizedBox(height: 12),
+                        _buildAudioTrackSummaryCard(
+                          context,
+                          controlsController!,
+                          audioFeatures,
+                        ),
+                        const SizedBox(height: 12),
                         _buildProxyRoutingCard(
                           context,
                           controlsController!,
@@ -248,7 +266,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       if (features != null &&
                           features.availableDubVariants.length > 1) ...[
                         const SizedBox(height: 12),
-                        _buildDubVariantRow(features),
+                        _buildDubVariantRow(features, audioFeatures),
                       ],
                       if (controller.tracks.length > 1 || features == null) ...[
                         const SizedBox(height: 16),
@@ -429,6 +447,128 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                 color: _DarkroomPalette.textSecondary,
                 fontSize: 11,
               ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAudioTrackSummaryCard(
+    BuildContext context,
+    PlayerControlsController controls,
+    PlayerAudioSwitchingFeatures? audioFeatures,
+  ) {
+    final audioTrack = controls.audioTrack;
+    final selected = audioTrack.selectedTrack;
+    final statusLabel = selected != null
+        ? audioTrackLabel(selected)
+        : (audioFeatures?.currentSourceAudioLabel ?? audioTrack.currentShortLabel);
+    final hasInStreamChoices = audioTrack.tracks.length > 1;
+    final hasExternalChoices =
+        (audioFeatures?.externalAudioOptions.length ?? 0) > 1;
+    final highlight = hasInStreamChoices || hasExternalChoices;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _DarkroomPalette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: highlight
+              ? _DarkroomPalette.tungsten.withValues(alpha: 0.45)
+              : _DarkroomPalette.hairline,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.audiotrack_rounded,
+                size: 16,
+                color: highlight
+                    ? _DarkroomPalette.tungsten
+                    : _DarkroomPalette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '音轨与中英文语言',
+                      style: TextStyle(
+                        color: _DarkroomPalette.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '当前：$statusLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _DarkroomPalette.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: _DarkroomPalette.tungsten,
+                ),
+                onPressed: () => unawaited(
+                  showPlayerAudioTrackSheet(
+                    context,
+                    controls,
+                    audioFeatures: audioFeatures,
+                  ),
+                ),
+                child: Text(
+                  highlight ? '切换音轨' : '全部音轨',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+          if (hasInStreamChoices) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final track in audioTrack.tracks)
+                  ChoiceChip(
+                    label: Text(audioTrackLabel(track)),
+                    selected: audioTrack.selectedTrack?.id == track.id,
+                    backgroundColor: _DarkroomPalette.surfaceElevated,
+                    selectedColor: _DarkroomPalette.tungstenTint,
+                    side: BorderSide(
+                      color: audioTrack.selectedTrack?.id == track.id
+                          ? _DarkroomPalette.tungsten
+                          : _DarkroomPalette.hairline,
+                    ),
+                    labelStyle: TextStyle(
+                      color: audioTrack.selectedTrack?.id == track.id
+                          ? _DarkroomPalette.tungsten
+                          : _DarkroomPalette.textSecondary,
+                      fontSize: 12,
+                    ),
+                    showCheckmark: false,
+                    onSelected: (_) => unawaited(audioTrack.select(track)),
+                  ),
+              ],
             ),
           ],
         ],
@@ -711,7 +851,15 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     );
   }
 
-  Widget _buildDubVariantRow(PlayerSourceSwitchingFeatures features) {
+  Widget _buildDubVariantRow(
+    PlayerSourceSwitchingFeatures features,
+    PlayerAudioSwitchingFeatures? audioFeatures,
+  ) {
+    final semanticLabels = <AudioDubVariant, String>{
+      if (audioFeatures != null)
+        for (final option in audioFeatures.externalAudioOptions)
+          if (option.dubVariant != null) option.dubVariant!: option.label,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -730,7 +878,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
           children: [
             for (final variant in features.availableDubVariants)
               ChoiceChip(
-                label: Text(variant.label),
+                label: Text(semanticLabels[variant] ?? variant.label),
                 selected: features.selectedDubVariant == variant,
                 backgroundColor: _DarkroomPalette.surface,
                 selectedColor: _DarkroomPalette.tungstenTint,

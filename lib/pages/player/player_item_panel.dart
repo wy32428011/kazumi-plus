@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/bean/widget/play_pause_icon.dart';
 import 'package:kazumi/pages/player/player_adjustment_hud.dart';
+import 'package:kazumi/pages/player/player_audio_track_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/player/player_super_resolution_sheet.dart';
 import 'package:kazumi/pages/player/danmaku_destination_sheet.dart';
@@ -630,8 +631,24 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
         context,
         playerController.quality,
         sourceFeatures: videoPageController.sourceSwitchingFeatures,
+        audioFeatures: videoPageController.audioSwitchingFeatures,
         controlsController: playerController,
         onSuperResolutionSelected: widget.handleSuperResolutionChange,
+      );
+    } finally {
+      hold.release();
+      if (mounted) widget.onMenuVisibilityChanged(false);
+    }
+  }
+
+  Future<void> _showAudioTrackSheet() async {
+    final hold = widget.acquirePlayerPanelHold();
+    widget.onMenuVisibilityChanged(true);
+    try {
+      await showPlayerAudioTrackSheet(
+        context,
+        playerController,
+        audioFeatures: videoPageController.audioSwitchingFeatures,
       );
     } finally {
       hold.release();
@@ -778,6 +795,69 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
     );
   }
 
+  Widget _buildAudioTrackButton() {
+    final audioFeatures = videoPageController.audioSwitchingFeatures;
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        playerController.audioTrack,
+        if (audioFeatures != null) audioFeatures.audioChanges,
+      ]),
+      builder: (context, _) {
+        final audioTrack = playerController.audioTrack;
+        final lang =
+            audioTrack.selectedLanguage ??
+            audioFeatures?.currentSourceAudioLanguage;
+        final hasMultiple =
+            audioTrack.hasMultipleTracks ||
+            (audioFeatures?.externalAudioOptions.length ?? 0) > 1;
+        final label = lang?.label ?? '音轨';
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: TextButton(
+            onPressed: _showAudioTrackSheet,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(
+                  color: hasMultiple
+                      ? const Color(0xFFD8A85B).withValues(alpha: 0.65)
+                      : Colors.white30,
+                ),
+              ),
+              backgroundColor: const Color(0xCC191C22),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.audiotrack_rounded,
+                  size: 14,
+                  color: hasMultiple ? const Color(0xFFD8A85B) : Colors.white70,
+                ),
+                const SizedBox(width: 4),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 64),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   List<Widget> get _aspectRatioItems => _choiceItems(
     PlayerAspectRatio.values,
     label: (value) => value.label,
@@ -861,6 +941,7 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
         ],
         if (!_desktop && _danmaku == null) const Spacer(),
         _buildSourceQualityButton(),
+        _buildAudioTrackButton(),
         _buildSuperResolutionPill(context, compact: false),
         if (!isLive)
           _menuButton(
@@ -1138,6 +1219,25 @@ class _PlayerItemPanelState extends State<PlayerItemPanel> {
                           videoPageController.sourceSwitchingFeatures != null
                           ? '片源与清晰度'
                           : '清晰度',
+                    ),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        playerController.audioTrack,
+                        if (videoPageController.audioSwitchingFeatures != null)
+                          videoPageController.audioSwitchingFeatures!.audioChanges,
+                      ]),
+                      builder: (context, _) {
+                        final langLabel =
+                            playerController.audioTrack.selectedLanguage?.label ??
+                            videoPageController
+                                .audioSwitchingFeatures
+                                ?.currentSourceAudioLanguage
+                                ?.label;
+                        return KazumiMenuItem(
+                          onPressed: _showAudioTrackSheet,
+                          label: langLabel != null ? '音轨 · $langLabel' : '音轨',
+                        );
+                      },
                     ),
                     SubmenuButton(
                       menuChildren: _aspectRatioItems,

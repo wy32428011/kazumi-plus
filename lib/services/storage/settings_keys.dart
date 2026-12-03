@@ -648,6 +648,12 @@ class SettingsKeys {
     0,
     group: SettingGroup.player,
   );
+  // 'auto' 表示片源默认；'zh' 表示优先中文；'en' 表示优先英文。
+  static const preferredAudioLanguage = SettingKey<String>(
+    'preferredAudioLanguage',
+    'auto',
+    group: SettingGroup.player,
+  );
 
   static final List<SettingKey<Object?>> all = [
     hAenable,
@@ -767,6 +773,7 @@ class SettingsKeys {
     autoSkipIntroOutro,
     defaultSkipIntroSeconds,
     defaultSkipOutroSeconds,
+    preferredAudioLanguage,
   ];
 
   static List<SettingKey<Object?>> byGroup(SettingGroup group) {
