@@ -18,6 +18,7 @@ import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/search/image_search_module.dart';
 import 'package:kazumi/pages/search/search_controller.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 part 'image_search_widgets.dart';
 
@@ -237,16 +238,18 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Scaffold(
-      backgroundColor: colors.surface,
+      backgroundColor: tokens.canvas,
       appBar: SysAppBar(
-        backgroundColor: colors.surface,
+        backgroundColor: tokens.canvas,
+        title: const Text('以图搜番'),
         actions: [
           IconButton(
-              onPressed: _showHelp,
-              tooltip: '搜图小贴士',
-              icon: const Icon(Icons.help_outline_rounded)),
+            onPressed: _showHelp,
+            tooltip: '搜图小贴士',
+            icon: const Icon(Icons.help_outline_rounded),
+          ),
         ],
       ),
       body: SafeArea(
@@ -381,7 +384,7 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
         Flexible(
             fit: action == null ? FlexFit.loose : FlexFit.tight,
             child: scrollable),
-        if (action != null) action,
+        ?action,
       ],
     );
   }
@@ -389,133 +392,202 @@ class _ImageSearchPageState extends State<ImageSearchPage> {
   Widget _buildSource(BuildContext context, bool searching, bool showResults,
       {required bool short, required bool inlineAction}) {
     final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     final busy = searching || _isPicking;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            showResults
-                ? '搜索图片'
-                : short
-                    ? '用截图找到番名'
-                    : '这一幕，\n出自哪部番？',
-            style:
-                (showResults || short ? type.headlineSmall : type.displaySmall)
-                    ?.copyWith(
-                        fontWeight: FontWeight.w700, color: colors.onSurface),
+    return Container(
+      padding: EdgeInsets.all(short ? 16 : 20),
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              showResults
+                  ? '搜索图片'
+                  : short
+                  ? '用截图找到番名'
+                  : '这一幕，\n出自哪部番？',
+              style:
+                  (showResults || short
+                          ? type.headlineSmall
+                          : type.headlineMedium)
+                      ?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                        height: 1.25,
+                      ),
+            ),
           ),
-        ),
-        if (!showResults && !short) ...[
-          const SizedBox(height: 8),
-          Text('用一张截图，找到番名与出现的集数。',
-              style: type.bodyLarge?.copyWith(color: colors.onSurfaceVariant)),
-        ],
-        SizedBox(height: short ? 12 : 24),
-        _ImageSourceSelector(
-            useUrl: _useUrl, enabled: !busy, onChanged: _changeSource),
-        const SizedBox(height: 16),
-        if (_useUrl) ...[
-          TextField(
-            controller: _urlController,
-            focusNode: _urlFocus,
-            readOnly: busy,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.search,
-            autocorrect: false,
-            enableSuggestions: false,
-            onSubmitted: (_) => _search(),
-            onTapOutside: (_) => _urlFocus.unfocus(),
-            decoration: InputDecoration(
-              labelText: '图片链接',
-              hintText: 'https://…',
-              filled: true,
-              fillColor: colors.surfaceContainerLow,
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-              suffixIcon: IconButton(
-                onPressed: busy ? null : _pasteUrl,
-                tooltip: '粘贴图片链接',
-                icon: const Icon(Icons.content_paste_rounded),
+          if (!showResults && !short) ...[
+            const SizedBox(height: 8),
+            Text(
+              '用一张动画正片截图，快速定位番名与出现集数。',
+              style: type.bodyMedium?.copyWith(color: tokens.textSecondary),
+            ),
+          ],
+          SizedBox(height: short ? 12 : 20),
+          _ImageSourceSelector(
+            useUrl: _useUrl,
+            enabled: !busy,
+            onChanged: _changeSource,
+          ),
+          const SizedBox(height: 16),
+          if (_useUrl) ...[
+            TextField(
+              controller: _urlController,
+              focusNode: _urlFocus,
+              readOnly: busy,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.search,
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (_) => _search(),
+              onTapOutside: (_) => _urlFocus.unfocus(),
+              decoration: InputDecoration(
+                labelText: '图片链接',
+                hintText: 'https://…',
+                filled: true,
+                fillColor: tokens.surface2,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: tokens.hairline),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: tokens.hairline),
+                ),
+                suffixIcon: IconButton(
+                  onPressed: busy ? null : _pasteUrl,
+                  tooltip: '粘贴图片链接',
+                  icon: Icon(
+                    Icons.content_paste_rounded,
+                    color: tokens.accent,
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text('使用可直接访问的 HTTP 或 HTTPS 图片地址',
-              style: type.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
-          if (_previewUrl.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _buildPreview(short: short),
-          ],
-        ] else ...[
-          if (_imageFile != null)
-            _buildPreview(short: short)
-          else
-            Padding(
-              padding: EdgeInsets.symmetric(
-                  horizontal: 16, vertical: short ? 12 : 24),
-              child: short
-                  ? Row(children: [
-                      const _ImageSearchEmblem(size: 48),
-                      const SizedBox(width: 12),
-                      Expanded(
-                          child: Text('截图预览',
-                              style: type.titleMedium
-                                  ?.copyWith(color: colors.onSurfaceVariant))),
-                    ])
-                  : Column(
-                      children: [
-                        const _ImageSearchEmblem(size: 72),
-                        const SizedBox(height: 12),
-                        Text('截图预览',
-                            textAlign: TextAlign.center,
-                            style: type.titleMedium
-                                ?.copyWith(color: colors.onSurfaceVariant)),
-                      ],
-                    ),
+            const SizedBox(height: 8),
+            Text(
+              '使用可直接访问的 HTTP 或 HTTPS 图片地址',
+              style: type.bodySmall?.copyWith(color: tokens.textMuted),
             ),
-          const SizedBox(height: 8),
-          if (_imageFile != null)
-            Row(
-              children: [
-                Expanded(
-                    child: Text(path.basename(_imageFile!.path),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: type.bodySmall
-                            ?.copyWith(color: colors.onSurfaceVariant))),
-                TextButton.icon(
+            if (_previewUrl.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _buildPreview(short: short),
+            ],
+          ] else ...[
+            if (_imageFile != null)
+              _buildPreview(short: short)
+            else
+              Material(
+                color: tokens.surface2,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: tokens.hairline),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: busy ? null : _pickImage,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: short ? 14 : 26,
+                    ),
+                    child: short
+                        ? Row(
+                            children: [
+                              const _ImageSearchEmblem(size: 46),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '点击选择动画截图预览',
+                                  style: type.titleSmall?.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              const _ImageSearchEmblem(size: 64),
+                              const SizedBox(height: 12),
+                              Text(
+                                '点击选择动画截图',
+                                textAlign: TextAlign.center,
+                                style: type.titleMedium?.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'JPG、PNG、WebP · 最大 25 MB',
+                                textAlign: TextAlign.center,
+                                style: type.bodySmall?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            if (_imageFile != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      path.basename(_imageFile!.path),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: type.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
                     onPressed: busy ? null : _pickImage,
                     label: const Text('更换截图'),
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 20)),
-              ],
-            )
-          else
-            Text('JPG、PNG、WebP · 最大 25 MB',
-                textAlign: TextAlign.center,
-                style:
-                    type.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
-        ],
-        if (_inputError != null) ...[
-          const SizedBox(height: 12),
-          Semantics(
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ],
+          ],
+          if (_inputError != null) ...[
+            const SizedBox(height: 12),
+            Semantics(
               liveRegion: true,
-              child: Text(_inputError!,
-                  style: type.bodyMedium?.copyWith(color: colors.error))),
-        ],
-        const SizedBox(height: 16),
-        if (inlineAction) _buildPrimaryAction(searching),
-        const SizedBox(height: 12),
-        Text('由 trace.moe 识别动画截图',
+              child: Text(
+                _inputError!,
+                style: type.bodyMedium?.copyWith(color: colors.error),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (inlineAction) _buildPrimaryAction(searching),
+          const SizedBox(height: 12),
+          Text(
+            '由 trace.moe 识别动画截图',
             textAlign: TextAlign.center,
-            style: type.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
-        if (!showResults && !short) ...[
-          const SizedBox(height: 24),
-          const _ScreenshotTip(),
+            style: type.bodySmall?.copyWith(color: tokens.textMuted),
+          ),
+          if (!showResults && !short) ...[
+            const SizedBox(height: 18),
+            Divider(color: tokens.hairline, height: 1),
+            const SizedBox(height: 16),
+            const _ScreenshotTip(),
+          ],
         ],
-      ],
+      ),
     );
   }
 

@@ -24,6 +24,7 @@ import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
@@ -33,7 +34,7 @@ import 'package:window_manager/window_manager.dart';
 
 enum _ShortDramaFocusPhase { player, loading, error }
 
-/// 红果短剧统一播放页：竖屏友好自适应视窗 + 播完自动连播 + 分段选集与多源热切。
+/// 红果短剧统一播放页：竖屏友好自适应视窗 + 顶/底快捷连播交互栏 + 分段选集与多源热切。
 class ShortDramaPlayerPage extends StatefulWidget {
   const ShortDramaPlayerPage({super.key, required this.args});
 
@@ -243,6 +244,7 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
     listenable: _session,
     builder: (context, _) => Observer(
       builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
         final fullscreen =
             PlatformEnvironmentService.isTelevision || _session.isFullscreen;
         final episodePanel = _ShortDramaEpisodePanel(
@@ -256,10 +258,14 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
           embedded: true,
         );
         final panel = ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
+          color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _ShortDramaTransportBar(
+                session: _session,
+                onSelectEpisode: (ep) => unawaited(_changeEpisode(ep)),
+              ),
               PlayerContentTabs(
                 controller: _tabs,
                 onEpisodesSelected: () {},
@@ -348,9 +354,10 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
   }
 
   Widget _statusOverlay(VideoPlayerLayout layout) {
+    final tokens = KazumiThemeTokens.dark;
     final ep = _session.currentEpisode;
     final overlay = ColoredBox(
-      color: Colors.black,
+      color: const Color(0xF2080A0F),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -392,26 +399,55 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
                             label: const Text('切换短剧源'),
                           ),
                         PlayerProxyQuickActionButton(
-                          videoUrl:
-                              _session.controls.videoUrl.isNotEmpty
-                                  ? _session.controls.videoUrl
-                                  : _session.src,
+                          videoUrl: _session.controls.videoUrl.isNotEmpty
+                              ? _session.controls.videoUrl
+                              : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
                         ),
                       ],
                     ),
                   ] else ...[
-                    LoadingIndicator(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      _session.resolvingWebview
-                          ? '正在通过网页嗅探解析 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})…'
-                          : '正在缓冲 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white),
+                    LoadingIndicator(color: tokens.accent),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface2,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _session.resolvingWebview
+                                ? Icons.travel_explore_rounded
+                                : Icons.theaters_rounded,
+                            size: 16,
+                            color: tokens.accent,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              _session.resolvingWebview
+                                  ? '正在通过网页嗅探解析 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})…'
+                                  : '正在缓冲 ${_session.title}${ep != null ? ' · ${ep.title}' : ''} (${_session.currentSourceLabel})',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -465,6 +501,152 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
   }
 }
 
+/// 竖屏友好的短剧播放伴随顶栏：展示当前在播剧集摘要并提供单手「上一集 / 下一集」快捷切集。
+class _ShortDramaTransportBar extends StatelessWidget {
+  const _ShortDramaTransportBar({
+    required this.session,
+    required this.onSelectEpisode,
+  });
+
+  final ShortDramaPlaybackSession session;
+  final void Function(int episodeOneBased) onSelectEpisode;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final line = session.currentLine;
+    final eps = line?.episodes ?? const [];
+    final currentOneBased = session.selectedEpisode.episode;
+    final hasPrev = currentOneBased > 1;
+    final hasNext = currentOneBased < eps.length;
+    final epLabel = session.currentEpisode?.title ?? '第$currentOneBased集';
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        border: Border(bottom: BorderSide(color: tokens.hairline)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              epLabel,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: tokens.accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              session.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ),
+          if (eps.length > 1) ...[
+            _MiniStepButton(
+              tokens: tokens,
+              icon: Icons.skip_previous_rounded,
+              label: '上集',
+              onTap: hasPrev ? () => onSelectEpisode(currentOneBased - 1) : null,
+            ),
+            const SizedBox(width: 6),
+            _MiniStepButton(
+              tokens: tokens,
+              icon: Icons.skip_next_rounded,
+              label: '下集',
+              highlight: hasNext,
+              onTap: hasNext ? () => onSelectEpisode(currentOneBased + 1) : null,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStepButton extends StatelessWidget {
+  const _MiniStepButton({
+    required this.tokens,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.highlight = false,
+  });
+
+  final KazumiThemeTokens tokens;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return TvFocusFrame(
+      radius: 999,
+      child: Material(
+        color: highlight && enabled ? tokens.accentSoft : tokens.surface2,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: highlight && enabled
+                ? tokens.accent.withValues(alpha: 0.6)
+                : tokens.hairline,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 14,
+                  color: !enabled
+                      ? tokens.textMuted
+                      : highlight
+                      ? tokens.accent
+                      : tokens.textSecondary,
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: !enabled
+                        ? tokens.textMuted
+                        : highlight
+                        ? tokens.accent
+                        : tokens.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ShortDramaEpisodePanel extends StatefulWidget {
   const _ShortDramaEpisodePanel({
     required this.session,
@@ -489,7 +671,12 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
     final line = widget.session.currentLine;
     final eps = line?.episodes ?? const [];
     if (eps.isEmpty) {
-      return const Center(child: Text('暂无可用选集'));
+      return Center(
+        child: Text(
+          '暂无可用选集',
+          style: TextStyle(color: tokens.textSecondary),
+        ),
+      );
     }
 
     final selectedEp = widget.session.selectedEpisode.episode;
@@ -504,22 +691,24 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          padding: const EdgeInsets.fromLTRB(12, 9, 12, 4),
           child: Row(
             children: [
+              Icon(Icons.playlist_play_rounded, size: 15, color: tokens.accent),
+              const SizedBox(width: 5),
               Expanded(
                 child: Text(
                   [
                     line!.displayName,
                     line.isMergedCollection
                         ? '全集合集（连续播放）'
-                        : '共 ${eps.length} 集',
+                        : '共 ${eps.length} 集 · 自动连播',
                     if (line.requiresWebviewSniff) '网页嗅探',
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     color: tokens.textSecondary,
                     fontWeight: FontWeight.w600,
                   ),
@@ -545,7 +734,21 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
                     label: Text('$s–$e'),
                     selected: active,
                     showCheckmark: false,
+                    shape: const StadiumBorder(),
                     visualDensity: VisualDensity.compact,
+                    backgroundColor: tokens.surface1,
+                    selectedColor: tokens.accentSoft,
+                    side: BorderSide(
+                      color: active
+                          ? tokens.accent.withValues(alpha: 0.7)
+                          : tokens.hairline,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? tokens.accent : tokens.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                     onSelected: (_) => setState(() => _chunkIndex = idx),
                   ),
                 );
@@ -556,8 +759,8 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
           child: GridView.builder(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 128,
-              mainAxisExtent: 44,
+              maxCrossAxisExtent: 120,
+              mainAxisExtent: 42,
               crossAxisSpacing: 8,
               mainAxisSpacing: 8,
             ),
@@ -565,34 +768,52 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
             itemBuilder: (context, i) {
               final ep = visible[i];
               final isPlaying = ep.index == selectedEp;
-              return Material(
-                color: isPlaying ? tokens.accentSoft : tokens.surface1,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                    color: isPlaying
-                        ? tokens.accent.withValues(alpha: 0.7)
-                        : tokens.hairline,
+              return TvFocusFrame(
+                radius: 10,
+                child: Material(
+                  color: isPlaying ? tokens.accentSoft : tokens.surface1,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isPlaying
+                          ? tokens.accent.withValues(alpha: 0.75)
+                          : tokens.hairline,
+                    ),
                   ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => widget.onSelectEpisode(ep.index),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        ep.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: isPlaying
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: isPlaying
-                              ? tokens.accent
-                              : tokens.textPrimary,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => widget.onSelectEpisode(ep.index),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (isPlaying) ...[
+                              Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 13,
+                                color: tokens.accent,
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            Flexible(
+                              child: Text(
+                                ep.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: isPlaying
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: isPlaying
+                                      ? tokens.accent
+                                      : tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

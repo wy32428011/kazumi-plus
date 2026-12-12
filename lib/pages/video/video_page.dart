@@ -17,23 +17,24 @@ import 'package:kazumi/pages/download/download_controller.dart';
 import 'package:kazumi/pages/download/download_episode_sheet.dart';
 import 'package:kazumi/pages/download/download_target.dart';
 import 'package:kazumi/pages/history/history_controller.dart';
+import 'package:kazumi/pages/player/anime_player_presentation.dart';
 import 'package:kazumi/pages/player/episode_comments_sheet.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
 import 'package:kazumi/pages/player/player_item.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
-import 'package:kazumi/pages/player/anime_player_presentation.dart';
 import 'package:kazumi/pages/video/episode_selection_panel.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/video_controller.dart';
-import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/pages/video/video_page_layout.dart';
+import 'package:kazumi/pages/video/video_playback_args.dart';
 import 'package:kazumi/pages/video/video_side_panel.dart';
 import 'package:kazumi/pages/video/video_system_bars.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
-import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
 
 class VideoPage extends StatefulWidget {
@@ -398,6 +399,36 @@ class _VideoPageState extends State<VideoPage>
     );
   }
 
+  Widget _buildOverlayIconButton({
+    required IconData icon,
+    required VoidCallback onPressed,
+    String? tooltip,
+    bool active = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: active ? const Color(0x2EE5B45B) : const Color(0xCC11151F),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: active ? const Color(0xFFE5B45B) : const Color(0xFF2A3242),
+          ),
+        ),
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: tooltip,
+          icon: Icon(
+            icon,
+            size: 19,
+            color: active ? const Color(0xFFE5B45B) : Colors.white,
+          ),
+          onPressed: onPressed,
+        ),
+      ),
+    );
+  }
+
   Widget _buildPlayerBody(VideoPlayerLayout layout) {
     final bool playerLoading = playerController.playback.loading;
     return Stack(
@@ -422,11 +453,15 @@ class _VideoPageState extends State<VideoPage>
           Positioned.fill(
             child: Stack(
               children: [
-                if (videoPageController.loading ||
-                    playerLoading ||
-                    videoPageController.errorMessage != null)
-                  Container(
-                    color: Colors.black,
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: RadialGradient(
+                        center: Alignment.center,
+                        radius: 1.1,
+                        colors: [Color(0xFF121620), Color(0xFF06080C)],
+                      ),
+                    ),
                     child: Observer(
                       builder: (context) {
                         final errorMessage = videoPageController.errorMessage;
@@ -437,122 +472,241 @@ class _VideoPageState extends State<VideoPage>
                             icon: Icons.videocam_off_outlined,
                           );
                         }
+                        final sourceName =
+                            videoPageController.currentPlugin.name;
                         return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              LoadingIndicator(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.tertiaryContainer,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 320),
+                            margin: const EdgeInsets.symmetric(horizontal: 20),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 18,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xE8131722),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: const Color(0xFF283040),
                               ),
-                              const SizedBox(height: 10),
-                              Text(
-                                videoPageController.loading
-                                    ? '视频资源解析中'
-                                    : '视频资源解析成功, 播放器加载中',
-                                style: const TextStyle(color: Colors.white),
-                              ),
-                            ],
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x78000000),
+                                  blurRadius: 24,
+                                  offset: Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const LoadingIndicator(
+                                  color: Color(0xFFE5B45B),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  videoPageController.loading
+                                      ? '视频资源解析中'
+                                      : '视频资源解析成功, 播放器加载中',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFFF4F6FA),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (sourceName.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x24E5B45B),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: const Color(0x66E5B45B),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      videoPageController.isOfflineMode
+                                          ? '离线缓存'
+                                          : '线路源 · $sourceName',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFFE5B45B),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
+                ),
                 Visibility(
                   visible:
                       (videoPageController.loading || playerLoading) &&
                       showDebugLog,
-                  child: Container(
-                    color: Colors.black,
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: webviewLogLines.length,
-                        itemBuilder: (context, index) {
-                          return Text(
-                            webviewLogLines[index],
-                            style: const TextStyle(color: Colors.white),
-                            textAlign: TextAlign.center,
-                          );
-                        },
+                  child: Positioned.fill(
+                    child: ColoredBox(
+                      color: const Color(0xF2080A10),
+                      child: SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 52, 18, 16),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF11151E),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xFF283040),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: const BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: Color(0xFF283040),
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.terminal_rounded,
+                                        size: 15,
+                                        color: Color(0xFFE5B45B),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '嗅探与解析调试日志（${webviewLogLines.length}）',
+                                        style: const TextStyle(
+                                          color: Color(0xFFE5B45B),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: webviewLogLines.isEmpty
+                                      ? const Center(
+                                          child: Text(
+                                            '等待解析日志输出…',
+                                            style: TextStyle(
+                                              color: Color(0xFF6C7585),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        )
+                                      : ListView.builder(
+                                          padding: const EdgeInsets.all(12),
+                                          itemCount: webviewLogLines.length,
+                                          itemBuilder: (context, index) {
+                                            return Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 2,
+                                                  ),
+                                              child: Text(
+                                                webviewLogLines[index],
+                                                style: const TextStyle(
+                                                  color: Color(0xFFD1D7E2),
+                                                  fontSize: 11.5,
+                                                  fontFamily: 'monospace',
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-                Stack(
-                  children: [
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: EmbeddedNativeControlArea(
-                        requireOffset: !videoPageController.isFullscreen,
-                        child: Row(
-                          children: [
-                            IconButton(
-                              icon: const Icon(
-                                Icons.arrow_back,
-                                color: Colors.white,
-                              ),
-                              onPressed: _onBackPressed,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: EmbeddedNativeControlArea(
+                    requireOffset: !videoPageController.isFullscreen,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          _buildOverlayIconButton(
+                            icon: Icons.arrow_back_rounded,
+                            tooltip: '返回',
+                            onPressed: _onBackPressed,
+                          ),
+                          const Expanded(
+                            child: dtb.DragToMoveArea(
+                              child: SizedBox(height: 40),
                             ),
-                            const Expanded(
-                              child: dtb.DragToMoveArea(
-                                child: SizedBox(height: 40),
+                          ),
+                          if (_presentation.sourceSwitchingFeatures != null)
+                            _buildOverlayIconButton(
+                              tooltip: '切换片源与清晰度',
+                              icon: Icons.swap_horiz_rounded,
+                              onPressed: () => showPlayerQualitySheet(
+                                context,
+                                playerController.controls.quality,
+                                sourceFeatures:
+                                    _presentation.sourceSwitchingFeatures,
+                                controlsController: playerController.controls,
                               ),
                             ),
-                            if (_presentation.sourceSwitchingFeatures != null)
-                              IconButton(
-                                tooltip: '切换片源与清晰度',
-                                icon: const Icon(
-                                  Icons.swap_horiz_rounded,
-                                  color: Colors.white,
-                                ),
-                                onPressed: () => showPlayerQualitySheet(
-                                  context,
-                                  playerController.controls.quality,
-                                  sourceFeatures:
-                                      _presentation.sourceSwitchingFeatures,
-                                  controlsController: playerController.controls,
-                                ),
-                              ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.refresh_outlined,
-                                color: Colors.white,
-                              ),
-                              onPressed: () {
-                                changeEpisode(
-                                  videoPageController.selectedEpisode.episode,
-                                  currentRoad:
-                                      videoPageController.selectedEpisode.road,
-                                );
-                              },
+                          _buildOverlayIconButton(
+                            tooltip: '重新解析',
+                            icon: Icons.refresh_rounded,
+                            onPressed: () {
+                              changeEpisode(
+                                videoPageController.selectedEpisode.episode,
+                                currentRoad:
+                                    videoPageController.selectedEpisode.road,
+                              );
+                            },
+                          ),
+                          if (layout.hasSidePanel)
+                            _buildOverlayIconButton(
+                              tooltip: '选集面板',
+                              icon: Icons.menu_open_rounded,
+                              onPressed: _toggleSidePanel,
                             ),
-                            if (layout.hasSidePanel)
-                              IconButton(
-                                onPressed: _toggleSidePanel,
-                                icon: const Icon(
-                                  Icons.menu_open_rounded,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                showDebugLog
-                                    ? Icons.bug_report
-                                    : Icons.bug_report_outlined,
-                                color: Colors.white,
-                              ),
-                              onPressed: _toggleDebugConsole,
-                            ),
-                          ],
-                        ),
+                          _buildOverlayIconButton(
+                            tooltip: '解析日志',
+                            icon: showDebugLog
+                                ? Icons.bug_report_rounded
+                                : Icons.bug_report_outlined,
+                            active: showDebugLog,
+                            onPressed: _toggleDebugConsole,
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -614,22 +768,24 @@ class _VideoPageState extends State<VideoPage>
           ),
         ),
         onDownloadEpisode: (episode, road) {
-          unawaited(enqueueVisibleEpisodes(
-            target: DownloadTarget.anime(videoPageController),
-            road: road,
-            episodeNumbers: [episode],
-          ));
+          unawaited(
+            enqueueVisibleEpisodes(
+              target: DownloadTarget.anime(videoPageController),
+              road: road,
+              episodeNumbers: [episode],
+            ),
+          );
         },
       );
     },
   );
 
   Widget get tabBody {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final int episodeNum = videoPageController.commentsEpisode;
 
     return ColoredBox(
-      color: colors.surface,
+      color: tokens.canvas,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/format.dart';
 
 /// 返回键由播放路由统一处理；第一下收起操作层，第二下才退出播放。
@@ -94,9 +95,11 @@ class TvPlaybackControls extends StatefulWidget {
 }
 
 class _TvPlaybackControlsState extends State<TvPlaybackControls> {
-  static const Color _darkroomSurface = Color(0xEB14161A);
-  static const Color _darkroomHairline = Color(0xFF2B303A);
-  static const Color _tungstenAccent = Color(0xFFE5B95C);
+  static const Color _obsidianSurfaceTop = Color(0xF2151923);
+  static const Color _obsidianSurfaceBottom = Color(0xF20D1017);
+  static const Color _obsidianHairline = Color(0xFF283142);
+  static const Color _amberAccent = Color(0xFFE5B45B);
+  static const Color _liveEmerald = Color(0xFF34D399);
 
   final _surfaceFocus = FocusNode(debugLabel: '电视播放区域');
   final _playFocus = FocusNode(debugLabel: '电视播放暂停');
@@ -478,45 +481,68 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
       child: Align(
         alignment: Alignment.bottomCenter,
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 42, left: 48, right: 48),
+          padding: const EdgeInsets.only(bottom: 44, left: 48, right: 48),
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 440),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            constraints: const BoxConstraints(maxWidth: 460),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
             decoration: BoxDecoration(
-              color: _darkroomSurface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: kTvFocusRingColor,
-                width: 1.5,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [_obsidianSurfaceTop, _obsidianSurfaceBottom],
               ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: kTvFocusRingColor, width: 1.8),
+              boxShadow: const [
+                BoxShadow(
+                  color: kTvFocusContrastHaloColor,
+                  blurRadius: 0,
+                  spreadRadius: 1.5,
+                ),
+              ],
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
-                    Icon(
-                      _directSeekDeltaSeconds >= 0
-                          ? Icons.fast_forward_rounded
-                          : Icons.fast_rewind_rounded,
-                      color: kTvFocusRingColor,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      deltaText,
-                      style: const TextStyle(
-                        color: kTvFocusRingColor,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0x2EE5B45B),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _directSeekDeltaSeconds >= 0
+                                ? Icons.fast_forward_rounded
+                                : Icons.fast_rewind_rounded,
+                            color: kTvFocusRingColor,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            deltaText,
+                            style: const TextStyle(
+                              color: kTvFocusRingColor,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const Spacer(),
                     Text(
                       '${_time(preview)} / ${_time(widget.duration)}',
                       style: const TextStyle(
-                        color: Color(0xFFF3F4F6),
+                        color: Color(0xFFF3F5F8),
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -524,14 +550,14 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
+                  borderRadius: BorderRadius.circular(999),
                   child: LinearProgressIndicator(
                     value: fraction,
-                    minHeight: 5,
-                    color: _tungstenAccent,
-                    backgroundColor: const Color(0x33FFFFFF),
+                    minHeight: 6,
+                    color: _amberAccent,
+                    backgroundColor: const Color(0x2EFFFFFF),
                   ),
                 ),
               ],
@@ -551,6 +577,15 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
             1.0,
           )
         : 0.0;
+    final controlButtonStyle = OutlinedButton.styleFrom(
+      backgroundColor: const Color(0xE6141822),
+      foregroundColor: const Color(0xFFF3F5F8),
+      disabledForegroundColor: const Color(0xFF667084),
+      side: const BorderSide(color: _obsidianHairline, width: 1),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+    );
+
     return Focus(
       focusNode: _surfaceFocus,
       autofocus: true,
@@ -573,11 +608,12 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0xDC0B0C0E),
-                        Colors.transparent,
-                        Color(0xE60B0C0E),
+                        Color(0xE6080A0F),
+                        Color(0x00080A0F),
+                        Color(0x66080A0F),
+                        Color(0xF0080A0F),
                       ],
-                      stops: [0, .40, 1],
+                      stops: [0.0, 0.32, 0.62, 1.0],
                     ),
                   ),
                   child: SafeArea(
@@ -591,12 +627,21 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                             children: [
                               TvAction(
                                 label: '退出播放',
+                                radius: 12,
                                 onPressed: widget.onExit,
-                                child: const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: Icon(
-                                    Icons.arrow_back,
-                                    color: Color(0xFFF3F4F6),
+                                child: Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC141822),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: _obsidianHairline,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_back_rounded,
+                                    color: Color(0xFFF3F5F8),
+                                    size: 22,
                                   ),
                                 ),
                               ),
@@ -607,234 +652,327 @@ class _TvPlaybackControlsState extends State<TvPlaybackControls> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: Color(0xFFF3F4F6),
+                                    color: Color(0xFFF3F5F8),
                                     fontSize: 22,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
                                   ),
                                 ),
                               ),
                             ],
                           ),
                           const Spacer(),
-                          if (widget.isLive)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _darkroomSurface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: _darkroomHairline),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.circle,
-                                    size: 10,
-                                    color: Color(0xFF4ADE80),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  const Text(
-                                    '直播中',
-                                    style: TextStyle(
-                                      color: Color(0xFFF3F4F6),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  if (widget.liveSubtitle != null &&
-                                      widget.liveSubtitle!.isNotEmpty) ...[
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        widget.liveSubtitle!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Color(0xFFA1A7B3),
-                                        ),
-                                      ),
-                                    ),
-                                  ] else
-                                    const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  _obsidianSurfaceTop,
+                                  _obsidianSurfaceBottom,
                                 ],
                               ),
-                            )
-                          else
-                            Focus(
-                              focusNode: _progressFocus,
-                              onKeyEvent: _handleProgress,
-                              onFocusChange: (value) {
-                                setState(() => _progressFocused = value);
-                                _syncAutoHideTimer();
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 100),
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: _darkroomSurface,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: _progressFocused
-                                        ? kTvFocusRingColor
-                                        : _darkroomHairline,
-                                    width: _progressFocused
-                                        ? kTvFocusBorderWidth
-                                        : 1,
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Row(
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: _obsidianHairline,
+                                width: 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (widget.isLive)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0x801A202D),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: _obsidianHairline,
+                                      ),
+                                    ),
+                                    child: Row(
                                       children: [
-                                        Text(
-                                          '${_time(position)} / ${_time(widget.duration)}',
-                                          style: const TextStyle(
-                                            color: Color(0xFFF3F4F6),
-                                            fontWeight: FontWeight.w600,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures(),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0x2634D399),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            border: Border.all(
+                                              color: const Color(0x6634D399),
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.circle,
+                                                size: 9,
+                                                color: _liveEmerald,
+                                              ),
+                                              SizedBox(width: 6),
+                                              Text(
+                                                '直播中',
+                                                style: TextStyle(
+                                                  color: Color(0xFFF3F5F8),
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
                                             ],
                                           ),
                                         ),
-                                        const Spacer(),
-                                        const Text(
-                                          '左右 ±10s · 长按 ±30s',
-                                          style: TextStyle(
-                                            color: Color(0xFFA1A7B3),
+                                        if (widget.liveSubtitle != null &&
+                                            widget
+                                                .liveSubtitle!
+                                                .isNotEmpty) ...[
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              widget.liveSubtitle!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Color(0xFFB5BECE),
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                        ] else
+                                          const Spacer(),
                                       ],
                                     ),
-                                    const SizedBox(height: 10),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(3),
-                                      child: LinearProgressIndicator(
-                                        value: fraction,
-                                        minHeight: 5,
-                                        color: _tungstenAccent,
-                                        backgroundColor: const Color(0x33FFFFFF),
+                                  )
+                                else
+                                  Focus(
+                                    focusNode: _progressFocus,
+                                    onKeyEvent: _handleProgress,
+                                    onFocusChange: (value) {
+                                      setState(() => _progressFocused = value);
+                                      _syncAutoHideTimer();
+                                    },
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 110,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _progressFocused
+                                            ? const Color(0x24F3C66F)
+                                            : const Color(0x73191E2A),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: _progressFocused
+                                              ? Colors.transparent
+                                              : _obsidianHairline,
+                                        ),
+                                      ),
+                                      foregroundDecoration:
+                                          buildTvFocusForegroundDecoration(
+                                            focused: _progressFocused,
+                                            radius: 12,
+                                          ),
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Text(
+                                                '${_time(position)} / ${_time(widget.duration)}',
+                                                style: const TextStyle(
+                                                  color: Color(0xFFF3F5F8),
+                                                  fontWeight: FontWeight.w700,
+                                                  fontFeatures: [
+                                                    FontFeature
+                                                        .tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              const Text(
+                                                '左右 ±10s · 长按 ±30s',
+                                                style: TextStyle(
+                                                  color: Color(0xFF9CA5B5),
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            child: LinearProgressIndicator(
+                                              value: fraction,
+                                              minHeight: _progressFocused
+                                                  ? 7
+                                                  : 5,
+                                              color: _amberAccent,
+                                              backgroundColor: const Color(
+                                                0x2EFFFFFF,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 16,
-                            runSpacing: 12,
-                            children: [
-                              TvAction(
-                                focusNode: _playFocus,
-                                label: widget.playing ? '暂停' : '播放',
-                                onPressed: widget.loading
-                                    ? (widget.playing ? widget.onPause : null)
-                                    : () {
-                                        _syncAutoHideTimer();
-                                        return widget.onToggle();
-                                      },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 22,
-                                    vertical: 12,
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        widget.playing
-                                            ? Icons.pause
-                                            : Icons.play_arrow,
-                                        color: const Color(0xFFF3F4F6),
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 14,
+                                  runSpacing: 10,
+                                  children: [
+                                    TvAction(
+                                      focusNode: _playFocus,
+                                      radius: 12,
+                                      label: widget.playing ? '暂停' : '播放',
+                                      onPressed: widget.loading
+                                          ? (widget.playing
+                                                ? widget.onPause
+                                                : null)
+                                          : () {
+                                              _syncAutoHideTimer();
+                                              return widget.onToggle();
+                                            },
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: const Color(0x2EE5B45B),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0x73E5B45B),
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 22,
+                                            vertical: 11,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                widget.playing
+                                                    ? Icons.pause_rounded
+                                                    : Icons.play_arrow_rounded,
+                                                color: _amberAccent,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                widget.loading
+                                                    ? '加载中'
+                                                    : widget.playing
+                                                    ? '暂停'
+                                                    : '播放',
+                                                style: const TextStyle(
+                                                  color: Color(0xFFF3F5F8),
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        widget.loading
-                                            ? '加载中'
-                                            : widget.playing
-                                            ? '暂停'
-                                            : '播放',
-                                        style: const TextStyle(
-                                          color: Color(0xFFF3F4F6),
+                                    ),
+                                    if (widget.isLive &&
+                                        widget.onReload != null)
+                                      OutlinedButton(
+                                        style: controlButtonStyle,
+                                        onPressed: widget.loading
+                                            ? null
+                                            : widget.onReload,
+                                        child: const Text('刷新信号'),
+                                      ),
+                                    if (widget.onEpisodeSelected != null &&
+                                        widget.roads.isNotEmpty) ...[
+                                      OutlinedButton(
+                                        style: controlButtonStyle,
+                                        onPressed:
+                                            widget.loading ||
+                                                widget.episodeIndex == 0
+                                            ? null
+                                            : () => _stepEpisode(-1),
+                                        child: Text(
+                                          widget.isLive ? '上一台' : '上一集',
+                                        ),
+                                      ),
+                                      OutlinedButton(
+                                        style: controlButtonStyle,
+                                        onPressed:
+                                            widget.loading ||
+                                                widget.episodeIndex + 1 >=
+                                                    widget
+                                                        .roads[widget.roadIndex]
+                                                        .episodes
+                                                        .length
+                                            ? null
+                                            : () => _stepEpisode(1),
+                                        child: Text(
+                                          widget.isLive ? '下一台' : '下一集',
+                                        ),
+                                      ),
+                                      OutlinedButton(
+                                        style: controlButtonStyle,
+                                        onPressed: widget.loading
+                                            ? null
+                                            : _selectEpisode,
+                                        child: Text(
+                                          widget.isLive ? '频道列表' : '线路 / 选集',
                                         ),
                                       ),
                                     ],
-                                  ),
+                                    if (!widget.isLive)
+                                      TvSelect<double>(
+                                        label: '速度',
+                                        value: widget.rate,
+                                        options: const [
+                                          (0.75, '0.75x'),
+                                          (1.0, '1.0x'),
+                                          (1.25, '1.25x'),
+                                          (1.5, '1.5x'),
+                                          (2.0, '2.0x'),
+                                        ],
+                                        onChanged: widget.loading
+                                            ? null
+                                            : (value) {
+                                                _syncAutoHideTimer();
+                                                unawaited(widget.onRate(value));
+                                              },
+                                      ),
+                                    ...widget.extraActions,
+                                  ],
                                 ),
-                              ),
-                              if (widget.isLive && widget.onReload != null)
-                                OutlinedButton(
-                                  onPressed: widget.loading
-                                      ? null
-                                      : widget.onReload,
-                                  child: const Text('刷新信号'),
-                                ),
-                              if (widget.onEpisodeSelected != null &&
-                                  widget.roads.isNotEmpty) ...[
-                                OutlinedButton(
-                                  onPressed:
-                                      widget.loading || widget.episodeIndex == 0
-                                      ? null
-                                      : () => _stepEpisode(-1),
-                                  child: Text(widget.isLive ? '上一台' : '上一集'),
-                                ),
-                                OutlinedButton(
-                                  onPressed:
-                                      widget.loading ||
-                                          widget.episodeIndex + 1 >=
-                                              widget
-                                                  .roads[widget.roadIndex]
-                                                  .episodes
-                                                  .length
-                                      ? null
-                                      : () => _stepEpisode(1),
-                                  child: Text(widget.isLive ? '下一台' : '下一集'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: widget.loading
-                                      ? null
-                                      : _selectEpisode,
-                                  child: Text(
-                                    widget.isLive ? '频道列表' : '线路 / 选集',
+                                const SizedBox(height: 10),
+                                Text(
+                                  widget.isLive
+                                      ? (widget.onQuickOpenDrawer != null
+                                            ? '无操作 5 秒隐藏 · 上下键换台 · 左右键切线路 · 返回先收起再退出'
+                                            : '无操作 5 秒隐藏 · 上下键换台 · 确认执行操作 · 返回先收起再退出')
+                                      : (widget.onQuickOpenDrawer != null
+                                            ? '无操作 5 秒隐藏 · 左右免唤起快进 · 上键直达片源抽屉 · 返回先收起再退出'
+                                            : '无操作 5 秒隐藏 · 左右免唤起快进 · 确认执行操作 · 返回先收起再退出'),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFF9CA5B5),
+                                    fontSize: 12.5,
                                   ),
                                 ),
                               ],
-                              if (!widget.isLive)
-                                TvSelect<double>(
-                                  label: '速度',
-                                  value: widget.rate,
-                                  options: const [
-                                    (0.75, '0.75x'),
-                                    (1.0, '1.0x'),
-                                    (1.25, '1.25x'),
-                                    (1.5, '1.5x'),
-                                    (2.0, '2.0x'),
-                                  ],
-                                  onChanged: widget.loading
-                                      ? null
-                                      : (value) {
-                                          _syncAutoHideTimer();
-                                          unawaited(widget.onRate(value));
-                                        },
-                                ),
-                              ...widget.extraActions,
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            widget.isLive
-                                ? (widget.onQuickOpenDrawer != null
-                                      ? '无操作 5 秒隐藏 · 上下键换台 · 左右键切线路 · 返回先收起再退出'
-                                      : '无操作 5 秒隐藏 · 上下键换台 · 确认执行操作 · 返回先收起再退出')
-                                : (widget.onQuickOpenDrawer != null
-                                      ? '无操作 5 秒隐藏 · 左右免唤起快进 · 上键直达片源抽屉 · 返回先收起再退出'
-                                      : '无操作 5 秒隐藏 · 左右免唤起快进 · 确认执行操作 · 返回先收起再退出'),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFFA1A7B3),
-                              fontSize: 13,
                             ),
                           ),
                         ],
@@ -868,57 +1006,102 @@ class _TvEpisodePicker extends StatefulWidget {
 class _TvEpisodePickerState extends State<_TvEpisodePicker> {
   late int _road = widget.road;
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.isLive ? '分组与频道选择' : '播放线路与选集'),
-    content: SizedBox(
-      width: 720,
-      height: 360,
-      child: Column(
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return AlertDialog(
+      title: Row(
         children: [
-          TvSelect<int>(
-            label: widget.isLive ? '分组' : '线路',
-            value: _road,
-            autofocus: true,
-            options: [
-              for (var index = 0; index < widget.roads.length; index++)
-                (index, widget.roads[index].name),
-            ],
-            onChanged: (value) => setState(() => _road = value),
-          ),
-          const SizedBox(height: 16),
-          Expanded(
-            child: GridView.builder(
-              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 170,
-                mainAxisExtent: 58,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-              ),
-              itemCount: widget.roads[_road].episodes.length,
-              itemBuilder: (context, index) => TvAction(
-                label: widget.roads[_road].episodes[index],
-                selected: _road == widget.road && index == widget.episode,
-                onPressed: () => Navigator.of(context).pop((_road, index)),
-                child: Center(
-                  child: Text(
-                    widget.roads[_road].episodes[index],
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
+          Container(
+            width: 4,
+            height: 18,
+            decoration: BoxDecoration(
+              color: tokens.accent,
+              borderRadius: BorderRadius.circular(2),
             ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(widget.isLive ? '分组与频道选择' : '播放线路与选集'),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('关闭'),
+      content: SizedBox(
+        width: 720,
+        height: 360,
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TvSelect<int>(
+                label: widget.isLive ? '分组' : '线路',
+                value: _road,
+                autofocus: true,
+                options: [
+                  for (var index = 0; index < widget.roads.length; index++)
+                    (index, widget.roads[index].name),
+                ],
+                onChanged: (value) => setState(() => _road = value),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: GridView.builder(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 170,
+                  mainAxisExtent: 58,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                ),
+                itemCount: widget.roads[_road].episodes.length,
+                itemBuilder: (context, index) {
+                  final isCurrent =
+                      _road == widget.road && index == widget.episode;
+                  return TvAction(
+                    radius: 12,
+                    label: widget.roads[_road].episodes[index],
+                    selected: isCurrent,
+                    onPressed: () => Navigator.of(context).pop((_road, index)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: isCurrent
+                            ? tokens.accentSoft
+                            : tokens.surface2,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isCurrent
+                              ? tokens.accentBorder
+                              : tokens.hairline,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        widget.roads[_road].episodes[index],
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: isCurrent ? tokens.accent : tokens.textPrimary,
+                          fontWeight: isCurrent
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    );
+  }
 }

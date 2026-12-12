@@ -612,7 +612,7 @@ void main() {
 
       expect(
         darkTheme.extension<KazumiThemeTokens>()!.canvas,
-        const Color(0xFF0B0C0E),
+        const Color(0xFF080A0F),
       );
       expect(
         oledTheme.extension<KazumiThemeTokens>()!.canvas,

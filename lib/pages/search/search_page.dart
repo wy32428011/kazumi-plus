@@ -17,6 +17,7 @@ import 'package:kazumi/pages/search/search_controller.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/utils/date_time.dart';
 import 'package:kazumi/utils/search_parser.dart';
@@ -144,36 +145,47 @@ class _SearchPageState extends State<SearchPage> {
         onSubmitted: _submit,
       );
     }
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _input,
       builder: (context, value, child) => SearchBar(
         controller: _input,
         focusNode: _inputFocus,
-        hintText: '搜索番剧名称',
+        hintText: '搜索番剧名称、标签或季度…',
         textInputAction: TextInputAction.search,
-        constraints: const BoxConstraints(minHeight: 64),
+        constraints: const BoxConstraints(minHeight: 56),
         elevation: const WidgetStatePropertyAll(0),
-        backgroundColor: WidgetStatePropertyAll(colors.surfaceContainerHigh),
+        backgroundColor: WidgetStatePropertyAll(tokens.surface1),
+        side: WidgetStateProperty.resolveWith(
+          (states) => BorderSide(
+            color: states.contains(WidgetState.focused)
+                ? tokens.accent.withValues(alpha: 0.72)
+                : tokens.hairline,
+            width: states.contains(WidgetState.focused) ? 1.4 : 1.0,
+          ),
+        ),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        ),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 8),
+          EdgeInsets.symmetric(horizontal: 10),
         ),
         leading: IconButton(
           tooltip: '搜索',
           onPressed: () => _submit(_input.text),
-          icon: const Icon(Icons.search_rounded),
+          icon: Icon(Icons.search_rounded, color: tokens.accent),
         ),
         trailing: [
           if (value.text.isNotEmpty || _hasSearched)
             IconButton(
               tooltip: '清空搜索',
               onPressed: _clearSearch,
-              icon: const Icon(Icons.close_rounded),
+              icon: Icon(Icons.close_rounded, color: tokens.textSecondary),
             ),
           IconButton(
             tooltip: '以图搜番',
             onPressed: _imageSearch,
-            icon: const Icon(Icons.image_search_rounded),
+            icon: Icon(Icons.image_search_rounded, color: tokens.accent),
           ),
         ],
         onSubmitted: _submit,
@@ -183,33 +195,101 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _header() => Padding(
     key: _searchHeaderKey,
-    padding: EdgeInsets.only(top: _hasSearched ? 8 : 24, bottom: 16),
+    padding: EdgeInsets.only(top: _hasSearched ? 8 : 18, bottom: 16),
     child: _searchField(),
   );
 
   Widget _discovery() {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Material(
-          type: MaterialType.transparency,
-          child: ListTile(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 4,
-            ),
-            leading: const Icon(Icons.tune_rounded),
-            title: const Text('按条件查找'),
-            subtitle: const Text('题材、放送时间与评分'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _showFilters,
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final twoCols = constraints.maxWidth >= 520;
+            final filterCard = _buildDiscoveryActionCard(
+              tokens,
+              icon: Icons.tune_rounded,
+              title: '按条件筛选',
+              subtitle: '组合题材、放送季度与评分',
+              onTap: _showFilters,
+            );
+            final imageCard = _buildDiscoveryActionCard(
+              tokens,
+              icon: Icons.image_search_rounded,
+              title: '以图搜番',
+              subtitle: '用动画正片截图定位番名与集数',
+              onTap: _imageSearch,
+            );
+            if (twoCols) {
+              return Row(
+                children: [
+                  Expanded(child: filterCard),
+                  const SizedBox(width: 12),
+                  Expanded(child: imageCard),
+                ],
+              );
+            }
+            return Column(
+              children: [
+                filterCard,
+                const SizedBox(height: 10),
+                imageCard,
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
+        // 热门题材胶囊流
+        Row(
+          children: [
+            Container(
+              width: 3,
+              height: 15,
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '热门题材探索',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final tag in defaultAnimeTags.take(10))
+              TvFocusFrame(
+                radius: 20,
+                child: ActionChip(
+                  shape: const StadiumBorder(),
+                  backgroundColor: tokens.surface1,
+                  side: BorderSide(color: tokens.hairline),
+                  label: Text(
+                    tag,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onPressed: () => _applyFilters(
+                    SearchFilterState(tags: [tag]),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 26),
         Observer(
           builder: (_) {
             final histories = _controller.searchHistories.toList();
@@ -217,78 +297,175 @@ class _SearchPageState extends State<SearchPage> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, right: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '最近搜索',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
+                Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 15,
+                      decoration: BoxDecoration(
+                        color: tokens.accent,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      if (_managingHistory)
-                        TextButton(
-                          onPressed: () async {
-                            await _controller.clearSearchHistory();
-                            if (mounted) {
-                              setState(() => _managingHistory = false);
-                            }
-                          },
-                          child: const Text('清空'),
-                        ),
-                      TextButton(
-                        onPressed: () => setState(
-                          () => _managingHistory = !_managingHistory,
-                        ),
-                        child: Text(_managingHistory ? '完成' : '管理'),
-                      ),
-                    ],
-                  ),
-                ),
-                for (final history in histories.take(10))
-                  Material(
-                    type: MaterialType.transparency,
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      leading: Icon(
-                        Icons.history_rounded,
-                        color: theme.colorScheme.onSurfaceVariant,
-                        size: 22,
-                      ),
-                      title: Text(
-                        _readableQuery(history.keyword),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: _managingHistory
-                          ? IconButton(
-                              tooltip: '删除这条搜索记录',
-                              onPressed: () =>
-                                  _controller.deleteSearchHistory(history),
-                              icon: const Icon(Icons.close_rounded, size: 20),
-                            )
-                          : Icon(
-                              Icons.north_west_rounded,
-                              size: 18,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                      onTap: () => _submit(history.keyword),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '最近搜索',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (_managingHistory)
+                      TextButton(
+                        onPressed: () async {
+                          await _controller.clearSearchHistory();
+                          if (mounted) {
+                            setState(() => _managingHistory = false);
+                          }
+                        },
+                        child: const Text('清空'),
+                      ),
+                    TextButton(
+                      onPressed: () => setState(
+                        () => _managingHistory = !_managingHistory,
+                      ),
+                      child: Text(_managingHistory ? '完成' : '管理'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final history in histories.take(12))
+                      _managingHistory
+                          ? InputChip(
+                              shape: const StadiumBorder(),
+                              backgroundColor: tokens.surface2,
+                              side: BorderSide(color: tokens.hairline),
+                              label: Text(
+                                _readableQuery(history.keyword),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: tokens.textPrimary,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              deleteIconColor: tokens.danger,
+                              deleteButtonTooltipMessage: '删除这条搜索记录',
+                              onDeleted: () =>
+                                  _controller.deleteSearchHistory(history),
+                              onPressed: () => _submit(history.keyword),
+                            )
+                          : TvFocusFrame(
+                              radius: 20,
+                              child: ActionChip(
+                                shape: const StadiumBorder(),
+                                backgroundColor: tokens.surface1,
+                                side: BorderSide(color: tokens.hairline),
+                                avatar: Icon(
+                                  Icons.history_rounded,
+                                  size: 15,
+                                  color: tokens.textMuted,
+                                ),
+                                label: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 220,
+                                  ),
+                                  child: Text(
+                                    _readableQuery(history.keyword),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: tokens.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                onPressed: () => _submit(history.keyword),
+                              ),
+                            ),
+                  ],
+                ),
               ],
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildDiscoveryActionCard(
+    KazumiThemeTokens tokens, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return TvFocusFrame(
+      radius: 16,
+      child: Material(
+        color: tokens.surface1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: tokens.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: tokens.accentSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(icon, size: 20, color: tokens.accent),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: tokens.textMuted,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -432,7 +609,9 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: const SysAppBar(
         backgroundColor: Colors.transparent,
         title: Text('番剧搜索'),

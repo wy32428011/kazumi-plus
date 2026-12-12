@@ -16,6 +16,7 @@ import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/request/config/api_endpoints.dart';
 import 'package:kazumi/services/plugin/api_rule_engine.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 abstract final class _RuleEditorText {
   static const pageTitle = '规则编辑器';
@@ -467,7 +468,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return SettingsDetailScaffold(
       title: const Text(_RuleEditorText.pageTitle),
       body: SafeArea(
@@ -475,10 +476,10 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
         bottom: false,
         child: SingleChildScrollView(
           controller: _formScroll,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
+              constraints: const BoxConstraints(maxWidth: 920),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -489,22 +490,26 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
                     description: '配置来源的搜索、选集与频道资料。',
                     icon: Icons.edit_note_rounded,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                   if (_editorError != null) ...[
                     Semantics(
                       liveRegion: true,
                       child: Container(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                            color: colors.errorContainer,
-                            borderRadius: BorderRadius.circular(20),
+                          color: tokens.danger.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: tokens.danger.withValues(alpha: 0.45),
+                          ),
                         ),
-                        child: Text(_editorError!,
-                            style: TextStyle(color: colors.onErrorContainer),
+                        child: Text(
+                          _editorError!,
+                          style: TextStyle(color: tokens.danger, fontSize: 13),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                   ],
                   EditorChoiceGroup<int>(
                     value: _section,
@@ -517,7 +522,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
                     ],
                     onChanged: (value) => setState(() => _section = value),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   _buildCurrentSection(),
                 ],
               ),
@@ -525,42 +530,54 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
           ),
         ),
       ),
-      bottomNavigationBar: Material(
-        color: colors.surfaceContainerLow,
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: tokens.surface1,
+          border: Border(top: BorderSide(color: tokens.hairline)),
+        ),
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: Align(
               heightFactor: 1,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: Row(children: [
-                  Expanded(
-                      child: FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 48),
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 46),
+                          foregroundColor: tokens.textPrimary,
+                          side: BorderSide(color: tokens.hairline),
                         ),
-                          onPressed: _saving ? null : _testRule,
-                          icon: const Icon(Icons.science_outlined),
-                          label: Text(
-                              MediaQuery.textScalerOf(context).scale(14) > 20
-                                  ? '测试'
-                                  : _RuleEditorText.testRule,
+                        onPressed: _saving ? null : _testRule,
+                        icon: Icon(
+                          Icons.science_outlined,
+                          size: 18,
+                          color: tokens.accent,
+                        ),
+                        label: Text(
+                          MediaQuery.textScalerOf(context).scale(14) > 20
+                              ? '测试'
+                              : _RuleEditorText.testRule,
                         ),
                       ),
                     ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                    const SizedBox(width: 12),
+                    Expanded(
                       child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 48),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: tokens.accent,
+                          foregroundColor: tokens.onAccent,
+                          minimumSize: const Size(0, 46),
                         ),
-                          onPressed: _saving ? null : _save,
-                          icon: _saving
-                              ? const LoadingIndicator(size: 20)
-                              : const Icon(Icons.check_rounded),
-                          label: Text(_saving ? '保存中' : _RuleEditorText.save),
+                        onPressed: _saving ? null : _save,
+                        icon: _saving
+                            ? const LoadingIndicator(size: 18)
+                            : const Icon(Icons.check_rounded, size: 19),
+                        label: Text(_saving ? '保存中' : _RuleEditorText.save),
                       ),
                     ),
                   ],
@@ -649,54 +666,89 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
     );
   }
 
-  Widget _buildCatalogSection() => RuleSection(
-    title: '内容类型与影视资料',
-    description: '资料规则负责分类、发现、搜索与详情，播放列表继续使用「选集」配置。',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('启用来源'),
-          subtitle: const Text('关闭后保留规则与收藏，启动或更新不会自动恢复。'),
-          value: _enabled,
-          onChanged: (value) => setState(() => _enabled = value),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final kind in MediaKind.ruleSupportedValues)
-              FilterChip(
-                label: Text(kind.label),
-                selected: _supportedMediaTypes.contains(kind.name),
-                onSelected: (value) => setState(() {
-                  if (value) {
-                    _supportedMediaTypes.add(kind.name);
-                  } else {
-                    _supportedMediaTypes.remove(kind.name);
-                  }
-                }),
+  Widget _buildCatalogSection() {
+    final tokens = KazumiThemeTokens.of(context);
+    return RuleSection(
+      title: '内容类型与影视资料',
+      description: '资料规则负责分类、发现、搜索与详情，播放列表继续使用「选集」配置。',
+      icon: Icons.layers_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('启用来源'),
+            subtitle: const Text('关闭后保留规则与收藏，启动或更新不会自动恢复。'),
+            value: _enabled,
+            onChanged: (value) => setState(() => _enabled = value),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final kind in MediaKind.ruleSupportedValues)
+                FilterChip(
+                  label: Text(kind.label),
+                  selected: _supportedMediaTypes.contains(kind.name),
+                  showCheckmark: false,
+                  backgroundColor: tokens.surface2,
+                  selectedColor: tokens.accentSoft,
+                  side: BorderSide(
+                    color: _supportedMediaTypes.contains(kind.name)
+                        ? tokens.accent.withValues(alpha: 0.6)
+                        : tokens.hairline,
+                  ),
+                  labelStyle: TextStyle(
+                    color: _supportedMediaTypes.contains(kind.name)
+                        ? tokens.accent
+                        : tokens.textSecondary,
+                    fontWeight: _supportedMediaTypes.contains(kind.name)
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                  onSelected: (value) => setState(() {
+                    if (value) {
+                      _supportedMediaTypes.add(kind.name);
+                    } else {
+                      _supportedMediaTypes.remove(kind.name);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: tokens.surface2,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tokens.hairline),
+            ),
+            child: SelectableText(
+              _ruleId.isEmpty
+                  ? '来源编号：保存影视资料规则时自动生成，导出后请保持不变。'
+                  : '来源编号：$_ruleId',
+              style: TextStyle(
+                fontFamily: _ruleId.isEmpty ? null : 'monospace',
+                fontSize: 12.5,
+                color: tokens.textSecondary,
               ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        SelectableText(
-          _ruleId.isEmpty ? '来源编号：保存影视资料规则时自动生成，导出后请保持不变。' : '来源编号：$_ruleId',
-        ),
-        const SizedBox(height: 16),
-        EditorTextField(
-          controller: catalogController,
-          label: '资料配置 JSON（catalog）',
-          maxLines: 20,
-          helper:
-              '留空可保留原动漫规则或极简 XPath 嗅探短剧规则（勾选「红果短剧」后按剧名回源播放）。channels 按 ${MediaKind.ruleSupportedValues.map((kind) => kind.name).join('/')} 区分频道。'
-              '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「魔都短剧」「暴风影视」的配置。',
-        ),
-      ],
-    ),
-  );
+            ),
+          ),
+          const SizedBox(height: 16),
+          EditorTextField(
+            controller: catalogController,
+            label: '资料配置 JSON（catalog）',
+            maxLines: 20,
+            helper:
+                '留空可保留原动漫规则或极简 XPath 嗅探短剧规则（勾选「红果短剧」后按剧名回源播放）。channels 按 ${MediaKind.ruleSupportedValues.map((kind) => kind.name).join('/')} 区分频道。'
+                '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「魔都短剧」「暴风影视」的配置。',
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildAdvancedOptionsCard() {
     return RuleSection(

@@ -8,9 +8,11 @@ import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/plugin/plugin_import_parser.dart';
 import 'package:kazumi/services/plugin/plugin_url_import_service.dart';
-import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/encoding.dart';
 
 enum RuleAddSource { catalog, url, clipboard, file, create }
@@ -19,7 +21,8 @@ Future<RuleAddSource?> showRuleAddDialog(BuildContext context) =>
     KazumiDialog.show<RuleAddSource>(
       context: context,
       builder: (context) {
-        final colors = Theme.of(context).colorScheme;
+        final tokens = KazumiThemeTokens.of(context);
+        final textTheme = Theme.of(context).textTheme;
         return _RuleDialog(
           title: '添加规则',
           icon: Icons.add_circle_outline_rounded,
@@ -27,8 +30,13 @@ Future<RuleAddSource?> showRuleAddDialog(BuildContext context) =>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('选择一种方式，添加新的播放来源。'),
-              const SizedBox(height: 20),
+              Text(
+                '选择一种方式，添加新的播放来源。',
+                style: textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
               for (final option in [
                 (
                   RuleAddSource.catalog,
@@ -60,25 +68,65 @@ Future<RuleAddSource?> showRuleAddDialog(BuildContext context) =>
                   ),
               ])
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Material(
-                    color: option.$1 == RuleAddSource.catalog
-                        ? colors.secondaryContainer
-                        : colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(
-                      option.$1 == RuleAddSource.catalog ? 20 : 12,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: ListTile(
-                      minVerticalPadding: 14,
-                      leading: Icon(option.$2, color: colors.onSurfaceVariant),
-                      title: Text(option.$3),
-                      subtitle: Text(option.$4),
-                      trailing: const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 20,
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TvFocusFrame(
+                    radius: 14,
+                    child: Material(
+                      color: option.$1 == RuleAddSource.catalog
+                          ? tokens.accentSoft
+                          : tokens.surface1,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: option.$1 == RuleAddSource.catalog
+                              ? tokens.accent.withValues(alpha: 0.45)
+                              : tokens.hairline,
+                        ),
                       ),
-                      onTap: () => Navigator.of(context).pop(option.$1),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
+                        ),
+                        leading: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: option.$1 == RuleAddSource.catalog
+                                ? tokens.accent.withValues(alpha: 0.18)
+                                : tokens.surface2,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            option.$2,
+                            size: 18,
+                            color: option.$1 == RuleAddSource.catalog
+                                ? tokens.accent
+                                : tokens.textSecondary,
+                          ),
+                        ),
+                        title: Text(
+                          option.$3,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          option.$4,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: tokens.textMuted,
+                        ),
+                        onTap: () => Navigator.of(context).pop(option.$1),
+                      ),
                     ),
                   ),
                 ),
@@ -100,37 +148,47 @@ Future<bool> confirmRuleDeletion(
 ) async =>
     await KazumiDialog.show<bool>(
       context: context,
-      builder: (context) => _RuleDialog(
-        title: names.length == 1 ? '删除这条规则？' : '删除 ${names.length} 条规则？',
-        icon: Icons.delete_outline_rounded,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              names.take(5).join('、') + (names.length > 5 ? ' 等' : ''),
-              style: Theme.of(context).textTheme.titleMedium,
+      builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
+        return _RuleDialog(
+          title: names.length == 1 ? '删除这条规则？' : '删除 ${names.length} 条规则？',
+          icon: Icons.delete_outline_rounded,
+          iconColor: tokens.danger,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                names.take(5).join('、') + (names.length > 5 ? ' 等' : ''),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '删除后，使用这些规则的频道将失去对应片源。你可以稍后重新导入规则。',
+                style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('保留'),
             ),
-            const SizedBox(height: 12),
-            const Text('删除后，使用这些规则的频道将失去对应片源。你可以稍后重新导入规则。'),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.danger,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(84, 42),
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('删除'),
+            ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('保留'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Theme.of(context).colorScheme.onError,
-              minimumSize: const Size(88, 48),
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+        );
+      },
     ) ??
     false;
 
@@ -138,58 +196,76 @@ Future<void> showRuleShareDialog(BuildContext context, Plugin plugin) async {
   final link = jsonToKazumiBase64(jsonEncode(plugin.toJson()));
   await KazumiDialog.show<void>(
     context: context,
-    builder: (context) => _RuleDialog(
-      title: '分享规则',
-      icon: Icons.ios_share_rounded,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(plugin.name, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          const Text('复制规则链接，对方可在「添加规则」中从剪贴板导入。'),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            constraints: const BoxConstraints(maxHeight: 180),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                link,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+    builder: (context) {
+      final tokens = KazumiThemeTokens.of(context);
+      final textTheme = Theme.of(context).textTheme;
+      return _RuleDialog(
+        title: '分享规则',
+        icon: Icons.ios_share_rounded,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              plugin.name,
+              style: textTheme.titleMedium?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              '复制规则链接，对方可在「添加规则」中从剪贴板导入。',
+              style: textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: tokens.surface1,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tokens.hairline),
+              ),
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  link,
+                  style: textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy_rounded, size: 17),
+            label: const Text('复制链接'),
+            onPressed: () async {
+              try {
+                await Clipboard.setData(ClipboardData(text: link));
+                if (!context.mounted) return;
+                KazumiDialog.dismiss(context: context);
+                KazumiDialog.showToast(message: '规则链接已复制');
+              } catch (_) {
+                if (context.mounted) {
+                  KazumiDialog.showToast(
+                    context: context,
+                    message: '复制失败，请重试',
+                  );
+                }
+              }
+            },
           ),
         ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-        FilledButton.icon(
-          icon: const Icon(Icons.copy_rounded, size: 18),
-          label: const Text('复制链接'),
-          onPressed: () async {
-            try {
-              await Clipboard.setData(ClipboardData(text: link));
-              if (!context.mounted) return;
-              KazumiDialog.dismiss(context: context);
-              KazumiDialog.showToast(message: '规则链接已复制');
-            } catch (_) {
-              if (context.mounted) {
-                KazumiDialog.showToast(context: context, message: '复制失败，请重试');
-              }
-            }
-          },
-        ),
-      ],
-    ),
+      );
+    },
   );
 }
 
@@ -274,7 +350,6 @@ class _RuleUrlImportDialogState extends State<_RuleUrlImportDialog> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          // 下载服务已提供安全原因；不显示异常类名、响应原文或网络凭据。
           _error = error is FormatException && error.message.trim().isNotEmpty
               ? error.message
               : '规则下载失败，请检查网络、网址或文件格式后重试。';
@@ -295,7 +370,6 @@ class _RuleUrlImportDialogState extends State<_RuleUrlImportDialog> {
       _error = null;
     });
     try {
-      // 下载预览不会写库，只有用户再次确认后才提交规则。
       await widget.controller.updatePlugins(preview.plugins);
       if (!mounted) return;
       KazumiDialog.dismiss(context: context);
@@ -312,6 +386,7 @@ class _RuleUrlImportDialogState extends State<_RuleUrlImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final preview = _preview;
     return PopScope(
       canPop: !_saving,
@@ -322,8 +397,11 @@ class _RuleUrlImportDialogState extends State<_RuleUrlImportDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('输入 JSON 或规则分享文本的网址，下载后预览确认。同身份规则会被替换。'),
-            const SizedBox(height: 16),
+            Text(
+              '输入 JSON 或规则分享文本的网址，下载后预览确认。同身份规则会被替换。',
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
             TextField(
               controller: _url,
               enabled: !_loading && !_saving,
@@ -341,24 +419,48 @@ class _RuleUrlImportDialogState extends State<_RuleUrlImportDialog> {
               ).copyWith(errorText: _error, errorMaxLines: 4),
             ),
             if (preview != null && preview.plugins.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Text(
-                '可导入 ${preview.plugins.length} 条，重复 ${preview.duplicateCount} 条，失败 ${preview.failureCount} 条',
-              ),
-              const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 160),
-                child: SingleChildScrollView(
-                  child: Text(
-                    preview.plugins.map((plugin) => plugin.name).join('\n'),
-                  ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surface1,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '可导入 ${preview.plugins.length} 条，重复 ${preview.duplicateCount} 条，失败 ${preview.failureCount} 条',
+                      style: TextStyle(
+                        color: tokens.accent,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 140),
+                      child: SingleChildScrollView(
+                        child: Text(
+                          preview.plugins.map((plugin) => plugin.name).join('\n'),
+                          style: TextStyle(
+                            color: tokens.textPrimary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (preview.failureCount > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        preview.failures.join('\n'),
+                        style: TextStyle(color: tokens.danger, fontSize: 12),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (preview.failureCount > 0)
-                Text(
-                  preview.failures.join('\n'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
             ],
           ],
         ),
@@ -435,51 +537,61 @@ class _RuleImportDialogState extends State<_RuleImportDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
-    child: _RuleDialog(
-      title: '导入规则',
-      icon: Icons.content_paste_go_rounded,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('支持多条 kazumi:// 链接、单条 JSON 或 JSON 数组。同名规则会被替换。'),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _text,
-            enabled: !_saving,
-            minLines: 4,
-            maxLines: 8,
-            onChanged: (_) => setState(() => _error = null),
-            decoration:
-                ruleInputDecoration(
-                  context,
-                  label: '规则内容',
-                  hint: '在这里粘贴规则链接或 JSON',
-                ).copyWith(
-                  alignLabelWithHint: true,
-                  errorText: _error,
-                  errorMaxLines: 4,
-                ),
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return PopScope(
+      canPop: !_saving,
+      child: _RuleDialog(
+        title: '导入规则',
+        icon: Icons.content_paste_go_rounded,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '支持多条 kazumi:// 链接、单条 JSON 或 JSON 数组。同名规则会被替换。',
+              style: TextStyle(color: tokens.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _text,
+              enabled: !_saving,
+              minLines: 4,
+              maxLines: 8,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12.5,
+                color: tokens.textPrimary,
+              ),
+              onChanged: (_) => setState(() => _error = null),
+              decoration: ruleInputDecoration(
+                context,
+                label: '规则内容',
+                hint: '在这里粘贴规则链接或 JSON',
+              ).copyWith(
+                alignLabelWithHint: true,
+                errorText: _error,
+                errorMaxLines: 4,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton.icon(
+            onPressed: _saving || _text.text.trim().isEmpty ? null : _import,
+            icon: _saving
+                ? const LoadingIndicator(size: 18)
+                : const Icon(Icons.download_rounded, size: 18),
+            label: Text(_saving ? '正在导入' : '导入规则'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton.icon(
-          onPressed: _saving || _text.text.trim().isEmpty ? null : _import,
-          icon: _saving
-              ? const LoadingIndicator(size: 20)
-              : const Icon(Icons.download_rounded, size: 18),
-          label: Text(_saving ? '正在导入' : '导入规则'),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 class _RuleDialog extends StatelessWidget {
@@ -488,26 +600,50 @@ class _RuleDialog extends StatelessWidget {
     required this.icon,
     required this.content,
     required this.actions,
+    this.iconColor,
   });
 
   final String title;
   final IconData icon;
+  final Color? iconColor;
   final Widget content;
   final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
+    final tint = iconColor ?? tokens.accent;
     return AlertDialog(
-      backgroundColor: colors.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      constraints: const BoxConstraints(maxWidth: 560),
-      insetPadding: const EdgeInsets.all(24),
+      backgroundColor: tokens.surface2,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tokens.hairline),
+      ),
+      constraints: const BoxConstraints(maxWidth: 540),
+      insetPadding: const EdgeInsets.all(20),
       scrollable: true,
-      icon: Icon(icon, color: colors.secondary, size: 32),
-      title: Text(title),
-      content: SizedBox(width: 480, child: content),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+      icon: Center(
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: tint.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: tint, size: 24),
+        ),
+      ),
+      title: Text(
+        title,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          color: tokens.textPrimary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: SizedBox(width: 460, child: content),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       actionsOverflowButtonSpacing: 8,
       actions: actions,
     );

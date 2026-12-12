@@ -13,6 +13,7 @@ import 'package:kazumi/modules/bangumi/bangumi_relation.dart';
 import 'package:kazumi/modules/comments/comment_item.dart';
 import 'package:kazumi/modules/characters/character_item.dart';
 import 'package:kazumi/modules/staff/staff_item.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/utils/device.dart';
 
@@ -76,106 +77,222 @@ class _InfoTabViewState extends State<InfoTabView> {
   bool fullTag = false;
 
   Widget get infoBody {
+    final tokens = KazumiThemeTokens.of(context);
+    final summaryText = widget.bangumiItem.summary.trim();
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         child: SizedBox(
           width: MediaQuery.sizeOf(context).width > maxWidth
               ? maxWidth
               : MediaQuery.sizeOf(context).width - 32,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('简介', style: TextStyle(fontSize: 18)),
-              const SizedBox(height: 8),
-              LayoutBuilder(builder: (context, constraints) {
-                final span = TextSpan(text: widget.bangumiItem.summary);
-                final tp =
-                    TextPainter(text: span, textDirection: TextDirection.ltr);
-                tp.layout(maxWidth: constraints.maxWidth);
-                final numLines = tp.computeLineMetrics().length;
-                if (numLines > 7) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      SizedBox(
-                        height: fullIntro ? null : 120,
-                        width: MediaQuery.sizeOf(context).width > maxWidth
-                            ? maxWidth
-                            : MediaQuery.sizeOf(context).width - 32,
-                        child: SelectableText(
-                          widget.bangumiItem.summary,
-                          textAlign: TextAlign.start,
-                          scrollBehavior: const ScrollBehavior().copyWith(
-                            scrollbars: false,
-                          ),
-                          scrollPhysics: NeverScrollableScrollPhysics(),
-                          selectionHeightStyle: ui.BoxHeightStyle.max,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setState(() {
-                            fullIntro = !fullIntro;
-                          });
-                        },
-                        child: Text(fullIntro ? '加载更少' : '加载更多'),
-                      ),
-                    ],
-                  );
-                } else {
-                  return SelectableText(
-                    widget.bangumiItem.summary,
-                    textAlign: TextAlign.start,
-                    scrollPhysics: NeverScrollableScrollPhysics(),
-                    selectionHeightStyle: ui.BoxHeightStyle.max,
-                  );
-                }
-              }),
-              const SizedBox(height: 16),
-              Text('标签', style: TextStyle(fontSize: 18)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8.0,
-                runSpacing: isDesktop() ? 8 : 0,
-                children: List<Widget>.generate(
-                    fullTag || widget.bangumiItem.tags.length < 13
-                        ? widget.bangumiItem.tags.length
-                        : 13, (int index) {
-                  if (!fullTag && index == 12) {
-                    return ActionChip(
-                      label: Text(
-                        '更多 +',
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.primary),
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          fullTag = !fullTag;
-                        });
-                      },
-                    );
-                  }
-                  return ActionChip(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: tokens.surface1,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text('${widget.bangumiItem.tags[index].name} '),
+                        Container(
+                          width: 3.5,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            color: tokens.accent,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        const SizedBox(width: 9),
                         Text(
-                          '${widget.bangumiItem.tags[index].count}',
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.primary),
+                          '作品简介',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ],
                     ),
-                    onPressed: () {
-                      final tagName = Uri.encodeComponent(
-                          widget.bangumiItem.tags[index].name);
-                      context.pushNamed('/search/$tagName');
-                    },
-                  );
-                }).toList(),
+                    const SizedBox(height: 12),
+                    if (summaryText.isEmpty)
+                      Text(
+                        '暂无作品简介',
+                        style: TextStyle(color: tokens.textMuted),
+                      )
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final style = TextStyle(
+                            color: tokens.textSecondary,
+                            fontSize: 14,
+                            height: 1.62,
+                          );
+                          final span = TextSpan(text: summaryText, style: style);
+                          final tp = TextPainter(
+                            text: span,
+                            textDirection: TextDirection.ltr,
+                          )..layout(maxWidth: constraints.maxWidth);
+                          final numLines = tp.computeLineMetrics().length;
+                          tp.dispose();
+                          if (numLines > 7) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                SizedBox(
+                                  height: fullIntro ? null : 136,
+                                  width: double.infinity,
+                                  child: SelectableText(
+                                    summaryText,
+                                    style: style,
+                                    textAlign: TextAlign.start,
+                                    scrollBehavior: const ScrollBehavior()
+                                        .copyWith(scrollbars: false),
+                                    scrollPhysics:
+                                        const NeverScrollableScrollPhysics(),
+                                    selectionHeightStyle: ui.BoxHeightStyle.max,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                TextButton.icon(
+                                  onPressed: () {
+                                    setState(() {
+                                      fullIntro = !fullIntro;
+                                    });
+                                  },
+                                  icon: Icon(
+                                    fullIntro
+                                        ? Icons.expand_less_rounded
+                                        : Icons.expand_more_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(fullIntro ? '加载更少' : '加载更多'),
+                                ),
+                              ],
+                            );
+                          }
+                          return SelectableText(
+                            summaryText,
+                            style: style,
+                            textAlign: TextAlign.start,
+                            scrollPhysics: const NeverScrollableScrollPhysics(),
+                            selectionHeightStyle: ui.BoxHeightStyle.max,
+                          );
+                        },
+                      ),
+                  ],
+                ),
               ),
+              if (widget.bangumiItem.tags.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: tokens.surface1,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 3.5,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: tokens.accent,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Text(
+                            '热门标签',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8.0,
+                        runSpacing: isDesktop() ? 8.0 : 6.0,
+                        children: List<Widget>.generate(
+                          fullTag || widget.bangumiItem.tags.length < 13
+                              ? widget.bangumiItem.tags.length
+                              : 13,
+                          (int index) {
+                            if (!fullTag && index == 12) {
+                              return ActionChip(
+                                shape: const StadiumBorder(),
+                                backgroundColor: tokens.accentSoft,
+                                side: BorderSide(
+                                  color: tokens.accent.withValues(alpha: 0.45),
+                                ),
+                                label: Text(
+                                  '更多 +',
+                                  style: TextStyle(
+                                    color: tokens.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                onPressed: () {
+                                  setState(() {
+                                    fullTag = !fullTag;
+                                  });
+                                },
+                              );
+                            }
+                            final tag = widget.bangumiItem.tags[index];
+                            return ActionChip(
+                              shape: const StadiumBorder(),
+                              backgroundColor: tokens.surface2,
+                              side: BorderSide(color: tokens.hairline),
+                              label: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    tag.name,
+                                    style: TextStyle(
+                                      color: tokens.textPrimary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '${tag.count}',
+                                    style: TextStyle(
+                                      color: tokens.accent,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              onPressed: () {
+                                final tagName = Uri.encodeComponent(tag.name);
+                                context.pushNamed('/search/$tagName');
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -526,22 +643,22 @@ class _RelatedBangumiCardH extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final textScaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.1);
+    final tokens = KazumiThemeTokens.of(context);
+    final textScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: 1.1);
     final relationLabel = relation.relation.isEmpty ? '关联' : relation.relation;
     final bangumiItem = relation.toBangumiItem();
     final title = bangumiItem.nameCn.isEmpty
         ? bangumiItem.name.trim()
         : bangumiItem.nameCn.trim();
 
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colorScheme.surfaceContainerLow,
+    return Material(
+      color: tokens.surface1,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.hairline),
       ),
       child: InkWell(
         onTap: () {
@@ -552,9 +669,11 @@ class _RelatedBangumiCardH extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final gap = constraints.maxWidth.clamp(0.0, 10.0).toDouble();
-              final maxImageWidth =
-                  (constraints.maxWidth - gap).clamp(0.0, 152.0);
-              final imageWidth = (constraints.maxWidth * 0.42)
+              final maxImageWidth = (constraints.maxWidth - gap).clamp(
+                0.0,
+                152.0,
+              );
+              final imageWidth = (constraints.maxWidth * 0.36)
                   .clamp(0.0, maxImageWidth)
                   .toDouble();
 
@@ -581,20 +700,30 @@ class _RelatedBangumiCardH extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               textScaler: textScaler,
                               style: theme.textTheme.titleSmall?.copyWith(
-                                color: colorScheme.onSurface,
+                                color: tokens.textPrimary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ),
-                        Text(
-                          relationLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textScaler: textScaler,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w600,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: ShapeDecoration(
+                            color: tokens.accentSoft,
+                            shape: const StadiumBorder(),
+                          ),
+                          child: Text(
+                            relationLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textScaler: textScaler,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: tokens.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/widget/error_widget.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class MediaErrorWidget extends StatelessWidget {
   const MediaErrorWidget({
@@ -15,15 +16,9 @@ class MediaErrorWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // Media surfaces stay black regardless of the app theme.
+    // 播放画布始终锁定深邃曜石暗房主题，避免浅色模式下错误叠层刺眼。
     return Theme(
-      data: theme.copyWith(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: theme.colorScheme.primary,
-          brightness: Brightness.dark,
-        ),
-      ),
+      data: buildCinemaDarkTheme(context),
       child: GeneralErrorWidget(
         title: title,
         errMsg: errMsg,

@@ -21,7 +21,7 @@ enum _SportsLiveSection {
   final IconData icon;
 }
 
-/// 体育赛事直播频道大厅：聚合实时比分赛程、全球单场信号流与全品类体育台。
+/// 体育赛事直播频道大厅：专业体育转播中心质感，聚合实时比分记分牌、全球单场信号流与全品类体育台。
 class SportsLiveBrowsePage extends StatefulWidget {
   const SportsLiveBrowsePage({
     super.key,
@@ -52,6 +52,28 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
     super.initState();
     unawaited(_sourceService.ensureReady());
     unawaited(_scheduleService.ensureLoaded());
+  }
+
+  static IconData _iconForSport(SportCategory cat) => switch (cat) {
+    SportCategory.all => Icons.widgets_rounded,
+    SportCategory.football => Icons.sports_soccer_rounded,
+    SportCategory.basketball => Icons.sports_basketball_rounded,
+    SportCategory.motorsport => Icons.sports_motorsports_rounded,
+    SportCategory.tennis => Icons.sports_tennis_rounded,
+    SportCategory.combat => Icons.sports_mma_rounded,
+    SportCategory.cueGolf => Icons.golf_course_rounded,
+    SportCategory.otherSports => Icons.emoji_events_rounded,
+  };
+
+  int? _bestLatencyForEntry(SportsLiveChannelEntry entry) {
+    int? best;
+    for (final line in entry.channel.lines) {
+      final ms = _sourceService.repository.lineLatencyMs(line.url);
+      if (ms != null && ms > 0 && (best == null || ms < best)) {
+        best = ms;
+      }
+    }
+    return best;
   }
 
   void _openChannel(
@@ -85,68 +107,167 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
     }
     showModalBottomSheet<void>(
       context: context,
+      backgroundColor: KazumiThemeTokens.of(context).surface1,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (sheetCtx) {
         final tokens = KazumiThemeTokens.of(sheetCtx);
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '${match.leagueName} · ${match.displayTitle}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: tokens.hairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '已为您匹配 ${candidates.length} 个关联信号（按单场流与常用转播台排序）',
-                  style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.surface2,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.accentSoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              match.leagueName,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '已匹配 ${candidates.length} 路转播信号',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        match.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(sheetCtx).textTheme.titleMedium
+                            ?.copyWith(
+                              color: tokens.textPrimary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 340),
+                  constraints: const BoxConstraints(maxHeight: 330),
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: candidates.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => const SizedBox(height: 7),
                     itemBuilder: (_, idx) {
                       final entry = candidates[idx];
-                      return ListTile(
+                      return Material(
+                        color: tokens.surface2,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           side: BorderSide(color: tokens.hairline),
                         ),
-                        tileColor: tokens.surface1,
-                        leading: Icon(
-                          entry.isEventStream
-                              ? Icons.bolt_rounded
-                              : Icons.live_tv_rounded,
-                          color: tokens.accent,
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: entry.isEventStream
+                                  ? tokens.accentSoft
+                                  : tokens.surface1,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              entry.isEventStream
+                                  ? Icons.bolt_rounded
+                                  : Icons.live_tv_rounded,
+                              color: tokens.accent,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            entry.channel.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${entry.region.label} · ${entry.roleTag} · ${entry.channel.lines.length} 条线路',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.accent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '直连',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.onAccent,
+                              ),
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.of(sheetCtx).pop();
+                            _openChannel(
+                              entry,
+                              candidates,
+                              matchContext: match,
+                            );
+                          },
                         ),
-                        title: Text(
-                          entry.channel.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${entry.region.label} · ${entry.roleTag} · ${entry.channel.lines.length} 条线路',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.play_arrow_rounded),
-                        onTap: () {
-                          Navigator.of(sheetCtx).pop();
-                          _openChannel(
-                            entry,
-                            candidates,
-                            matchContext: match,
-                          );
-                        },
                       );
                     },
                   ),
@@ -213,105 +334,94 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
 
   Widget _buildToolbar(BuildContext context, KazumiThemeTokens tokens) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: tokens.surface2,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: tokens.hairline),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompact = constraints.maxWidth < 620;
+          final segmentedTabs = SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Container(
+              padding: const EdgeInsets.all(3.5),
+              decoration: BoxDecoration(
+                color: tokens.surface1,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: tokens.hairline),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in _SportsLiveSection.values)
+                    _buildSubTab(context, tokens, item),
+                ],
+              ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in _SportsLiveSection.values)
-                  _buildSubTab(context, tokens, item),
-              ],
-            ),
-          ),
-          Row(
+          );
+
+          final actions = Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TvAction(
+              _SportsToolbarAction(
+                tokens: tokens,
+                label: '搜索赛事与频道',
+                text: isCompact ? null : '搜索',
+                icon: Icons.search_rounded,
+                iconColor: tokens.textSecondary,
+                onPressed: () => context.pushNamed('/sports-live/search'),
+              ),
+              const SizedBox(width: 6),
+              _SportsToolbarAction(
+                tokens: tokens,
                 label: '刷新赛事直播',
-                radius: 8,
+                text: '刷新',
+                icon: Icons.refresh_rounded,
+                iconColor: tokens.accent,
+                loading: _isRefreshing,
                 onPressed: _isRefreshing
                     ? null
                     : () => unawaited(_refreshCurrent()),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_isRefreshing)
-                        SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: tokens.accent,
-                          ),
-                        )
-                      else
-                        Icon(
-                          Icons.refresh_rounded,
-                          size: 16,
-                          color: tokens.accent,
-                        ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '刷新',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
-              const SizedBox(width: 8),
-              TvAction(
+              const SizedBox(width: 6),
+              _SportsToolbarAction(
+                tokens: tokens,
                 label: '赛事源管理',
-                radius: 8,
+                text: '赛事源管理',
+                icon: Icons.tune_rounded,
+                iconColor: tokens.textSecondary,
                 onPressed: () => context.pushNamed('/sports-live/sources'),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 16,
-                        color: tokens.textSecondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '赛事源管理',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ],
-          ),
-        ],
+          );
+
+          if (isCompact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                segmentedTabs,
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: actions,
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: segmentedTabs,
+                ),
+              ),
+              const SizedBox(width: 12),
+              actions,
+            ],
+          );
+        },
       ),
     );
   }
@@ -323,15 +433,21 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
   ) {
     final active = _section == item;
     return TvFocusFrame(
-      radius: 7,
+      radius: 999,
       child: Material(
         color: active ? tokens.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active
+                ? tokens.accent.withValues(alpha: 0.55)
+                : Colors.transparent,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => setState(() => _section = item),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -344,7 +460,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
                 Text(
                   item.label,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                     color: active ? tokens.accent : tokens.textSecondary,
                   ),
@@ -359,7 +475,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
 
   Widget _buildCategoryBar(BuildContext context, KazumiThemeTokens tokens) {
     return SizedBox(
-      height: 44,
+      height: 46,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
@@ -368,16 +484,22 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: TvFocusFrame(
-                radius: 8,
+                radius: 999,
                 child: ChoiceChip(
+                  avatar: Icon(
+                    _iconForSport(cat),
+                    size: 14,
+                    color: _category == cat ? tokens.accent : tokens.textMuted,
+                  ),
                   label: Text(cat.label),
                   selected: _category == cat,
                   showCheckmark: false,
+                  shape: const StadiumBorder(),
                   backgroundColor: tokens.surface1,
                   selectedColor: tokens.accentSoft,
                   side: BorderSide(
                     color: _category == cat
-                        ? tokens.accent.withValues(alpha: 0.65)
+                        ? tokens.accent.withValues(alpha: 0.7)
                         : tokens.hairline,
                   ),
                   labelStyle: TextStyle(
@@ -408,12 +530,15 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
       onlyEventStreams: true,
     );
     final channels = _sourceService.filterEntries(category: _category);
+    final liveCount = matches
+        .where((m) => m.status == SportsMatchStatus.live)
+        .length;
 
     if (_sourceService.loading &&
         _scheduleService.loading &&
         matches.isEmpty &&
         channels.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
 
     if (matches.isEmpty && eventStreams.isEmpty && channels.isEmpty) {
@@ -428,58 +553,126 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
       );
     }
 
+    final isTv = PlatformEnvironmentService.isTelevision;
+
     return RefreshIndicator(
+      color: tokens.accent,
       onRefresh: _refreshCurrent,
       child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '实时赛程 ${matches.length} 场 · 单场信号 ${eventStreams.length} 路 · 体育频道 ${channels.length} 个',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.textSecondary,
-                    ),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [tokens.surface2, tokens.surface1],
                   ),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final st in <SportsMatchStatus?>[
-                        null,
-                        SportsMatchStatus.live,
-                        SportsMatchStatus.upcoming,
-                      ])
-                        ChoiceChip(
-                          label: Text(st?.label ?? '全部赛程'),
-                          selected: _matchStatusFilter == st,
-                          showCheckmark: false,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: (_) =>
-                              setState(() => _matchStatusFilter = st),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (liveCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.healthy.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: tokens.healthy.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Text(
+                              '$liveCount 场激战中',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.healthy,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          '赛程 ${matches.length} 场 · 单场流 ${eventStreams.length} 路 · 频道 ${channels.length} 个',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: tokens.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
                         ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final st in <SportsMatchStatus?>[
+                            null,
+                            SportsMatchStatus.live,
+                            SportsMatchStatus.upcoming,
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(st?.label ?? '全部赛程'),
+                                selected: _matchStatusFilter == st,
+                                showCheckmark: false,
+                                shape: const StadiumBorder(),
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: tokens.surface1,
+                                selectedColor: tokens.accentSoft,
+                                side: BorderSide(
+                                  color: _matchStatusFilter == st
+                                      ? tokens.accent.withValues(alpha: 0.65)
+                                      : tokens.hairline,
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: _matchStatusFilter == st
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _matchStatusFilter == st
+                                      ? tokens.accent
+                                      : tokens.textSecondary,
+                                ),
+                                onSelected: (_) =>
+                                    setState(() => _matchStatusFilter = st),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
           if (matches.isNotEmpty) ...[
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  '焦点赛程与实时比分（点击自动匹配信号开播）',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              child: _SectionHeader(
+                tokens: tokens,
+                icon: Icons.scoreboard_rounded,
+                title: '焦点赛程与实时记分牌',
+                subtitle: '点击自动匹配信号直连',
               ),
             ),
             SliverPadding(
@@ -487,11 +680,15 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
               sliver: SliverLayoutBuilder(
                 builder: (context, constraints) {
                   final w = constraints.crossAxisExtent;
-                  final cols = w >= 1120 ? 3 : w >= 680 ? 2 : 1;
+                  final cols = w >= 1120
+                      ? 3
+                      : w >= 680
+                      ? 2
+                      : 1;
                   return SliverGrid(
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: cols,
-                      mainAxisExtent: 108,
+                      mainAxisExtent: isTv ? 138 : 126,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 10,
                     ),
@@ -509,29 +706,19 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
           ],
           if (eventStreams.isNotEmpty) ...[
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  '全球单场实时直播信号 (${eventStreams.length})',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              child: _SectionHeader(
+                tokens: tokens,
+                icon: Icons.bolt_rounded,
+                title: '全球单场实时直播信号 (${eventStreams.length})',
               ),
             ),
             _buildChannelGridSliver(context, tokens, eventStreams),
           ] else if (channels.isNotEmpty) ...[
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  '常用体育转播频道 (${channels.length})',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              child: _SectionHeader(
+                tokens: tokens,
+                icon: Icons.live_tv_rounded,
+                title: '常用体育转播频道 (${channels.length})',
               ),
             ),
             _buildChannelGridSliver(context, tokens, channels),
@@ -566,12 +753,32 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(r?.label ?? '全部地区'),
-                      selected: _regionFilter == r,
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _regionFilter = r),
+                    child: TvFocusFrame(
+                      radius: 999,
+                      child: ChoiceChip(
+                        label: Text(r?.label ?? '全部地区'),
+                        selected: _regionFilter == r,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor: tokens.surface1,
+                        selectedColor: tokens.accentSoft,
+                        side: BorderSide(
+                          color: _regionFilter == r
+                              ? tokens.accent.withValues(alpha: 0.7)
+                              : tokens.hairline,
+                        ),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: _regionFilter == r
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: _regionFilter == r
+                              ? tokens.accent
+                              : tokens.textSecondary,
+                        ),
+                        onSelected: (_) => setState(() => _regionFilter = r),
+                      ),
                     ),
                   ),
               ],
@@ -580,7 +787,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
         ),
         Expanded(
           child: _sourceService.loading && filtered.isEmpty
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(child: CircularProgressIndicator(color: tokens.accent))
               : filtered.isEmpty
               ? _buildEmptyState(
                   context,
@@ -600,6 +807,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
                   },
                 )
               : RefreshIndicator(
+                  color: tokens.accent,
                   onRefresh: () => _sourceService.refreshAll(force: true),
                   child: CustomScrollView(
                     slivers: [
@@ -640,30 +848,20 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
       slivers: [
         if (favs.isNotEmpty) ...[
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: Text(
-                '已收藏体育频道 (${favs.length})',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            child: _SectionHeader(
+              tokens: tokens,
+              icon: Icons.star_rounded,
+              title: '已收藏体育频道 (${favs.length})',
             ),
           ),
           _buildChannelGridSliver(context, tokens, favs),
         ],
         if (recents.isNotEmpty) ...[
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: Text(
-                '最近观看 (${recents.length})',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+            child: _SectionHeader(
+              tokens: tokens,
+              icon: Icons.history_rounded,
+              title: '最近观看 (${recents.length})',
             ),
           ),
           _buildChannelGridSliver(context, tokens, recents),
@@ -691,7 +889,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
           return SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
-              mainAxisExtent: isTv ? 116 : 102,
+              mainAxisExtent: isTv ? 122 : 108,
               crossAxisSpacing: 12,
               mainAxisSpacing: 10,
             ),
@@ -706,6 +904,7 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
               return _SportsChannelCard(
                 entry: item,
                 currentProgram: prog?.title,
+                bestLatencyMs: _bestLatencyForEntry(item),
                 isFavorite: isFav,
                 onTap: () => _openChannel(item, list),
                 onToggleFavorite: () async {
@@ -739,138 +938,407 @@ class _SportsLiveBrowsePageState extends State<SportsLiveBrowsePage> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 42, color: tokens.textMuted),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: tokens.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(retryLabel),
-            ),
-          ],
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: tokens.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 26, color: tokens.accent),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: tokens.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(retryLabel),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _MatchScoreCard extends StatelessWidget {
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.tokens,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+  });
+
+  final KazumiThemeTokens tokens;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: tokens.accent),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          if (subtitle != null)
+            Text(
+              subtitle!,
+              style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SportsToolbarAction extends StatelessWidget {
+  const _SportsToolbarAction({
+    required this.tokens,
+    required this.label,
+    required this.icon,
+    required this.iconColor,
+    required this.onPressed,
+    this.text,
+    this.loading = false,
+  });
+
+  final KazumiThemeTokens tokens;
+  final String label;
+  final String? text;
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    return TvAction(
+      label: label,
+      radius: 999,
+      onPressed: onPressed,
+      child: Material(
+        color: tokens.surface1,
+        shape: StadiumBorder(side: BorderSide(color: tokens.hairline)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          canRequestFocus: !PlatformEnvironmentService.isTelevision,
+          onTap: onPressed,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: text == null ? 9 : 11,
+              vertical: 6.5,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading)
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: tokens.accent,
+                    ),
+                  )
+                else
+                  Icon(icon, size: 15, color: iconColor),
+                if (text != null) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    text!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MatchScoreCard extends StatefulWidget {
   const _MatchScoreCard({required this.match, required this.onTap});
 
   final SportsMatchItem match;
   final VoidCallback onTap;
 
   @override
+  State<_MatchScoreCard> createState() => _MatchScoreCardState();
+}
+
+class _MatchScoreCardState extends State<_MatchScoreCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
+    final match = widget.match;
     final isLive = match.status == SportsMatchStatus.live;
-    final timeStr = match.startTime != null
-        ? '${match.startTime!.month}/${match.startTime!.day} ${match.startTime!.hour.toString().padLeft(2, '0')}:${match.startTime!.minute.toString().padLeft(2, '0')}'
+    final localStart = match.startTime?.toLocal();
+    final timeStr = localStart != null
+        ? '${localStart.month}/${localStart.day} ${localStart.hour.toString().padLeft(2, '0')}:${localStart.minute.toString().padLeft(2, '0')}'
         : '';
+    final hasScore =
+        !match.isSingleHeadline &&
+        match.homeScore.isNotEmpty &&
+        match.awayScore.isNotEmpty &&
+        match.status != SportsMatchStatus.upcoming;
 
-    return TvAction(
-      label: '${match.leagueName} ${match.displayTitle}',
-      radius: 10,
-      onPressed: onTap,
-      child: Material(
-        color: tokens.surface1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: isLive
-                ? tokens.accent.withValues(alpha: 0.7)
-                : tokens.hairline,
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: TvAction(
+        label: '${match.leagueName} ${match.displayTitle}',
+        radius: 14,
+        onPressed: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isLive
+                  ? [
+                      tokens.surface2,
+                      tokens.surface1,
+                    ]
+                  : _hovered
+                  ? [tokens.surface2, tokens.surface1]
+                  : [tokens.surface1, tokens.surface1],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isLive
+                  ? tokens.accent.withValues(alpha: 0.72)
+                  : _hovered
+                  ? tokens.accent.withValues(alpha: 0.45)
+                  : tokens.hairline,
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          canRequestFocus: !PlatformEnvironmentService.isTelevision,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              canRequestFocus: !PlatformEnvironmentService.isTelevision,
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isLive ? tokens.accent : tokens.surface2,
+                            borderRadius: BorderRadius.circular(999),
+                            border: isLive
+                                ? null
+                                : Border.all(color: tokens.hairline),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isLive) ...[
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: tokens.onAccent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Text(
+                                match.status.label,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isLive
+                                      ? tokens.onAccent
+                                      : tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${match.sport.label} · ${match.leagueName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: tokens.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (match.statusDetail.isNotEmpty || timeStr.isNotEmpty)
+                          Text(
+                            match.statusDetail.isNotEmpty
+                                ? match.statusDetail
+                                : timeStr,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: isLive
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: isLive ? tokens.accent : tokens.textMuted,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
+                        horizontal: 10,
+                        vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: isLive ? tokens.accent : tokens.surface2,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        match.status.label,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: isLive ? Colors.black : tokens.textSecondary,
+                        color: tokens.surface2.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: tokens.hairline.withValues(alpha: 0.75),
                         ),
                       ),
+                      alignment: Alignment.center,
+                      child: hasScore
+                          ? Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: match.awayTeam,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  const TextSpan(text: ' '),
+                                  TextSpan(
+                                    text:
+                                        '${match.awayScore} : ${match.homeScore}',
+                                    style: TextStyle(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: isLive
+                                          ? tokens.accent
+                                          : tokens.textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const TextSpan(text: ' '),
+                                  TextSpan(
+                                    text: match.homeTeam,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                            )
+                          : Text(
+                              match.displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${match.sport.label} · ${match.leagueName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
-                          fontWeight: FontWeight.w600,
+                    Row(
+                      children: [
+                        Text(
+                          match.sourceTag == 'cntv' ? '央视节目单' : 'ESPN 实时赛况',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: tokens.textMuted,
+                          ),
                         ),
-                      ),
+                        const Spacer(),
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 13,
+                          color: tokens.accent,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          '信号直连',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.accent,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 14,
+                          color: tokens.accent,
+                        ),
+                      ],
                     ),
-                    if (match.statusDetail.isNotEmpty || timeStr.isNotEmpty)
-                      Text(
-                        match.statusDetail.isNotEmpty
-                            ? match.statusDetail
-                            : timeStr,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isLive ? tokens.accent : tokens.textMuted,
-                        ),
-                      ),
                   ],
                 ),
-                Text(
-                  match.displayTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.play_circle_outline_rounded,
-                      size: 14,
-                      color: tokens.accent,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '点击匹配可用直播信号',
-                      style: TextStyle(fontSize: 11, color: tokens.accent),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -879,119 +1347,251 @@ class _MatchScoreCard extends StatelessWidget {
   }
 }
 
-class _SportsChannelCard extends StatelessWidget {
+class _SportsChannelCard extends StatefulWidget {
   const _SportsChannelCard({
     required this.entry,
     required this.currentProgram,
     required this.isFavorite,
     required this.onTap,
     required this.onToggleFavorite,
+    this.bestLatencyMs,
   });
 
   final SportsLiveChannelEntry entry;
   final String? currentProgram;
+  final int? bestLatencyMs;
   final bool isFavorite;
   final VoidCallback onTap;
   final VoidCallback onToggleFavorite;
 
   @override
+  State<_SportsChannelCard> createState() => _SportsChannelCardState();
+}
+
+class _SportsChannelCardState extends State<_SportsChannelCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
+    final entry = widget.entry;
     final channel = entry.channel;
-    final subLine = (currentProgram != null && currentProgram!.isNotEmpty)
-        ? '正在播出：$currentProgram'
+    final subLine =
+        (widget.currentProgram != null && widget.currentProgram!.isNotEmpty)
+        ? '正在播出：${widget.currentProgram}'
         : entry.roleTag;
+    final latency = widget.bestLatencyMs;
 
-    return TvAction(
-      label: channel.name,
-      radius: 10,
-      onPressed: onTap,
-      child: Material(
-        color: tokens.surface1,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: tokens.hairline),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          canRequestFocus: !PlatformEnvironmentService.isTelevision,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 52,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: tokens.surface2,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: tokens.hairline),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  child: channel.logoUrl.isNotEmpty
-                      ? NetworkImgLayer(
-                          src: channel.logoUrl,
-                          width: 52,
-                          height: 38,
-                          fit: BoxFit.contain,
-                          borderRadius: BorderRadius.zero,
-                        )
-                      : Icon(
-                          entry.isEventStream
-                              ? Icons.bolt_rounded
-                              : Icons.sports_rounded,
-                          color: tokens.accent,
-                          size: 20,
-                        ),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: TvAction(
+        label: channel.name,
+        radius: 14,
+        onPressed: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: _hovered
+                  ? [tokens.surface2, tokens.surface1]
+                  : [tokens.surface1, tokens.surface1],
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _hovered
+                  ? tokens.accent.withValues(alpha: 0.5)
+                  : tokens.hairline,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              canRequestFocus: !PlatformEnvironmentService.isTelevision,
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        channel.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 54,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: entry.isEventStream
+                            ? tokens.accentSoft
+                            : tokens.surface2,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: entry.isEventStream
+                              ? tokens.accent.withValues(alpha: 0.45)
+                              : tokens.hairline,
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.center,
+                      child: channel.logoUrl.isNotEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: NetworkImgLayer(
+                                src: channel.logoUrl,
+                                width: 48,
+                                height: 34,
+                                fit: BoxFit.contain,
+                                borderRadius: BorderRadius.zero,
+                              ),
+                            )
+                          : Icon(
+                              entry.isEventStream
+                                  ? Icons.bolt_rounded
+                                  : Icons.sports_rounded,
+                              color: tokens.accent,
+                              size: 21,
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  channel.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(
+                                        color: tokens.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tokens.accentSoft,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  entry.region.label,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.accent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subLine,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: tokens.textSecondary,
+                                  fontSize: 12,
+                                ),
+                          ),
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              Flexible(
+                                flex: 2,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surface2,
+                                    borderRadius: BorderRadius.circular(5),
+                                    border: Border.all(color: tokens.hairline),
+                                  ),
+                                  child: Text(
+                                    '${channel.lines.length} 条线路',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: tokens.textSecondary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (latency != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${latency}ms',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.healthy,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  entry.category.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: tokens.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${entry.category.label} · ${entry.region.label} · ${channel.lines.length} 条线路',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: tokens.textMuted,
+                    ),
+                    if (!PlatformEnvironmentService.isTelevision) ...[
+                      const SizedBox(width: 4),
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: widget.isFavorite ? '取消收藏' : '收藏',
+                          onPressed: widget.onToggleFavorite,
+                          icon: Icon(
+                            widget.isFavorite
+                                ? Icons.star_rounded
+                                : Icons.star_outline_rounded,
+                            color: widget.isFavorite
+                                ? tokens.accent
+                                : tokens.textMuted,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: isFavorite ? '取消收藏' : '收藏',
-                  onPressed: onToggleFavorite,
-                  icon: Icon(
-                    isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: isFavorite ? tokens.accent : tokens.textMuted,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

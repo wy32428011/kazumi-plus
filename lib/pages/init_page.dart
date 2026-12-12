@@ -49,6 +49,7 @@ class _InitPageState extends State<InitPage> {
   ShaderAssetService get shaderAssetService => widget.shaderAssetService;
   MyController get myController => widget.myController;
   DownloadController get downloadController => widget.downloadController;
+  Timer? _deferredStartupTimer;
 
   @override
   void initState() {
@@ -56,13 +57,70 @@ class _InitPageState extends State<InitPage> {
     unawaited(_initializeApp());
   }
 
+  @override
+  void dispose() {
+    _deferredStartupTimer?.cancel();
+    _deferredStartupTimer = null;
+    super.dispose();
+  }
+
   Future<void> _initializeApp() async {
+    // 第一阶段（首屏极速通道）：仅并行执行决定首屏展示的本地轻量数据迁移与规则清单读取，
+    // 将重 I/O 与网络任务（着色器解压、下载恢复、屏蔽词、WebDAV、Bangumi、更新检测）
+    // 全部移至首屏渲染稳定后的后台错峰队列。
+    await Future.wait([
+      _migrateStorage(),
+      _loadLocalPluginsFast(),
+    ]);
+    await _checkRunningOnX11();
+
+    if (!mounted) {
+      return;
+    }
+
+    final needsOnboarding =
+        SourceMediaLibrary.instance.preference('onboarding.complete') != 'true';
+    if (needsOnboarding) {
+      context.navigate('/onboarding');
+      unawaited(_runDeferredBackgroundTasks(includeUpdateCheck: false));
+      return;
+    }
+
+    _startDefaultPage();
+    unawaited(_runDeferredBackgroundTasks(includeUpdateCheck: true));
+  }
+
+  Future<void> _loadLocalPluginsFast() async {
+    try {
+      await pluginsController.init();
+    } catch (error, stackTrace) {
+      KazumiLogger().e(
+        'Plugin: failed to initialize rules',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _runDeferredBackgroundTasks({
+    required bool includeUpdateCheck,
+  }) async {
+    // 避开首屏路由过渡动画与首帧布局高峰，减少低配 Android TV / iOS 的 CPU 与内存竞争；
+    // 使用可取消 Timer，避免页面提前销毁或 Widget 测试卸载后残留挂起定时器。
+    final delayCompleter = Completer<void>();
+    _deferredStartupTimer?.cancel();
+    _deferredStartupTimer = Timer(const Duration(milliseconds: 500), () {
+      _deferredStartupTimer = null;
+      if (!delayCompleter.isCompleted) {
+        delayCompleter.complete();
+      }
+    });
+    await delayCompleter.future;
+
     widget.danmakuShieldSync.start();
-    _migrateStorage();
-    _loadShaders();
     unawaited(myController.loadShieldList());
-    _webDavInit();
-    _bangumiInit();
+    unawaited(_loadShaders());
+
     try {
       await downloadController.init();
       _setupBackgroundDownloadNavigation();
@@ -70,36 +128,22 @@ class _InitPageState extends State<InitPage> {
       KazumiLogger().e('InitPage: downloadController.init() failed', error: e);
     }
 
-    await _checkRunningOnX11();
-    await _showShortcutDialog();
-    await _pluginInit();
+    unawaited(_webDavInit());
+    unawaited(_bangumiInit());
+    unawaited(_pluginUpdate());
+    unawaited(_showShortcutDialog());
 
-    if (!mounted) {
-      return;
+    if (includeUpdateCheck) {
+      final updateController = myController;
+      unawaited(
+        runStartupUpdateCheck(
+          isEnabled: () => GStorage.getSetting(SettingsKeys.autoUpdate),
+          checkForUpdate: () async {
+            await updateController.checkUpdate(type: 'auto');
+          },
+        ),
+      );
     }
-    // First launch: no installed rules yet, hand over to the onboarding flow.
-    // OnboardingPage takes care of navigating to the default page and
-    // triggering the auto update check afterwards.
-    // 预置影视源不会跳过首次使用流程；内置动漫规则仍由引导安装。
-    if (SourceMediaLibrary.instance.preference('onboarding.complete') !=
-        'true') {
-      context.navigate('/onboarding');
-      return;
-    }
-
-    if (!mounted) {
-      return;
-    }
-    final updateController = myController;
-    unawaited(
-      runStartupUpdateCheck(
-        isEnabled: () => GStorage.getSetting(SettingsKeys.autoUpdate),
-        checkForUpdate: () async {
-          await updateController.checkUpdate(type: 'auto');
-        },
-      ),
-    );
-    _startDefaultPage();
   }
 
   void _setupBackgroundDownloadNavigation() {
@@ -166,11 +210,19 @@ class _InitPageState extends State<InitPage> {
 
   // migrate collect from old version (favorites)
   Future<void> _migrateStorage() async {
-    await collectController.migrateCollect();
+    try {
+      await collectController.migrateCollect();
+    } catch (error, stackTrace) {
+      KazumiLogger().e(
+        'InitPage: failed to migrate legacy collect storage',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _loadShaders() async {
-    await shaderAssetService.copyShadersToExternalDirectory();
+    await shaderAssetService.ensureReady();
   }
 
   Future<void> _webDavInit() async {
@@ -230,8 +282,14 @@ class _InitPageState extends State<InitPage> {
     if (!Platform.isLinux) {
       return;
     }
-    bool isRunningOnX11 = await PlatformEnvironmentService.isRunningOnX11();
-    if (isRunningOnX11) {
+    bool isRunningOnX11 = false;
+    try {
+      isRunningOnX11 = await PlatformEnvironmentService.isRunningOnX11();
+    } catch (error) {
+      KazumiLogger().w('InitPage: X11 check failed', error: error);
+      return;
+    }
+    if (isRunningOnX11 && mounted) {
       await KazumiDialog.show(
         clickMaskDismiss: false,
         builder: (context) {
@@ -299,19 +357,6 @@ class _InitPageState extends State<InitPage> {
     if (create ?? false) {
       final success = await WindowsShortcut.createDesktopShortcut();
       KazumiDialog.showToast(message: success ? '桌面快捷方式已创建' : '桌面快捷方式创建失败');
-    }
-  }
-
-  Future<void> _pluginInit() async {
-    try {
-      await pluginsController.init();
-      unawaited(_pluginUpdate());
-    } catch (error, stackTrace) {
-      KazumiLogger().e(
-        'Plugin: failed to initialize rules',
-        error: error,
-        stackTrace: stackTrace,
-      );
     }
   }
 

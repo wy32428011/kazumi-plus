@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/f1/f1_models.dart';
 import 'package:kazumi/modules/live/live_models.dart';
+import 'package:kazumi/services/storage/disk_payload_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 
 /// F1 频道独立本机持久化存储（不写入点播四表、直播两表、规则管理或动漫 WebDAV 目录）。
@@ -110,8 +111,10 @@ class F1Repository extends ChangeNotifier {
   final Box<String>? _injectedStateBox;
   late Box<String> _sourcesBox;
   late Box<String> _stateBox;
+  DiskPayloadCache? _sourcesPayloads;
 
   bool _initialized = false;
+  Future<void>? _initFuture;
   final _writes = AsyncSerialQueue();
 
   List<LiveSubscription> _subscriptions = [];
@@ -129,14 +132,56 @@ class F1Repository extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
 
+  Future<void> ensureInitialized() => init();
+
+  Future<bool> tryEnsureInitialized() async {
+    if (_initialized) return true;
+    try {
+      await ensureInitialized();
+      return _initialized;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> init({bool forceReinit = false}) async {
     if (_initialized && !forceReinit) return;
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      if (!forceReinit) {
+        await inFlight;
+        return;
+      }
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+    late final Future<void> future;
+    future = _performInit().whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+    _initFuture = future;
+    await future;
+  }
+
+  Future<void> _performInit() async {
     _sourcesBox =
         _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
     _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
+    _sourcesPayloads = DiskPayloadCache.forBox(
+      _sourcesBox,
+      namespace: 'f1_sources',
+    );
+    await _sourcesPayloads!.evacuateLegacyPayloads(
+      prefixes: [_playlistCachePrefix, _scheduleCachePrefix],
+      exactKeys: [_replayCacheKey],
+    );
     _loadSubscriptionsAndSeed();
     _loadState();
     _initialized = true;
+    notifyListeners();
   }
 
   static Future<Box<String>> _openRecoverableBox(String name) async {
@@ -297,26 +342,34 @@ class F1Repository extends ChangeNotifier {
     return list;
   }
 
-  String? cachedPlaylistText(String subscriptionId) =>
-      _sourcesBox.get('$_playlistCachePrefix$subscriptionId');
+  String? cachedPlaylistText(String subscriptionId) {
+    if (!_initialized) return null;
+    return _sourcesPayloads?.readSync('$_playlistCachePrefix$subscriptionId');
+  }
 
   Future<void> savePlaylistCache(String subscriptionId, String rawContent) =>
-      _writes.run(
-        () => _sourcesBox.put(
+      _writes.run(() async {
+        if (!await tryEnsureInitialized()) return;
+        await _sourcesPayloads!.write(
           '$_playlistCachePrefix$subscriptionId',
           rawContent,
-        ),
-      );
+        );
+      });
 
-  String? cachedScheduleJson(int season) =>
-      _sourcesBox.get('$_scheduleCachePrefix$season');
+  String? cachedScheduleJson(int season) {
+    if (!_initialized) return null;
+    return _sourcesPayloads?.readSync('$_scheduleCachePrefix$season');
+  }
 
-  Future<void> saveScheduleCache(int season, String rawJson) => _writes.run(
-    () => _sourcesBox.put('$_scheduleCachePrefix$season', rawJson),
-  );
+  Future<void> saveScheduleCache(int season, String rawJson) =>
+      _writes.run(() async {
+        if (!await tryEnsureInitialized()) return;
+        await _sourcesPayloads!.write('$_scheduleCachePrefix$season', rawJson);
+      });
 
   List<F1ReplayItem> loadCachedReplays() {
-    final raw = _sourcesBox.get(_replayCacheKey);
+    if (!_initialized) return const [];
+    final raw = _sourcesPayloads?.readSync(_replayCacheKey);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -331,12 +384,14 @@ class F1Repository extends ChangeNotifier {
     return const [];
   }
 
-  Future<void> saveCachedReplays(List<F1ReplayItem> items) => _writes.run(
-    () => _sourcesBox.put(
-      _replayCacheKey,
-      jsonEncode([for (final item in items.take(240)) item.toJson()]),
-    ),
-  );
+  Future<void> saveCachedReplays(List<F1ReplayItem> items) =>
+      _writes.run(() async {
+        if (!await tryEnsureInitialized()) return;
+        await _sourcesPayloads!.write(
+          _replayCacheKey,
+          jsonEncode([for (final item in items.take(240)) item.toJson()]),
+        );
+      });
 
   Future<void> _persistSubscriptions() async {
     await _sourcesBox.put(
@@ -345,33 +400,44 @@ class F1Repository extends ChangeNotifier {
     );
   }
 
-  Future<void> upsertSubscription(LiveSubscription subscription) =>
-      _writes.run(() async {
-        final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
-        if (idx >= 0) {
-          _subscriptions[idx] = subscription;
-        } else {
-          _subscriptions.add(subscription);
-        }
-        _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
-        await _persistSubscriptions();
-        notifyListeners();
-      });
-
-  Future<void> setSubscriptionEnabled(String id, bool enabled) async {
-    final idx = _subscriptions.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    await upsertSubscription(_subscriptions[idx].copyWith(enabled: enabled));
+  Future<void> _upsertSubscriptionUnlocked(
+    LiveSubscription subscription,
+  ) async {
+    await ensureInitialized();
+    final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
+    if (idx >= 0) {
+      _subscriptions[idx] = subscription;
+    } else {
+      _subscriptions.add(subscription);
+    }
+    _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
+    await _persistSubscriptions();
+    notifyListeners();
   }
 
+  Future<void> upsertSubscription(LiveSubscription subscription) =>
+      _writes.run(() => _upsertSubscriptionUnlocked(subscription));
+
+  Future<void> setSubscriptionEnabled(String id, bool enabled) =>
+      _writes.run(() async {
+        await ensureInitialized();
+        final idx = _subscriptions.indexWhere((s) => s.id == id);
+        if (idx < 0) return;
+        await _upsertSubscriptionUnlocked(
+          _subscriptions[idx].copyWith(enabled: enabled),
+        );
+      });
+
   Future<void> removeSubscription(String id) => _writes.run(() async {
+    await ensureInitialized();
     _subscriptions.removeWhere((s) => s.id == id);
-    await _sourcesBox.delete('$_playlistCachePrefix$id');
+    await _sourcesPayloads!.delete('$_playlistCachePrefix$id');
     await _persistSubscriptions();
     notifyListeners();
   });
 
   Future<void> toggleLiveFavorite(String channelId) => _writes.run(() async {
+    await ensureInitialized();
     if (!_favoriteLiveIds.add(channelId)) {
       _favoriteLiveIds.remove(channelId);
     }
@@ -383,6 +449,7 @@ class F1Repository extends ChangeNotifier {
   });
 
   Future<void> toggleReplayFavorite(String replayId) => _writes.run(() async {
+    await ensureInitialized();
     if (!_favoriteReplayIds.add(replayId)) {
       _favoriteReplayIds.remove(replayId);
     }
@@ -395,6 +462,7 @@ class F1Repository extends ChangeNotifier {
 
   Future<void> setPinnedLineUrl(String channelId, String? url) =>
       _writes.run(() async {
+        await ensureInitialized();
         if (url == null || url.isEmpty) {
           _pinnedLines.remove(channelId);
         } else {
@@ -405,6 +473,7 @@ class F1Repository extends ChangeNotifier {
       });
 
   Future<void> setBilibiliReplayEnabled(bool enabled) => _writes.run(() async {
+    await ensureInitialized();
     _bilibiliReplayEnabled = enabled;
     await _stateBox.put(
       _bilibiliReplayEnabledKey,
@@ -418,6 +487,7 @@ class F1Repository extends ChangeNotifier {
     required int positionSeconds,
     required int durationSeconds,
   }) => _writes.run(() async {
+    await ensureInitialized();
     final safeDuration = durationSeconds > 0
         ? durationSeconds
         : item.durationSeconds;
@@ -450,6 +520,7 @@ class F1Repository extends ChangeNotifier {
   });
 
   Future<void> removeReplayProgress(String replayId) => _writes.run(() async {
+    await ensureInitialized();
     if (_replayProgress.remove(replayId) == null) return;
     await _stateBox.put(
       _replayProgressKey,

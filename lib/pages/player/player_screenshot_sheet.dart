@@ -14,22 +14,41 @@ import 'package:kazumi/services/player/screenshot_export_service.dart';
 import 'package:kazumi/services/player/screenshot_image_cache.dart';
 import 'package:mobx/mobx.dart' as mobx;
 
+/// 曜石暗房选片台（Obsidian Lightbox）调色板，零 BackdropFilter。
+class _LightboxPalette {
+  static const Color bg = Color(0xFF0E1118);
+  static const Color stage = Color(0xFF06080C);
+  static const Color surface = Color(0xFF151A24);
+  static const Color surfaceElevated = Color(0xFF1C2230);
+  static const Color hairline = Color(0xFF283040);
+  static const Color amber = Color(0xFFE5B45B);
+  static const Color amberSoft = Color(0x28E5B45B);
+  static const Color onAmber = Color(0xFF110E08);
+  static const Color textPrimary = Color(0xFFF4F6FA);
+  static const Color textSecondary = Color(0xFFA2ABB8);
+  static const Color danger = Color(0xFFEF4444);
+}
+
 Future<void> showPlayerScreenshotSheet(
   BuildContext context, {
   required PlayerScreenshotController controller,
 }) => showDialog<void>(
   context: context,
   barrierDismissible: true,
+  barrierColor: Colors.black.withValues(alpha: 0.72),
   builder: (context) => LayoutBuilder(
     builder: (context, constraints) {
       final inset = constraints.maxWidth < 700 || constraints.maxHeight < 500
-          ? 16.0
+          ? 14.0
           : 24.0;
       return Dialog(
         clipBehavior: Clip.antiAlias,
-        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+        backgroundColor: _LightboxPalette.bg,
         insetPadding: EdgeInsets.all(inset),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: _LightboxPalette.hairline),
+        ),
         child: SizedBox(
           width: 1120,
           child: ConstrainedBox(
@@ -227,14 +246,35 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('清空候选截图？'),
-        content: Text('这将丢弃 ${collection.candidates.length} 张未保存的截图，无法恢复。'),
+        backgroundColor: _LightboxPalette.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: _LightboxPalette.hairline),
+        ),
+        title: const Text(
+          '清空候选截图？',
+          style: TextStyle(
+            color: _LightboxPalette.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          '这将丢弃 ${collection.candidates.length} 张未保存的截图，无法恢复。',
+          style: const TextStyle(color: _LightboxPalette.textSecondary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: const Text(
+              '取消',
+              style: TextStyle(color: _LightboxPalette.textSecondary),
+            ),
           ),
-          TextButton(
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _LightboxPalette.danger,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('清空'),
           ),
@@ -265,11 +305,14 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
         child: IconButtonTheme(
           data: const IconButtonThemeData(
             style: ButtonStyle(
-              minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+              minimumSize: WidgetStatePropertyAll(Size(44, 44)),
+              foregroundColor: WidgetStatePropertyAll(
+                _LightboxPalette.textPrimary,
+              ),
             ),
           ),
           child: Material(
-            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            color: _LightboxPalette.bg,
             child: LayoutBuilder(
               builder: (context, constraints) => Observer(
                 builder: (context) {
@@ -279,7 +322,7 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
                       compact &&
                       constraints.maxWidth >= 480 &&
                       constraints.maxWidth > constraints.maxHeight;
-                  final padding = compact || !wide ? 16.0 : 24.0;
+                  final padding = compact || !wide ? 16.0 : 22.0;
                   if (current != null && landscape) {
                     return _landscape(context, constraints);
                   }
@@ -303,48 +346,69 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
                         Padding(
                           padding: EdgeInsets.fromLTRB(
                             padding,
-                            compact ? 8 : 16,
+                            compact ? 8 : 14,
                             padding,
                             0,
                           ),
-                          child: Material(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(20),
-                            clipBehavior: Clip.antiAlias,
-                            child: Column(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    8,
-                                    16,
-                                    0,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          '${current!.episode} · ${current!.timeLabel}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelMedium
-                                              ?.copyWith(
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.onSurfaceVariant,
-                                              ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: _LightboxPalette.surface,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: _LightboxPalette.hairline,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      14,
+                                      6,
+                                      10,
+                                      0,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: _LightboxPalette
+                                                .surfaceElevated,
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            border: Border.all(
+                                              color: _LightboxPalette.hairline,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '${current!.episode} · ${current!.timeLabel}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: _LightboxPalette
+                                                  .textSecondary,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                      _navigation(),
-                                    ],
+                                        const Spacer(),
+                                        _navigation(),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                _thumbnails(compact: compact),
-                              ],
+                                  _thumbnails(compact: compact),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -381,11 +445,16 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
               children: [
                 Expanded(child: Center(child: _preview())),
                 const SizedBox(height: 8),
-                Material(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
-                  clipBehavior: Clip.antiAlias,
-                  child: _thumbnails(compact: true),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _LightboxPalette.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _LightboxPalette.hairline),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: _thumbnails(compact: true),
+                  ),
                 ),
               ],
             ),
@@ -406,14 +475,22 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
                           current!.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall,
+                          style: const TextStyle(
+                            color: _LightboxPalette.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           '${current!.episode} · ${current!.timeLabel}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: const TextStyle(
+                            color: _LightboxPalette.textSecondary,
+                            fontSize: 12,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ],
                     ),
@@ -432,7 +509,16 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
   Widget _preview() => AspectRatio(
     key: _previewKey,
     aspectRatio: _aspectRatio,
-    child: ClipRRect(borderRadius: BorderRadius.circular(16), child: _stage()),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _LightboxPalette.hairline),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: _stage(),
+      ),
+    ),
   );
 
   Widget _navigation() => Row(
@@ -445,7 +531,12 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
       ),
       Text(
         '${_index + 1} / ${collection.candidates.length}',
-        style: Theme.of(context).textTheme.labelMedium,
+        style: const TextStyle(
+          color: _LightboxPalette.textPrimary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       ),
       IconButton(
         tooltip: '下一张',
@@ -466,10 +557,29 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
       padding,
       compact ? 4 : 16,
       math.max(0, padding - 8),
-      compact ? 4 : 16,
+      compact ? 4 : 14,
     ),
     child: Row(
       children: [
+        if (!compact) ...[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: _LightboxPalette.amberSoft,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _LightboxPalette.amber.withValues(alpha: 0.45),
+              ),
+            ),
+            child: const Icon(
+              Icons.photo_library_outlined,
+              size: 18,
+              color: _LightboxPalette.amber,
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,17 +588,20 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
                 '挑选截图',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: compact
-                    ? Theme.of(context).textTheme.titleLarge
-                    : Theme.of(context).textTheme.headlineSmall,
+                style: TextStyle(
+                  color: _LightboxPalette.textPrimary,
+                  fontSize: compact ? 16 : 19,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               if (!compact && current != null)
                 Text(
                   current!.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  style: const TextStyle(
+                    color: _LightboxPalette.textSecondary,
+                    fontSize: 12.5,
                   ),
                 ),
             ],
@@ -538,7 +651,7 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
   );
 
   Widget _stage() => ColoredBox(
-    color: const Color(0xff101114),
+    color: _LightboxPalette.stage,
     child: Stack(
       fit: StackFit.expand,
       children: [
@@ -623,8 +736,18 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
           style: _actionStyle(selected: selected).copyWith(
             backgroundColor: WidgetStatePropertyAll(
               selected
-                  ? Theme.of(context).colorScheme.secondaryContainer
-                  : Theme.of(context).colorScheme.surfaceContainerHighest,
+                  ? _LightboxPalette.amberSoft
+                  : _LightboxPalette.surfaceElevated,
+            ),
+            foregroundColor: WidgetStatePropertyAll(
+              selected ? _LightboxPalette.amber : _LightboxPalette.textPrimary,
+            ),
+            side: WidgetStatePropertyAll(
+              BorderSide(
+                color: selected
+                    ? _LightboxPalette.amber
+                    : _LightboxPalette.hairline,
+              ),
             ),
           ),
           onPressed: collection.saving ? null : _toggle,
@@ -632,9 +755,12 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
             selected
                 ? Icons.check_circle_rounded
                 : Icons.radio_button_unchecked_rounded,
-            size: 20,
+            size: 19,
           ),
-          label: Text(selected ? '已选中' : '选择这张'),
+          label: Text(
+            selected ? '已选中' : '选择这张',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       );
     },
@@ -649,41 +775,60 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
   );
 
   Widget _noticeView() {
-    final colors = Theme.of(context).colorScheme;
     return Semantics(
       key: ValueKey(_notice),
       liveRegion: true,
-      child: Material(
-        color: colors.inverseSurface,
-        elevation: 6,
-        borderRadius: BorderRadius.circular(12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xF2161B26),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _noticeError
+                ? _LightboxPalette.danger.withValues(alpha: 0.6)
+                : _LightboxPalette.amber.withValues(alpha: 0.55),
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x78000000),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
         child: Padding(
-          padding: const EdgeInsets.only(left: 16, top: 4, bottom: 4),
+          padding: const EdgeInsets.only(left: 14, top: 4, bottom: 4, right: 4),
           child: Row(
             children: [
               Icon(
                 _noticeError
                     ? Icons.error_outline_rounded
-                    : Icons.info_outline_rounded,
-                size: 20,
-                color: colors.onInverseSurface,
+                    : Icons.check_circle_outline_rounded,
+                size: 19,
+                color: _noticeError
+                    ? _LightboxPalette.danger
+                    : _LightboxPalette.amber,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   _notice!,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colors.onInverseSurface,
+                  style: const TextStyle(
+                    color: _LightboxPalette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
               IconButton(
                 tooltip: '关闭提示',
-                color: colors.onInverseSurface,
                 onPressed: () => setState(() => _notice = null),
-                icon: const Icon(Icons.close_rounded, size: 20),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: _LightboxPalette.textSecondary,
+                ),
               ),
             ],
           ),
@@ -700,27 +845,44 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
     bool stackActions = false,
   }) {
     final scaler = MediaQuery.textScalerOf(context);
-    final buttonHeight = math.max(48.0, scaler.scale(20) + 24);
+    final buttonHeight = math.max(46.0, scaler.scale(20) + 22);
     final saveWidth = math.max(148.0, scaler.scale(100) + 48);
     final save = SizedBox(
       height: buttonHeight,
       child: Observer(
         builder: (context) => FilledButton.icon(
-          style: _actionStyle(),
+          style: _actionStyle().copyWith(
+            backgroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) {
+                return _LightboxPalette.surfaceElevated;
+              }
+              return _LightboxPalette.amber;
+            }),
+            foregroundColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.disabled)) {
+                return _LightboxPalette.textSecondary.withValues(alpha: 0.6);
+              }
+              return _LightboxPalette.onAmber;
+            }),
+          ),
           onPressed: !collection.busy && collection.selectedCount > 0
               ? _save
               : null,
           icon: collection.saving
               ? const SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _LightboxPalette.amber,
+                  ),
                 )
-              : const Icon(Icons.save_alt_rounded, size: 20),
+              : const Icon(Icons.save_alt_rounded, size: 19),
           label: Text(
             collection.saving
                 ? '${collection.saveCompleted}/${collection.saveTotal}'
                 : '保存${collection.selectedCount > 0 ? ' ${collection.selectedCount} 张' : '所选'}',
             maxLines: 1,
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -728,9 +890,9 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         padding,
-        compact ? 8 : 16,
+        compact ? 8 : 14,
         padding,
-        compact ? 8 : 24,
+        compact ? 8 : 20,
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -754,6 +916,9 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
               if (showReturn) ...[
                 Observer(
                   builder: (context) => TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: _LightboxPalette.textSecondary,
+                    ),
                     onPressed: collection.saving ? null : _close,
                     child: const Text('返回播放'),
                   ),
@@ -769,19 +934,15 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
   }
 
   ButtonStyle _actionStyle({bool selected = false}) => ButtonStyle(
-    minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+    minimumSize: const WidgetStatePropertyAll(Size(46, 46)),
     padding: const WidgetStatePropertyAll(
-      EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      EdgeInsets.symmetric(horizontal: 18, vertical: 10),
     ),
     animationDuration: _motion,
     shape: WidgetStateProperty.resolveWith(
       (states) => RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(
-          states.contains(WidgetState.pressed)
-              ? 12
-              : selected
-              ? 16
-              : 24,
+          states.contains(WidgetState.pressed) ? 12 : 999,
         ),
       ),
     ),
@@ -793,21 +954,54 @@ class _PlayerScreenshotSheetState extends State<_PlayerScreenshotSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.photo_camera_outlined,
-            size: 40,
-            color: Theme.of(context).colorScheme.primary,
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: _LightboxPalette.amberSoft,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: _LightboxPalette.amber.withValues(alpha: 0.4),
+              ),
+            ),
+            child: const Icon(
+              Icons.photo_camera_outlined,
+              size: 30,
+              color: _LightboxPalette.amber,
+            ),
           ),
-          const SizedBox(height: 20),
-          Text('暂无待处理截图', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 18),
+          const Text(
+            '暂无待处理截图',
+            style: TextStyle(
+              color: _LightboxPalette.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           if (_notice != null) ...[const SizedBox(height: 16), _noticeView()],
           const SizedBox(height: 8),
           const Text(
             '返回视频，点击相机收集喜欢的画面。\n保存或移除截图后，可以继续截图。',
             textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _LightboxPalette.textSecondary,
+              fontSize: 13,
+              height: 1.5,
+            ),
           ),
-          const SizedBox(height: 24),
-          FilledButton.tonal(onPressed: _close, child: const Text('返回视频截图')),
+          const SizedBox(height: 22),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _LightboxPalette.amber,
+              foregroundColor: _LightboxPalette.onAmber,
+            ),
+            onPressed: _close,
+            child: const Text(
+              '返回视频截图',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
         ],
       ),
     ),
@@ -942,7 +1136,6 @@ class _FrameThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       selected: active,
@@ -958,16 +1151,18 @@ class _FrameThumbnail extends StatelessWidget {
             child: AnimatedContainer(
               duration: duration,
               curve: Curves.easeInOutCubicEmphasized,
-              padding: const EdgeInsets.all(3),
+              padding: const EdgeInsets.all(2.5),
               decoration: BoxDecoration(
                 border: Border.all(
-                  color: active ? colors.primary : Colors.transparent,
-                  width: 2,
+                  color: active
+                      ? _LightboxPalette.amber
+                      : _LightboxPalette.hairline,
+                  width: active ? 2 : 1,
                 ),
-                borderRadius: BorderRadius.circular(active ? 12 : 8),
+                borderRadius: BorderRadius.circular(active ? 11 : 9),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(7),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -978,23 +1173,23 @@ class _FrameThumbnail extends StatelessWidget {
                     ),
                     if (selected)
                       Positioned(
-                        right: 3,
-                        bottom: 3,
+                        right: 4,
+                        bottom: 4,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: colors.primary,
+                            color: _LightboxPalette.amber,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: colors.surface,
+                              color: _LightboxPalette.bg,
                               width: 1.5,
                             ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
                             child: Icon(
                               Icons.check_rounded,
-                              size: 14,
-                              color: colors.onPrimary,
+                              size: 13,
+                              color: _LightboxPalette.onAmber,
                             ),
                           ),
                         ),

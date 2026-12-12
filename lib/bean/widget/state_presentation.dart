@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:material_new_shapes/material_new_shapes.dart';
 
 class StateIconBadge extends StatelessWidget {
@@ -18,18 +19,41 @@ class StateIconBadge extends StatelessWidget {
   final Color foregroundColor;
 
   @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-        child: ClipPath(
-          clipper: const _StateShapeClipper(),
-          child: ColoredBox(
-            color: backgroundColor,
-            child: SizedBox.square(
-              dimension: size,
-              child: Icon(icon, size: iconSize, color: foregroundColor),
+  Widget build(BuildContext context) {
+    final outerSize = size + 12;
+    return ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: outerSize,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: outerSize,
+              height: outerSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: backgroundColor.withValues(alpha: 0.28),
+                border: Border.all(
+                  color: foregroundColor.withValues(alpha: 0.18),
+                  width: 1,
+                ),
+              ),
             ),
-          ),
+            ClipPath(
+              clipper: const _StateShapeClipper(),
+              child: ColoredBox(
+                color: backgroundColor,
+                child: SizedBox.square(
+                  dimension: size,
+                  child: Icon(icon, size: iconSize, color: foregroundColor),
+                ),
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _StateShapeClipper extends CustomClipper<Path> {
@@ -38,8 +62,9 @@ class _StateShapeClipper extends CustomClipper<Path> {
   static final _path = MaterialShapes.cookie4Sided.toPath();
 
   @override
-  Path getClip(Size size) => _path
-      .transform(Matrix4.diagonal3Values(size.width, size.height, 1).storage);
+  Path getClip(Size size) => _path.transform(
+    Matrix4.diagonal3Values(size.width, size.height, 1).storage,
+  );
 
   @override
   bool shouldReclip(_StateShapeClipper oldClipper) => false;
@@ -72,27 +97,42 @@ class StateActionButton extends StatelessWidget {
 
   static ButtonStyle styleOf(BuildContext context) {
     return ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
+      minimumSize: const WidgetStatePropertyAll(Size(64, 46)),
       padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 24, vertical: 12)),
-      shape: WidgetStateProperty.resolveWith((states) => RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(
-                states.contains(WidgetState.pressed) ? 16 : 28),
-          )),
+        EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+      ),
+      shape: WidgetStateProperty.resolveWith(
+        (states) => RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            states.contains(WidgetState.pressed) ? 12 : 999,
+          ),
+        ),
+      ),
       animationDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 200),
+          : const Duration(milliseconds: 180),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final baseStyle = styleOf(context);
+    final effectiveStyle = _tonal
+        ? baseStyle.copyWith(
+            backgroundColor: WidgetStatePropertyAll(tokens.surface2),
+            foregroundColor: WidgetStatePropertyAll(tokens.textPrimary),
+            side: WidgetStatePropertyAll(
+              BorderSide(color: tokens.hairlineStrong),
+            ),
+          )
+        : baseStyle;
     final button = _tonal ? FilledButton.tonalIcon : FilledButton.icon;
     final label = Text(text, textAlign: TextAlign.center);
     return button(
       onPressed: onPressed,
-      style: styleOf(context),
-      icon: icon == null ? null : Icon(icon, size: 20),
+      style: effectiveStyle,
+      icon: icon == null ? null : Icon(icon, size: 19),
       label: reserveText == null
           ? label
           : Stack(

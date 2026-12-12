@@ -9,67 +9,81 @@ class _ImageSourceSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
+    final tokens = KazumiThemeTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Row(
         spacing: 4,
         children: [false, true].map((url) {
           final selected = url == useUrl;
           return Expanded(
-              child: Semantics(
-            selected: selected,
-            inMutuallyExclusiveGroup: true,
-            child: FilledButton(
-              onPressed: enabled ? () => onChanged(url) : null,
-              style: ButtonStyle(
-                minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
-                padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
-                backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.disabled)
-                        ? colors.onSurface.withValues(alpha: .12)
-                        : selected
-                            ? colors.secondaryContainer
-                            : colors.surfaceContainerHighest),
-                foregroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.disabled)
-                        ? colors.onSurface.withValues(alpha: .38)
-                        : selected
-                            ? colors.onSecondaryContainer
-                            : colors.onSurfaceVariant),
-                shape: WidgetStateProperty.resolveWith((states) {
-                  if (states.contains(WidgetState.pressed)) {
-                    return RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12));
-                  }
-                  return RoundedRectangleBorder(
-                      borderRadius: selected
-                          ? BorderRadius.circular(24)
-                          : BorderRadius.horizontal(
-                              left: Radius.circular(url ? 8 : 24),
-                              right: Radius.circular(url ? 24 : 8)));
-                }),
-                animationDuration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
+            child: Semantics(
+              selected: selected,
+              inMutuallyExclusiveGroup: true,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: enabled ? () => onChanged(url) : null,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? tokens.accentSoft : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected
+                            ? tokens.accent.withValues(alpha: 0.62)
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Icon(
+                          selected
+                              ? Icons.check_rounded
+                              : url
+                              ? Icons.link_rounded
+                              : Icons.photo_library_outlined,
+                          size: 18,
+                          color: selected
+                              ? tokens.accent
+                              : tokens.textSecondary,
+                        ),
+                        Text(
+                          url ? '图片链接' : '本地图片',
+                          style: TextStyle(
+                            color: selected
+                                ? tokens.accent
+                                : tokens.textSecondary,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              child: Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Icon(
-                        selected
-                            ? Icons.check_rounded
-                            : url
-                                ? Icons.link_rounded
-                                : Icons.photo_library_outlined,
-                        size: 20),
-                    Text(url ? '图片链接' : '本地图片'),
-                  ]),
             ),
-          ));
-        }).toList());
+          );
+        }).toList(),
+      ),
+    );
   }
 }
 
@@ -78,13 +92,13 @@ class _ImageSearchEmblem extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return StateIconBadge(
       icon: Icons.image_search_rounded,
       size: size,
       iconSize: size * .44,
-      backgroundColor: colors.primaryContainer,
-      foregroundColor: colors.onPrimaryContainer,
+      backgroundColor: tokens.accentSoft,
+      foregroundColor: tokens.accent,
     );
   }
 }
@@ -94,18 +108,24 @@ class _ScreenshotTip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(Icons.aspect_ratio_rounded, size: 24, color: colors.primary),
+      Icon(Icons.aspect_ratio_rounded, size: 22, color: tokens.accent),
       const SizedBox(width: 12),
       Expanded(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('保留完整画面，识别更准确', style: type.titleSmall),
+        Text(
+          '保留完整画面，识别更准确',
+          style: type.titleSmall?.copyWith(
+            color: tokens.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 4),
         Text('保持原始比例，尽量避开黑边、水印和拼图。',
-            style: type.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+            style: type.bodySmall?.copyWith(color: tokens.textSecondary)),
       ])),
     ]);
   }
@@ -218,7 +238,7 @@ class _BestMatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     final similarity = result.similarity;
     final lowSimilarity =
@@ -226,97 +246,173 @@ class _BestMatch extends StatelessWidget {
     final video = _parseHttpUrl(result.video ?? '');
     final details = Padding(
       padding: const EdgeInsets.all(20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _Metadata(
-              icon: Icons.movie_outlined, label: _episode(result.episode)),
-          _Metadata(icon: Icons.schedule_rounded, label: _timeRange(result)),
-        ]),
-        if (lowSimilarity) ...[
-          const SizedBox(height: 12),
-          Text('相似度偏低，建议对照画面，或换一张截图。',
-              style: type.bodyMedium?.copyWith(color: colors.onSurface)),
-        ],
-        const SizedBox(height: 16),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(
-            onPressed: () => onSelect(_title(result)),
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-            icon: const Icon(Icons.search_rounded, size: 20),
-            label: const Text('搜索这部番'),
-          ),
-          if (video != null)
-            OutlinedButton.icon(
-              onPressed: () => onPreview(video),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: colors.onSurface,
-                side: BorderSide(color: colors.onSurface.withValues(alpha: .5)),
-                minimumSize: const Size(0, 48),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _Metadata(
+                icon: Icons.movie_outlined,
+                label: _episode(result.episode),
               ),
-              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-              label: const Text('预览片段'),
+              _Metadata(
+                icon: Icons.schedule_rounded,
+                label: _timeRange(result),
+              ),
+            ],
+          ),
+          if (lowSimilarity) ...[
+            const SizedBox(height: 12),
+            Text(
+              '相似度偏低，建议对照画面，或换一张截图。',
+              style: type.bodyMedium?.copyWith(color: tokens.warning),
             ),
-        ]),
-      ]),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => onSelect(_title(result)),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 46)),
+                icon: const Icon(Icons.search_rounded, size: 19),
+                label: const Text('搜索这部番'),
+              ),
+              if (video != null)
+                OutlinedButton.icon(
+                  onPressed: () => onPreview(video),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tokens.textPrimary,
+                    side: BorderSide(color: tokens.hairline),
+                    minimumSize: const Size(0, 46),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 19),
+                  label: const Text('预览片段'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
-    final frame = ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+    final frame = Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height < 500 ? 112 : 200,
         child: _TraceFrame(result: result),
       ),
     );
     return Material(
-      color: colors.surface,
+      color: tokens.surface1,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tokens.accent.withValues(alpha: 0.42)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text('相似度最高',
-                      style:
-                          type.labelLarge?.copyWith(color: colors.onSurface)),
-                  Text('${_similarity(result)} 相似',
-                      style: type.titleMedium?.copyWith(
-                          color: colors.onSurface,
-                          fontWeight: FontWeight.w700)),
-                ]),
-            const SizedBox(height: 8),
-            Text(_title(result),
-                style: type.headlineSmall?.copyWith(
-                    color: colors.onSurface, fontWeight: FontWeight.w700)),
-          ]),
-        ),
-        LayoutBuilder(builder: (context, constraints) {
-          if (constraints.maxWidth >= 600) {
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(
-                  child: Padding(
-                      padding: const EdgeInsets.only(left: 12, bottom: 12),
-                      child: frame)),
-              Expanded(child: details),
-            ]);
-          }
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: frame),
-                details,
-              ]);
-        }),
-      ]),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: tokens.accentSoft,
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: tokens.accent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        '最佳匹配',
+                        style: type.labelMedium?.copyWith(
+                          color: tokens.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: lowSimilarity
+                            ? tokens.warning.withValues(alpha: 0.16)
+                            : tokens.healthy.withValues(alpha: 0.16),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        '${_similarity(result)} 相似',
+                        style: type.labelMedium?.copyWith(
+                          color: lowSimilarity
+                              ? tokens.warning
+                              : tokens.healthy,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  _title(result),
+                  style: type.headlineSmall?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 600) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 16, bottom: 16),
+                        child: frame,
+                      ),
+                    ),
+                    Expanded(child: details),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: frame,
+                  ),
+                  details,
+                ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -333,13 +429,17 @@ class _OtherMatch extends StatelessWidget {
   final ValueChanged<String> onSelect;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.vertical(
-          top: Radius.circular(first ? 20 : 8),
-          bottom: Radius.circular(last ? 20 : 8)),
+      color: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(first ? 18 : 8),
+          bottom: Radius.circular(last ? 18 : 8),
+        ),
+        side: BorderSide(color: tokens.hairline),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => onSelect(_title(result)),
@@ -347,41 +447,61 @@ class _OtherMatch extends StatelessWidget {
           button: true,
           label: '搜索 ${_title(result)}',
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: LayoutBuilder(
-                builder: (context, constraints) => Row(children: [
-                      if (constraints.maxWidth >= 300 &&
-                          MediaQuery.textScalerOf(context).scale(16) < 24) ...[
-                        SizedBox(
-                            width: constraints.maxWidth >= 400 ? 112 : 80,
-                            child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: _TraceFrame(result: result))),
-                        const SizedBox(width: 16),
+              builder: (context, constraints) => Row(
+                children: [
+                  if (constraints.maxWidth >= 300 &&
+                      MediaQuery.textScalerOf(context).scale(16) < 24) ...[
+                    SizedBox(
+                      width: constraints.maxWidth >= 400 ? 112 : 82,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: _TraceFrame(result: result),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _title(result),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: type.titleSmall?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${_episode(result.episode)} · ${_similarity(result)} 相似',
+                          style: type.bodySmall?.copyWith(
+                            color: tokens.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _timeRange(result),
+                          style: type.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       ],
-                      Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            Text(_title(result),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: type.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 6),
-                            Text(
-                                '${_episode(result.episode)} · ${_similarity(result)} 相似',
-                                style: type.bodyMedium
-                                    ?.copyWith(color: colors.onSurfaceVariant)),
-                            const SizedBox(height: 4),
-                            Text(_timeRange(result),
-                                style: type.bodySmall
-                                    ?.copyWith(color: colors.onSurfaceVariant)),
-                          ])),
-                      const SizedBox(width: 8),
-                      Icon(Icons.arrow_outward_rounded,
-                          size: 20, color: colors.onSurfaceVariant),
-                    ])),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.arrow_outward_rounded,
+                    size: 19,
+                    color: tokens.textMuted,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -395,20 +515,28 @@ class _Metadata extends StatelessWidget {
   final String label;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    final tokens = KazumiThemeTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: ShapeDecoration(
+        color: tokens.surface2,
+        shape: StadiumBorder(side: BorderSide(color: tokens.hairline)),
+      ),
       child: Text.rich(
-          TextSpan(children: [
+        TextSpan(
+          children: [
             WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Icon(icon, size: 16, color: colors.onSurface)),
+              alignment: PlaceholderAlignment.middle,
+              child: Icon(icon, size: 15, color: tokens.accent),
+            ),
             TextSpan(text: '  $label'),
-          ]),
-          style: Theme.of(context)
-              .textTheme
-              .labelLarge
-              ?.copyWith(color: colors.onSurface)),
+          ],
+        ),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: tokens.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 }

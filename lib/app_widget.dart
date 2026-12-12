@@ -7,6 +7,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/memory/app_memory_governor.dart';
 import 'package:kazumi/services/network/metered_network_service.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/bean/appbar/desktop_window_frame.dart';
@@ -223,6 +224,12 @@ class _AppWidgetState extends State<AppWidget>
     } finally {
       _isHandlingWindowClose = false;
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    AppMemoryGovernor.instance.handleSystemMemoryPressure();
   }
 
   @override

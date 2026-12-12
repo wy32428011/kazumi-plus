@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 void _showMessage(BuildContext context, String message) {
   KazumiDialog.showToast(context: context, message: message);
@@ -12,7 +14,10 @@ void _showMessage(BuildContext context, String message) {
 
 Future<void> openAboutLink(BuildContext context, String url) async {
   try {
-    if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
+    if (await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    )) {
       return;
     }
   } catch (_) {}
@@ -26,20 +31,20 @@ class AboutContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
-            ),
+    top: false,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class AboutLinkTile extends StatelessWidget {
@@ -49,8 +54,9 @@ class AboutLinkTile extends StatelessWidget {
     required this.title,
     required String url,
     this.subtitle,
-  })  : _url = url,
-        _route = null;
+    this.accentColor,
+  }) : _url = url,
+       _route = null;
 
   const AboutLinkTile.route({
     super.key,
@@ -58,64 +64,79 @@ class AboutLinkTile extends StatelessWidget {
     required this.title,
     required String route,
     this.subtitle,
-  })  : _route = route,
-        _url = null;
+    this.accentColor,
+  }) : _route = route,
+       _url = null;
 
   final IconData icon;
   final String title;
   final String? subtitle;
+  final Color? accentColor;
   final String? _url;
   final String? _route;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Semantics(
-      link: _url != null,
-      child: InkWell(
-        onTap: () => _url != null
-            ? openAboutLink(context, _url)
-            : context.pushNamed(_route!),
-        onHighlightChanged: SplitListRow.pressReporterOf(context),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              StateIconBadge(
-                icon: icon,
-                size: 36,
-                iconSize: 20,
-                backgroundColor: colors.secondaryContainer,
-                foregroundColor: colors.onSecondaryContainer,
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.textTheme.titleMedium),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 4),
+    final tokens = KazumiThemeTokens.of(context);
+    final tint = accentColor ?? tokens.accent;
+
+    return TvFocusFrame(
+      radius: 12,
+      child: Semantics(
+        link: _url != null,
+        child: InkWell(
+          onTap: () => _url != null
+              ? openAboutLink(context, _url)
+              : context.pushNamed(_route!),
+          onHighlightChanged: SplitListRow.pressReporterOf(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 19, color: tint),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        subtitle!,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
+                        title,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Icon(
-                _url == null
-                    ? Icons.chevron_right_rounded
-                    : Icons.open_in_new_rounded,
-                size: 20,
-                color: colors.onSurfaceVariant,
-              ),
-            ],
+                const SizedBox(width: 10),
+                Icon(
+                  _url == null
+                      ? Icons.chevron_right_rounded
+                      : Icons.open_in_new_rounded,
+                  size: 18,
+                  color: tokens.textMuted,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -149,9 +170,9 @@ class _CheckUpdateButtonState extends State<CheckUpdateButton> {
 
   @override
   Widget build(BuildContext context) => StateActionButton(
-        onPressed: _checking ? null : _check,
-        text: _checking ? '正在检查…' : '检查更新',
-        reserveText: '正在检查…',
-        icon: Icons.update_rounded,
-      );
+    onPressed: _checking ? null : _check,
+    text: _checking ? '正在检查…' : '检查更新',
+    reserveText: '正在检查…',
+    icon: Icons.update_rounded,
+  );
 }

@@ -25,6 +25,7 @@ import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
@@ -231,6 +232,7 @@ class _F1LivePlayerPageState extends State<F1LivePlayerPage>
     listenable: _session,
     builder: (context, _) => Observer(
       builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
         final fullscreen =
             PlatformEnvironmentService.isTelevision || _session.isFullscreen;
         final channelPanel = _F1BroadcasterSwitchPanel(
@@ -245,7 +247,7 @@ class _F1LivePlayerPageState extends State<F1LivePlayerPage>
           embedded: true,
         );
         final panel = ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
+          color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -335,9 +337,10 @@ class _F1LivePlayerPageState extends State<F1LivePlayerPage>
   }
 
   Widget _statusOverlay(VideoPlayerLayout layout) {
+    final tokens = KazumiThemeTokens.dark;
     final current = _session.currentChannel;
     final overlay = ColoredBox(
-      color: Colors.black,
+      color: const Color(0xF2080A0F),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -379,23 +382,50 @@ class _F1LivePlayerPageState extends State<F1LivePlayerPage>
                             label: const Text('切换线路'),
                           ),
                         PlayerProxyQuickActionButton(
-                          videoUrl:
-                              _session.controls.videoUrl.isNotEmpty
-                                  ? _session.controls.videoUrl
-                                  : _session.src,
+                          videoUrl: _session.controls.videoUrl.isNotEmpty
+                              ? _session.controls.videoUrl
+                              : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
                         ),
                       ],
                     ),
                   ] else ...[
-                    LoadingIndicator(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '正在测速优选 ${current?.name ?? 'F1 直播信号'} · ${_session.currentSourceLabel}',
-                      style: const TextStyle(color: Colors.white),
+                    LoadingIndicator(color: tokens.accent),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface2,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.speed_rounded,
+                            size: 16,
+                            color: tokens.accent,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              '正在测速优选 ${current?.name ?? 'F1 直播信号'} · ${_session.currentSourceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -465,7 +495,12 @@ class _F1BroadcasterSwitchPanel extends StatelessWidget {
     final tokens = KazumiThemeTokens.of(context);
     final roads = session.roadList;
     if (roads.isEmpty || roads.first.data.isEmpty) {
-      return const Center(child: Text('暂无可用 F1 转播频道'));
+      return Center(
+        child: Text(
+          '暂无可用 F1 转播频道',
+          style: TextStyle(color: tokens.textSecondary),
+        ),
+      );
     }
     final road = roads.first;
     final selected = session.selectedEpisode;
@@ -486,70 +521,73 @@ class _F1BroadcasterSwitchPanel extends StatelessWidget {
             : '${broadcaster?.roleTag ?? 'F1 转播'} · ${channel?.lines.length ?? 1} 条线路';
 
         return Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: isPlaying ? tokens.accentSoft : tokens.surface1,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(
-                color: isPlaying
-                    ? tokens.accent.withValues(alpha: 0.7)
-                    : tokens.hairline,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              dense: true,
-              leading: Container(
-                width: 40,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tokens.surface2,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: tokens.hairline),
+          padding: const EdgeInsets.only(bottom: 7),
+          child: TvFocusFrame(
+            radius: 12,
+            child: Material(
+              color: isPlaying ? tokens.accentSoft : tokens.surface1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isPlaying
+                      ? tokens.accent.withValues(alpha: 0.75)
+                      : tokens.hairline,
                 ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: (channel?.logoUrl.isNotEmpty == true)
-                    ? NetworkImgLayer(
-                        src: channel!.logoUrl,
-                        width: 40,
-                        height: 28,
-                        fit: BoxFit.contain,
-                        borderRadius: BorderRadius.zero,
-                      )
-                    : Text(
-                        'F1',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.accent,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                dense: true,
+                leading: Container(
+                  width: 44,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: tokens.surface2,
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  alignment: Alignment.center,
+                  child: (channel?.logoUrl.isNotEmpty == true)
+                      ? NetworkImgLayer(
+                          src: channel!.logoUrl,
+                          width: 40,
+                          height: 26,
+                          fit: BoxFit.contain,
+                          borderRadius: BorderRadius.zero,
+                        )
+                      : Text(
+                          'F1',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.accent,
+                          ),
                         ),
-                      ),
-              ),
-              title: Text(
-                road.identifier[index],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w500,
-                  color: isPlaying ? tokens.accent : tokens.textPrimary,
                 ),
+                title: Text(
+                  road.identifier[index],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w600,
+                    color: isPlaying ? tokens.accent : tokens.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                ),
+                trailing: isPlaying
+                    ? Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 18,
+                        color: tokens.accent,
+                      )
+                    : null,
+                onTap: () => onSelectChannel(index + 1),
               ),
-              subtitle: Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-              ),
-              trailing: isPlaying
-                  ? Icon(
-                      Icons.graphic_eq_rounded,
-                      size: 18,
-                      color: tokens.accent,
-                    )
-                  : null,
-              onTap: () => onSelectChannel(index + 1),
             ),
           ),
         );

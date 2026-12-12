@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:kazumi/bean/card/rule_card.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
+import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/error_widget.dart';
 import 'package:kazumi/bean/widget/kazumi_menu.dart';
-import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/plugin/plugin_http_module.dart';
@@ -16,6 +16,7 @@ import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 enum _CatalogSort { lastUpdate, name }
 
@@ -151,10 +152,15 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
     return items;
   }
 
-  Widget _sortButton() => KazumiMenuButton(
-    builder: (context, toggle) => TextButton.icon(
+  Widget _sortButton(KazumiThemeTokens tokens) => KazumiMenuButton(
+    builder: (context, toggle) => OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 38),
+        side: BorderSide(color: tokens.hairline),
+        foregroundColor: tokens.textPrimary,
+      ),
       onPressed: toggle,
-      icon: const Icon(Icons.sort_rounded, size: 20),
+      icon: Icon(Icons.sort_rounded, size: 17, color: tokens.textSecondary),
       label: Text(_sort == _CatalogSort.name ? '名称排序' : '最近更新'),
     ),
     menuChildren: [
@@ -169,6 +175,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
 
   Widget _header(int total, int installed, int updates) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -178,7 +185,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
             description: '浏览社区规则，为你的番剧搜索添加更多选择。',
             icon: Icons.travel_explore_rounded,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           // 电视确认搜索后才打开输入框，方向导航不直接唤起输入法。
           if (PlatformEnvironmentService.isTelevision)
             Row(
@@ -208,20 +215,24 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
               decoration: ruleInputDecoration(
                 context,
                 hint: '搜索规则或作者',
-                prefix: const Icon(Icons.search_rounded),
+                prefix: Icon(Icons.search_rounded, color: tokens.textMuted),
                 suffix: _search.text.isEmpty
                     ? null
                     : IconButton(
                         tooltip: '清除搜索',
                         onPressed: () => setState(_search.clear),
-                        icon: const Icon(Icons.close_rounded),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: tokens.textSecondary,
+                        ),
                       ),
               ),
             ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final entry in [
@@ -232,45 +243,91 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
                 FilterChip(
                   label: Text(entry.$2),
                   selected: _filter == entry.$1,
+                  showCheckmark: false,
+                  backgroundColor: tokens.surface1,
+                  selectedColor: tokens.accentSoft,
+                  side: BorderSide(
+                    color: _filter == entry.$1
+                        ? tokens.accent.withValues(alpha: 0.6)
+                        : tokens.hairline,
+                  ),
+                  labelStyle: TextStyle(
+                    color: _filter == entry.$1
+                        ? tokens.accent
+                        : tokens.textSecondary,
+                    fontWeight: _filter == entry.$1
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
                   onSelected: (_) => setState(() => _filter = entry.$1),
                 ),
             ],
           ),
+          const SizedBox(height: 8),
         ],
         Row(
           children: [
             if (widget._onboarding)
               Expanded(
-                child: Text(
-                  '规则仓库 · 已安装 $installed',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 14,
+                      margin: const EdgeInsets.only(right: 8),
+                      decoration: BoxDecoration(
+                        color: tokens.accent,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        '规则仓库 · 已安装 $installed',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: tokens.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               )
             else ...[
-              _sortButton(),
+              _sortButton(tokens),
               const Spacer(),
             ],
-            IconButton.filledTonal(
+            IconButton(
               tooltip: '刷新规则列表',
+              style: IconButton.styleFrom(
+                backgroundColor: tokens.surface1,
+                foregroundColor: tokens.textPrimary,
+                side: BorderSide(color: tokens.hairline),
+              ),
               onPressed: _loading ? null : _refresh,
-              icon: const Icon(Icons.refresh_rounded),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
           ],
         ),
         if (_loading && total > 0)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(
+              minHeight: 3,
+              color: tokens.accent,
+              backgroundColor: tokens.surface2,
+            ),
           ),
         if (_loadFailed && total > 0)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text('刷新失败，正在显示上次获取的规则。', style: theme.textTheme.bodySmall),
+            child: Text(
+              '刷新失败，正在显示上次获取的规则。',
+              style: theme.textTheme.bodySmall?.copyWith(color: tokens.warning),
+            ),
           ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
       ],
     );
   }
@@ -310,7 +367,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
   @override
   Widget build(BuildContext context) => Observer(
     builder: (context) {
-      final colors = Theme.of(context).colorScheme;
+      final tokens = KazumiThemeTokens.of(context);
       final catalog = _controller.pluginHTTPList.toList();
       final installed = catalog
           .where(
@@ -329,7 +386,7 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
         SliverPadding(
           padding: widget._onboarding
               ? EdgeInsets.zero
-              : const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              : const EdgeInsets.fromLTRB(16, 10, 16, 28),
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(
@@ -353,15 +410,17 @@ class _PluginCatalogViewState extends State<PluginCatalogView> {
                           : '作者 · ${item.author}',
                       tags: [
                         RuleTag(
-                          label: item.version,
-                          background: colors.surfaceContainerHighest,
-                          foreground: colors.onSurfaceVariant,
+                          label: 'v${item.version}',
+                          background: tokens.surface2,
+                          foreground: tokens.textSecondary,
                         ),
                         if (item.antiCrawlerEnabled)
                           RuleTag(
                             label: '含验证支持',
-                            background: colors.tertiaryContainer,
-                            foreground: colors.onTertiaryContainer,
+                            background: const Color(
+                              0xFFA78BFA,
+                            ).withValues(alpha: 0.14),
+                            foreground: const Color(0xFFA78BFA),
                           ),
                       ],
                       caption: item.lastUpdate > 0
@@ -401,20 +460,26 @@ class _CatalogRuleAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     if (!busy && status == PluginCatalogItemStatus.installed) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: tokens.healthy.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tokens.healthy.withValues(alpha: 0.35)),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.check_rounded, size: 18, color: colors.onSurfaceVariant),
-            const SizedBox(width: 6),
+            Icon(Icons.check_rounded, size: 16, color: tokens.healthy),
+            const SizedBox(width: 5),
             Text(
               '已安装',
-              style: Theme.of(
-                context,
-              ).textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: tokens.healthy,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
@@ -423,19 +488,34 @@ class _CatalogRuleAction extends StatelessWidget {
     final installing = status == PluginCatalogItemStatus.install;
     return FilledButton.tonal(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(108, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        minimumSize: const Size(98, 42),
+        backgroundColor: installing
+            ? tokens.accentSoft
+            : tokens.warning.withValues(alpha: 0.16),
+        foregroundColor: installing ? tokens.accent : tokens.warning,
+        side: BorderSide(
+          color: (installing ? tokens.accent : tokens.warning).withValues(
+            alpha: 0.42,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
       ),
       onPressed: busy ? null : onPressed,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (busy)
-            const LoadingIndicator(size: 20)
+            const LoadingIndicator(size: 18)
           else
-            Icon(installing ? Icons.add_rounded : Icons.sync_rounded, size: 18),
-          const SizedBox(width: 6),
-          Text(installing ? (busy ? '安装中' : '安装') : (busy ? '更新中' : '更新')),
+            Icon(
+              installing ? Icons.add_rounded : Icons.sync_rounded,
+              size: 17,
+            ),
+          const SizedBox(width: 5),
+          Text(
+            installing ? (busy ? '安装中' : '安装') : (busy ? '更新中' : '更新'),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ],
       ),
     );

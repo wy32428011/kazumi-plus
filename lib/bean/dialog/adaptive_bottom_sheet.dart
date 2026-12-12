@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 BoxConstraints _adaptiveBottomSheetConstraints(
   BuildContext context, {
@@ -13,28 +14,27 @@ BoxConstraints _adaptiveBottomSheetConstraints(
   final size = MediaQuery.sizeOf(context);
   final isLandscape = size.width > size.height;
   final useFullWidth = !isLandscape && size.width < 600;
-  final maxWidth =
-      useFullWidth ? size.width : math.min(size.width * 0.72, 640.0);
+  final maxWidth = useFullWidth
+      ? size.width
+      : math.min(size.width * 0.72, 640.0);
   final useExpandedLandscapeHeight = isLandscape && size.height < 600;
-  final maxHeight = size.height *
+  final maxHeight =
+      size.height *
       (useExpandedLandscapeHeight
           ? compactLandscapeMaxHeightFactor
           : maxHeightFactor);
 
-  return BoxConstraints(
-    maxWidth: maxWidth,
-    maxHeight: maxHeight,
-  );
+  return BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight);
 }
 
-const ShapeBorder _materialSheetShape = RoundedRectangleBorder(
-  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+const BorderRadius _sheetTopBorderRadius = BorderRadius.vertical(
+  top: Radius.circular(22),
 );
 
 // Native route motion and the extra surface entrance spring are separate.
 const AnimationStyle _materialSheetAnimationStyle = AnimationStyle(
-  duration: Duration(milliseconds: 250),
-  reverseDuration: Duration(milliseconds: 200),
+  duration: Duration(milliseconds: 240),
+  reverseDuration: Duration(milliseconds: 190),
   curve: Easing.legacyDecelerate,
   reverseCurve: Easing.legacyDecelerate,
 );
@@ -67,9 +67,8 @@ Future<T?> showAdaptiveBottomSheet<T>({
     sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
         : _materialSheetAnimationStyle,
-    builder: (context) => _MaterialSheetSurface(
-      child: Builder(builder: builder),
-    ),
+    builder: (context) =>
+        _MaterialSheetSurface(child: Builder(builder: builder)),
   );
 }
 
@@ -97,17 +96,19 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
       _started = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
-        _entrance.animateWith(SpringSimulation(
-          SpringDescription.withDampingRatio(
-            mass: 1,
-            stiffness: 380,
-            ratio: 0.8,
+        _entrance.animateWith(
+          SpringSimulation(
+            SpringDescription.withDampingRatio(
+              mass: 1,
+              stiffness: 380,
+              ratio: 0.82,
+            ),
+            0,
+            1,
+            0,
+            snapToEnd: false,
           ),
-          0,
-          1,
-          0,
-          snapToEnd: false,
-        ));
+        );
       });
     }
   }
@@ -121,18 +122,19 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
+    final background = tokens.surface1;
 
-    final background = colors.surface;
     final surface = Material(
       color: background,
       elevation: 0,
-      shape: _materialSheetShape,
+      shape: RoundedRectangleBorder(
+        borderRadius: _sheetTopBorderRadius,
+        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Theme(
-        data: theme.copyWith(
-          scaffoldBackgroundColor: Colors.transparent,
-        ),
+        data: theme.copyWith(scaffoldBackgroundColor: Colors.transparent),
         child: SafeArea(
           top: false,
           child: Column(
@@ -140,18 +142,19 @@ class _MaterialSheetSurfaceState extends State<_MaterialSheetSurface>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Semantics(
-                label:
-                    MaterialLocalizations.of(context).modalBarrierDismissLabel,
+                label: MaterialLocalizations.of(
+                  context,
+                ).modalBarrierDismissLabel,
                 onDismiss: () => Navigator.of(context).maybePop(),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.only(top: 12, bottom: 10),
                   child: Center(
                     child: Container(
-                      width: 32,
+                      width: 36,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: colors.onSurfaceVariant.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(2),
+                        color: tokens.textMuted.withValues(alpha: 0.52),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                     ),
                   ),

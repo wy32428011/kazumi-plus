@@ -61,6 +61,9 @@ class F1LiveService extends ChangeNotifier {
   void _onRepositoryChanged() {
     if (_cacheLoaded) {
       _rebuildBroadcasters();
+      notifyListeners();
+    } else if (hasListeners && _repository.isInitialized) {
+      loadFromCache();
     }
   }
 
@@ -84,6 +87,7 @@ class F1LiveService extends ChangeNotifier {
   }
 
   Future<void> ensureReady({bool forceRefresh = false}) async {
+    await _repository.tryEnsureInitialized();
     if (!_cacheLoaded) {
       loadFromCache();
     }
@@ -94,8 +98,17 @@ class F1LiveService extends ChangeNotifier {
     }
   }
 
+  void trimMemory() {
+    if (_loading || (_broadcasters.isEmpty && !_cacheLoaded)) return;
+    _broadcasters = const [];
+    _byId.clear();
+    _cacheLoaded = false;
+    notifyListeners();
+  }
+
   Future<void> refreshAll({bool force = false}) {
     return _refreshFlight.run(() async {
+      await _repository.tryEnsureInitialized();
       final targets = _repository.subscriptions
           .where((s) => s.enabled && !s.isLocalFile)
           .toList(growable: false);
@@ -145,6 +158,7 @@ class F1LiveService extends ChangeNotifier {
   }
 
   Future<void> refreshSubscription(String subscriptionId) async {
+    await _repository.tryEnsureInitialized();
     final sub = _repository.subscriptions
         .where((s) => s.id == subscriptionId)
         .firstOrNull;
@@ -157,6 +171,7 @@ class F1LiveService extends ChangeNotifier {
       _lastError = err;
     } finally {
       _loading = false;
+      _cacheLoaded = true;
       notifyListeners();
     }
   }
@@ -248,6 +263,7 @@ class F1LiveService extends ChangeNotifier {
       entryCount = parsed.entries.length;
     }
 
+    await _repository.tryEnsureInitialized();
     final sub = LiveSubscription(
       id: 'f1.custom.${DateTime.now().millisecondsSinceEpoch}',
       name: displayName,
@@ -263,6 +279,7 @@ class F1LiveService extends ChangeNotifier {
     await _repository.savePlaylistCache(sub.id, rawContent);
     await _repository.upsertSubscription(sub);
     _rebuildBroadcasters();
+    _cacheLoaded = true;
     notifyListeners();
     return sub;
   }
@@ -276,6 +293,7 @@ class F1LiveService extends ChangeNotifier {
     if (parsed.entries.isEmpty) {
       throw const FormatException('文本中未解析到任何可播放直播线路');
     }
+    await _repository.tryEnsureInitialized();
     final sub = LiveSubscription(
       id: 'f1.local.${DateTime.now().millisecondsSinceEpoch}',
       name: name.trim().isEmpty ? '自定义 F1 直播列表' : name.trim(),
@@ -291,6 +309,7 @@ class F1LiveService extends ChangeNotifier {
     await _repository.savePlaylistCache(sub.id, content);
     await _repository.upsertSubscription(sub);
     _rebuildBroadcasters();
+    _cacheLoaded = true;
     notifyListeners();
     return sub;
   }
@@ -321,6 +340,7 @@ class F1LiveService extends ChangeNotifier {
 
   void rebuildAggregation() {
     _rebuildBroadcasters();
+    _cacheLoaded = true;
     notifyListeners();
   }
 

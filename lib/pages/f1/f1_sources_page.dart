@@ -35,6 +35,12 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
       widget.replayService ?? inject<F1ReplayService>();
   bool _importing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_liveService.repository.tryEnsureInitialized());
+  }
+
   Future<void> _showAddCustomDialog() async {
     final nameController = TextEditingController();
     final urlController = TextEditingController();
@@ -171,9 +177,7 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除 F1 直播源'),
-        content: Text(
-          '确定删除「${sub.name}」吗？删除后应用升级不会自动重新安装该预置源。',
-        ),
+        content: Text('确定删除「${sub.name}」吗？删除后应用升级不会自动重新安装该预置源。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -204,111 +208,85 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
       ]),
       builder: (context, _) {
         final subs = _liveService.repository.subscriptions;
+        final enabledCount = subs.where((s) => s.enabled).length;
         return SettingsDetailScaffold(
           title: const Text('F1 直播与回放源管理'),
+          actions: [
+            IconButton(
+              tooltip: '刷新直播源',
+              onPressed: _liveService.loading
+                  ? null
+                  : () => unawaited(_liveService.refreshAll(force: true)),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [tokens.surface2, tokens.surface1],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        _pill(
+                          tokens,
+                          '启用 $enabledCount / ${subs.length} 直播源',
+                          highlight: true,
+                        ),
+                        _pill(
+                          tokens,
+                          '提取 ${_liveService.broadcasters.length} 个转播台',
+                        ),
+                        _pill(
+                          tokens,
+                          '回放库 ${_replayService.items.length} 场',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _showAddCustomDialog,
+                          icon: const Icon(Icons.add_link_rounded, size: 17),
+                          label: const Text('添加链接 / 直链'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: _importing ? null : _importLocalFile,
+                          icon: const Icon(Icons.upload_file_rounded, size: 17),
+                          label: const Text('导入 M3U / TXT'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               ContentSection(
                 title: 'F1 直播订阅池',
                 description: '支持启停内置高可用源、添加自定义 M3U / 直链或导入本地播放列表',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _showAddCustomDialog,
-                            icon: const Icon(Icons.add_link_rounded, size: 17),
-                            label: const Text('添加链接 / 直链'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _importing ? null : _importLocalFile,
-                            icon: const Icon(
-                              Icons.upload_file_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('导入 M3U / TXT'),
-                          ),
-                        ],
-                      ),
-                    ),
                     for (final sub in subs)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Material(
-                          color: tokens.surface1,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(color: tokens.hairline),
-                          ),
-                          child: ListTile(
-                            title: Text(
-                              sub.name,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              sub.lastError != null
-                                  ? '同步异常：${sub.lastError}'
-                                  : sub.isLocalFile
-                                  ? '本地导入 · ${sub.cachedChannelCount} 条记录'
-                                  : '已缓存 ${sub.cachedChannelCount} 条原始频道 · 自动提取 F1 转播台',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: sub.lastError != null
-                                    ? Theme.of(context).colorScheme.error
-                                    : tokens.textSecondary,
-                              ),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (!sub.isLocalFile)
-                                  IconButton(
-                                    tooltip: '刷新此源',
-                                    onPressed: _liveService.loading
-                                        ? null
-                                        : () => unawaited(
-                                            _liveService.refreshSubscription(
-                                              sub.id,
-                                            ),
-                                          ),
-                                    icon: const Icon(
-                                      Icons.refresh_rounded,
-                                      size: 20,
-                                    ),
-                                  ),
-                                Switch(
-                                  value: sub.enabled,
-                                  onChanged: (v) async {
-                                    await _liveService.repository
-                                        .setSubscriptionEnabled(sub.id, v);
-                                    _liveService.rebuildAggregation();
-                                  },
-                                ),
-                                IconButton(
-                                  tooltip: '删除',
-                                  onPressed: () =>
-                                      unawaited(_confirmDelete(sub)),
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 20,
-                                    color: tokens.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        child: _buildSubTile(context, tokens, sub),
                       ),
                   ],
                 ),
@@ -321,13 +299,30 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
                     Material(
                       color: tokens.surface1,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         side: BorderSide(color: tokens.hairline),
                       ),
-                      child: const ListTile(
-                        leading: Icon(Icons.verified_rounded),
-                        title: Text('央视体育官方 F1 全场回放（主引擎）'),
-                        subtitle: Text(
+                      child: ListTile(
+                        leading: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: tokens.accentSoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.verified_rounded,
+                            color: tokens.accent,
+                          ),
+                        ),
+                        title: Text(
+                          '央视体育官方 F1 全场回放（主引擎）',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        subtitle: const Text(
                           '覆盖 2024–2026 正赛全场、排位赛、冲刺赛与官方集锦（采用公开未加密标清流，双 CDN 自动容灾）',
                         ),
                       ),
@@ -336,12 +331,18 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
                     Material(
                       color: tokens.surface1,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                         side: BorderSide(color: tokens.hairline),
                       ),
-                      child: SwitchListTile(
+                      child: SwitchListTile.adaptive(
                         value: _liveService.repository.bilibiliReplayEnabled,
-                        title: const Text('启用哔哩哔哩 F1 回放补充源'),
+                        title: Text(
+                          '启用哔哩哔哩 F1 回放补充源',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
                         subtitle: const Text(
                           '提供 720P 未加密高清正赛、排位赛、冲刺赛及粤语/五星解说回放（推荐开启）',
                         ),
@@ -358,6 +359,120 @@ class _F1SourcesPageState extends State<F1SourcesPage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSubTile(
+    BuildContext context,
+    KazumiThemeTokens tokens,
+    LiveSubscription sub,
+  ) {
+    final hasError = sub.lastError != null && sub.lastError!.isNotEmpty;
+    final statusColor = !sub.enabled
+        ? tokens.textMuted
+        : hasError
+        ? tokens.danger
+        : tokens.healthy;
+
+    return Material(
+      color: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: hasError
+              ? tokens.danger.withValues(alpha: 0.45)
+              : tokens.hairline,
+        ),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+        ),
+        title: Text(
+          sub.name,
+          style: TextStyle(
+            color: tokens.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            hasError
+                ? '同步异常：${sub.lastError}'
+                : sub.isLocalFile
+                ? '本地导入 · ${sub.cachedChannelCount} 条记录'
+                : '已缓存 ${sub.cachedChannelCount} 条原始频道 · 自动提取 F1 转播台',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: hasError
+                  ? Theme.of(context).colorScheme.error
+                  : tokens.textSecondary,
+            ),
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!sub.isLocalFile)
+              IconButton(
+                tooltip: '刷新此源',
+                onPressed: _liveService.loading
+                    ? null
+                    : () => unawaited(_liveService.refreshSubscription(sub.id)),
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+            Switch.adaptive(
+              value: sub.enabled,
+              onChanged: (v) async {
+                await _liveService.repository.setSubscriptionEnabled(sub.id, v);
+                _liveService.rebuildAggregation();
+              },
+            ),
+            IconButton(
+              tooltip: '删除',
+              onPressed: () => unawaited(_confirmDelete(sub)),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 20,
+                color: tokens.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(
+    KazumiThemeTokens tokens,
+    String label, {
+    bool highlight = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: highlight ? tokens.accentSoft : tokens.surface2,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: highlight
+              ? tokens.accent.withValues(alpha: 0.5)
+              : tokens.hairline,
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+          color: highlight ? tokens.accent : tokens.textSecondary,
+        ),
+      ),
     );
   }
 }

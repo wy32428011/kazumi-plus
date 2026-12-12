@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:kazumi/bean/widget/split_list_row.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class SectionHeader extends StatelessWidget {
   const SectionHeader({super.key, required this.title, this.description});
@@ -12,24 +13,43 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Semantics(
           header: true,
-          child: DefaultTextStyle.merge(
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.w600,
-            ),
-            child: title,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 3.5,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: DefaultTextStyle.merge(
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: tokens.accent,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.25,
+                  ),
+                  child: title,
+                ),
+              ),
+            ],
           ),
         ),
         if (description != null) ...[
           const SizedBox(height: 4),
           DefaultTextStyle.merge(
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: tokens.textSecondary,
+            ),
             child: description!,
           ),
         ],
@@ -45,17 +65,17 @@ class ContentSection extends StatelessWidget {
     required Widget child,
     this.description,
     this.padding = const EdgeInsets.all(16),
-  })  : _child = child,
-        _children = null;
+  }) : _child = child,
+       _children = null;
 
   const ContentSection.group({
     super.key,
     required this.title,
     required List<Widget> children,
     this.description,
-  })  : _children = children,
-        _child = null,
-        padding = EdgeInsets.zero;
+  }) : _children = children,
+       _child = null,
+       padding = EdgeInsets.zero;
 
   final String title;
   final String? description;
@@ -65,19 +85,19 @@ class ContentSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: SectionHeader(
-              title: Text(title),
-              description: description == null ? null : Text(description!),
-            ),
-          ),
-          if (_children != null)
-            SplitListGroup(children: _children)
-          else
-            TonalCard(padding: padding, child: _child!),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: SectionHeader(
+          title: Text(title),
+          description: description == null ? null : Text(description!),
+        ),
+      ),
+      if (_children != null)
+        SplitListGroup(children: _children)
+      else
+        TonalCard(padding: padding, child: _child!),
+    ],
+  );
 }

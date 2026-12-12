@@ -211,131 +211,194 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
       body: Column(
         children: [
           Container(
-            color: tokens.surface1,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [tokens.surface1, tokens.canvas],
+              ),
+              border: Border(bottom: BorderSide(color: tokens.hairline)),
+            ),
             padding: EdgeInsets.fromLTRB(
               isTv ? 28 : 16,
-              10,
-              isTv ? 28 : 16,
               12,
+              isTv ? 28 : 16,
+              14,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isTv)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TvSearchBox(
-                          controller: _input,
-                          hint: '输入${widget.args.kind.label}片名（自动全源聚簇去重）',
-                          autofocus: true,
-                          enabled: !_verifying,
-                          onSubmitted: (_) => _search(),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      TvSelect<MediaSort>(
-                        label: '排序',
-                        value: _sort,
-                        options: [
-                          for (final s in MediaSort.values) (s, s.label),
-                        ],
-                        onChanged: (value) => setState(() => _sort = value),
-                      ),
-                    ],
-                  )
-                else
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _input,
-                          autofocus: true,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => _search(),
-                          decoration: InputDecoration(
-                            hintText: '输入片名，自动聚合去重全部健康片源…',
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              color: tokens.accent,
-                            ),
-                            suffixIcon: _input.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.close_rounded),
-                                    onPressed: () {
-                                      _input.clear();
-                                      setState(() {});
-                                    },
-                                  )
-                                : null,
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      FilledButton(
-                        onPressed: _verifying ? null : _search,
-                        child: const Text('搜索'),
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 10),
-                Row(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final s in MediaSort.values)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  label: Text(s.label),
-                                  selected: _sort == s,
-                                  showCheckmark: false,
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: tokens.surface2,
-                                  selectedColor: tokens.accentSoft,
-                                  side: BorderSide(
-                                    color: _sort == s
-                                        ? tokens.accent.withValues(alpha: 0.65)
-                                        : tokens.hairline,
-                                  ),
-                                  labelStyle: TextStyle(
-                                    fontSize: 12,
-                                    color: _sort == s
-                                        ? tokens.accent
-                                        : tokens.textSecondary,
-                                  ),
-                                  onSelected: (_) => setState(() => _sort = s),
-                                ),
+                    if (isTv)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TvSearchBox(
+                              controller: _input,
+                              hint: '输入${widget.args.kind.label}片名（自动全源聚簇去重）',
+                              autofocus: true,
+                              enabled: !_verifying,
+                              onSubmitted: (_) => _search(),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          TvSelect<MediaSort>(
+                            label: '排序',
+                            value: _sort,
+                            options: [
+                              for (final s in MediaSort.values) (s, s.label),
+                            ],
+                            onChanged: (value) => setState(() => _sort = value),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tokens.surface2,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: tokens.hairline),
                               ),
-                          ],
+                              child: TextField(
+                                controller: _input,
+                                autofocus: true,
+                                textInputAction: TextInputAction.search,
+                                onSubmitted: (_) => _search(),
+                                decoration: InputDecoration(
+                                  hintText: '输入片名，自动聚合去重全部健康片源…',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 13,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    color: tokens.accent,
+                                  ),
+                                  suffixIcon: _input.text.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.close_rounded),
+                                          onPressed: () {
+                                            _input.clear();
+                                            setState(() {});
+                                          },
+                                        )
+                                      : null,
+                                ),
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _verifying ? null : _search,
+                            icon: const Icon(Icons.search_rounded, size: 18),
+                            label: const Text('搜索'),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final s in MediaSort.values)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text(s.label),
+                                      selected: _sort == s,
+                                      showCheckmark: false,
+                                      shape: const StadiumBorder(),
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: tokens.surface2,
+                                      selectedColor: tokens.accentSoft,
+                                      side: BorderSide(
+                                        color: _sort == s
+                                            ? tokens.accent.withValues(
+                                                alpha: 0.68,
+                                              )
+                                            : tokens.hairline,
+                                      ),
+                                      labelStyle: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: _sort == s
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: _sort == s
+                                            ? tokens.accent
+                                            : tokens.textSecondary,
+                                      ),
+                                      onSelected: (_) =>
+                                          setState(() => _sort = s),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                        if (_filterRuleId != null)
+                          TextButton.icon(
+                            onPressed: () =>
+                                setState(() => _filterRuleId = null),
+                            icon: const Icon(
+                              Icons.filter_alt_off_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('清除单源筛选'),
+                          ),
+                      ],
                     ),
-                    if (_filterRuleId != null)
-                      TextButton.icon(
-                        onPressed: () => setState(() => _filterRuleId = null),
-                        icon: const Icon(Icons.filter_alt_off_rounded, size: 16),
-                        label: const Text('清除单源筛选'),
+                    if (summary != null) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: _searching
+                                  ? tokens.accent
+                                  : tokens.healthy,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              _searching
+                                  ? '正在聚合检索：已完成 ${summary.searchedSources}/${providers.length} 源 · 聚簇 ${clusters.length} 部作品…'
+                                  : '已检索 ${summary.succeededSources}/${providers.length} 个健康片源 · 聚簇去重 ${clusters.length} 部作品',
+                              style: TextStyle(
+                                color: tokens.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
+                    ],
                   ],
                 ),
-                if (summary != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _searching
-                        ? '正在聚合检索：已完成 ${summary.searchedSources}/${providers.length} 源 · 聚簇 ${clusters.length} 部作品…'
-                        : '已检索 ${summary.succeededSources}/${providers.length} 个健康片源 · 聚簇去重 ${clusters.length} 部作品',
-                    style: TextStyle(color: tokens.textMuted, fontSize: 12),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
-          Divider(height: 1, color: tokens.hairline),
           if (_searching)
             LinearProgressIndicator(
               minHeight: 2,
@@ -346,18 +409,18 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 isTv ? 28 : 16,
-                10,
+                12,
                 isTv ? 28 : 16,
                 0,
               ),
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+                  horizontal: 14,
+                  vertical: 10,
                 ),
                 decoration: BoxDecoration(
                   color: tokens.surface1,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: tokens.warning.withValues(alpha: 0.45),
                   ),
@@ -379,7 +442,7 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
                         ),
                       ),
                     ),
-                    TextButton(
+                    FilledButton.tonal(
                       onPressed: _verifying
                           ? null
                           : () => _verifyPlugin(summary.captchaPlugins.first),

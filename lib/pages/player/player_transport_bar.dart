@@ -6,10 +6,13 @@ enum PlayerTimeLabelPlacement {
   besideProgress,
   afterPlaybackButtons;
 
-  static PlayerTimeLabelPlacement forViewport(Size viewport,
-      {required bool desktop}) {
+  static PlayerTimeLabelPlacement forViewport(
+    Size viewport, {
+    required bool desktop,
+  }) {
     if (desktop) return afterPlaybackButtons;
-    final hasRoomForSideLabels = viewport.shortestSide >= 600 &&
+    final hasRoomForSideLabels =
+        viewport.shortestSide >= 600 &&
         viewport.shortestSide / viewport.longestSide >= 9 / 16;
     return hasRoomForSideLabels ? besideProgress : aboveProgress;
   }
@@ -48,27 +51,31 @@ class PlayerTransportBar extends StatelessWidget {
     if (isLive) {
       final status = liveIndicator ?? timeLabel;
       return compact
-          ? Row(
-              children: [
-                playPause,
-                ?reloadButton,
-                Expanded(child: status),
-                fullscreen,
-              ],
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Row(
+                children: [
+                  playPause,
+                  ?reloadButton,
+                  const SizedBox(width: 4),
+                  Expanded(child: status),
+                  fullscreen,
+                ],
+              ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   child: Row(
                     children: [
                       playPause,
                       nextEpisode,
                       ?reloadButton,
                       Padding(
-                        padding: const EdgeInsets.only(left: 10),
+                        padding: const EdgeInsets.only(left: 8),
                         child: status,
                       ),
                       Expanded(child: controls),
@@ -76,18 +83,22 @@ class PlayerTransportBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 6),
               ],
             );
     }
+
     return compact
-        ? Row(
-            children: [
-              playPause,
-              Expanded(child: progressBuilder(TimeLabelLocation.none)),
-              timeLabel,
-              fullscreen,
-            ],
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                playPause,
+                Expanded(child: progressBuilder(TimeLabelLocation.none)),
+                const SizedBox(width: 8),
+                timeLabel,
+                fullscreen,
+              ],
+            ),
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,19 +106,20 @@ class PlayerTransportBar extends StatelessWidget {
             children: [
               if (timePlacement == PlayerTimeLabelPlacement.aboveProgress)
                 Padding(
-                  padding: const EdgeInsets.only(left: 10, bottom: 10),
+                  padding: const EdgeInsets.only(left: 14, bottom: 8),
                   child: timeLabel,
                 ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: progressBuilder(
                   timePlacement == PlayerTimeLabelPlacement.besideProgress
                       ? TimeLabelLocation.sides
                       : TimeLabelLocation.none,
                 ),
               ),
+              const SizedBox(height: 2),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
                 child: Row(
                   children: [
                     playPause,
@@ -115,7 +127,7 @@ class PlayerTransportBar extends StatelessWidget {
                     if (timePlacement ==
                         PlayerTimeLabelPlacement.afterPlaybackButtons)
                       Padding(
-                        padding: const EdgeInsets.only(left: 10),
+                        padding: const EdgeInsets.only(left: 8, right: 4),
                         child: timeLabel,
                       ),
                     Expanded(child: controls),
@@ -123,8 +135,6 @@ class PlayerTransportBar extends StatelessWidget {
                   ],
                 ),
               ),
-              if (timePlacement != PlayerTimeLabelPlacement.aboveProgress)
-                const SizedBox(height: 6),
             ],
           );
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class PlayerContentTabs extends StatelessWidget {
   const PlayerContentTabs({
@@ -17,37 +18,60 @@ class PlayerContentTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final height = (MediaQuery.textScalerOf(context).scale(14) * 1.5 + 16)
-        .clamp(48.0, double.infinity);
-    final labels = tabLabels ??
-        [
-          '选集',
-          if (showComments) '评论',
-        ];
+    final tokens = KazumiThemeTokens.of(context);
+    final tabHeight = (MediaQuery.textScalerOf(context).scale(13.5) * 1.45 + 14)
+        .clamp(38.0, double.infinity);
+    final labels = tabLabels ?? ['选集', if (showComments) '评论'];
 
-    return Material(
-      color: colors.surface,
-      child: TabBar(
-        controller: controller,
-        padding: EdgeInsets.zero,
-        dividerHeight: 0,
-        splashBorderRadius: BorderRadius.zero,
-        indicatorSize: TabBarIndicatorSize.label,
-        indicatorWeight: 3,
-        labelColor: colors.primary,
-        unselectedLabelColor: colors.onSurfaceVariant,
-        labelStyle: theme.textTheme.titleSmall?.copyWith(
-          fontWeight: FontWeight.w700,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        border: Border(bottom: BorderSide(color: tokens.hairline, width: 1)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.surface2,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: tokens.hairline),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: TabBar(
+              controller: controller,
+              padding: EdgeInsets.zero,
+              dividerHeight: 0,
+              splashBorderRadius: BorderRadius.circular(9),
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                color: tokens.accentSoft,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: tokens.accent.withValues(alpha: 0.65),
+                  width: 1,
+                ),
+              ),
+              labelColor: tokens.accent,
+              unselectedLabelColor: tokens.textSecondary,
+              labelStyle: theme.textTheme.titleSmall?.copyWith(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+              ),
+              unselectedLabelStyle: theme.textTheme.titleSmall?.copyWith(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+              ),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+              onTap: (index) {
+                if (index == 0) onEpisodesSelected();
+              },
+              tabs: [
+                for (final label in labels) Tab(text: label, height: tabHeight),
+              ],
+            ),
+          ),
         ),
-        unselectedLabelStyle: theme.textTheme.titleSmall,
-        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-        onTap: (index) {
-          if (index == 0) onEpisodesSelected();
-        },
-        tabs: [
-          for (final label in labels) Tab(text: label, height: height),
-        ],
       ),
     );
   }

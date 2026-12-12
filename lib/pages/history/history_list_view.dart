@@ -4,6 +4,8 @@ import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/history/history_module.dart';
 import 'package:kazumi/pages/history/history_list_query.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class HistoryListView extends StatefulWidget {
   const HistoryListView({
@@ -58,10 +60,12 @@ class _HistoryListViewState extends State<HistoryListView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final groups =
-        groupHistoryEntries(widget.entries, query: _query, source: _source);
-    // Separate sliver delegates eagerly lay out the first card of every date.
+    final tokens = KazumiThemeTokens.of(context);
+    final groups = groupHistoryEntries(
+      widget.entries,
+      query: _query,
+      source: _source,
+    );
     final rows = <_HistoryListRow>[
       for (final group in groups) ...[
         _HistoryListRow(group),
@@ -72,15 +76,13 @@ class _HistoryListViewState extends State<HistoryListView> {
     final rowIndices = <Key, int>{
       for (var index = 0; index < rows.length; index++) rows[index].key: index,
     };
-    final count =
-        groups.fold<int>(0, (total, group) => total + group.entries.length);
+    final count = groups.fold<int>(
+      0,
+      (total, group) => total + group.entries.length,
+    );
     final filtered =
         _query.trim().isNotEmpty || _source != HistorySourceFilter.all;
     final now = DateTime.now();
-    const searchBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(28)),
-      borderSide: BorderSide.none,
-    );
 
     return CallbackShortcuts(
       bindings: {
@@ -95,103 +97,138 @@ class _HistoryListViewState extends State<HistoryListView> {
       },
       child: Focus(
         autofocus: true,
-        child: LayoutBuilder(builder: (context, constraints) {
-          final contentWidth = constraints.maxWidth.clamp(0.0, 960.0);
-          // Preserve full-width scrolling while centering the content.
-          final inset = (constraints.maxWidth - contentWidth) / 2 +
-              (constraints.maxWidth < 600 ? 16.0 : 24.0);
-          return Scrollbar(
-            controller: _scrollController,
-            child: CustomScrollView(
-              key: const PageStorageKey('history-list'),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final contentWidth = constraints.maxWidth.clamp(0.0, 980.0);
+            final inset =
+                (constraints.maxWidth - contentWidth) / 2 +
+                (constraints.maxWidth < 600 ? 16.0 : 24.0);
+            return Scrollbar(
               controller: _scrollController,
-              scrollBehavior:
-                  ScrollConfiguration.of(context).copyWith(scrollbars: false),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                if (widget.entries.isNotEmpty || filtered)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 16, inset, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: _searchController,
-                            focusNode: _searchFocus,
-                            textInputAction: TextInputAction.search,
-                            decoration: InputDecoration(
-                              hintText: '搜索番剧、别名或来源',
-                              prefixIcon: const Icon(Icons.search_rounded),
-                              suffixIcon: _query.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: '清除搜索',
-                                      onPressed: _clearSearch,
-                                      icon: const Icon(Icons.close_rounded),
-                                    ),
-                              filled: true,
-                              fillColor: colors.surfaceContainerHigh,
-                              constraints: const BoxConstraints(minHeight: 56),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 16),
-                              border: searchBorder,
-                              enabledBorder: searchBorder,
-                              focusedBorder: searchBorder.copyWith(
-                                borderSide:
-                                    BorderSide(color: colors.primary, width: 2),
+              child: CustomScrollView(
+                key: const PageStorageKey('history-list'),
+                controller: _scrollController,
+                scrollBehavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  if (widget.entries.isNotEmpty || filtered)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextField(
+                              controller: _searchController,
+                              focusNode: _searchFocus,
+                              textInputAction: TextInputAction.search,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: tokens.textPrimary,
                               ),
+                              decoration: InputDecoration(
+                                hintText: '搜索番剧、别名或来源',
+                                hintStyle: TextStyle(color: tokens.textMuted),
+                                isDense: true,
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 20,
+                                  color: tokens.textMuted,
+                                ),
+                                suffixIcon: _query.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: '清除搜索',
+                                        onPressed: _clearSearch,
+                                        icon: Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                filled: true,
+                                fillColor: tokens.surface1,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                    color: tokens.hairline,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: BorderSide(
+                                    color: tokens.accent,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              onChanged: (value) =>
+                                  _updateFilters(() => _query = value),
+                              onSubmitted: (_) => _searchFocus.unfocus(),
                             ),
-                            onChanged: (value) =>
-                                _updateFilters(() => _query = value),
-                            onSubmitted: (_) => _searchFocus.unfocus(),
-                          ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final source in HistorySourceFilter.values)
-                                _filter(source),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              widget.editing
-                                  ? '共 $count 条记录 · 点按删除按钮移除'
-                                  : filtered
-                                      ? '找到 $count 条记录 · 最近观看优先'
-                                      : '共 $count 条记录 · 最近观看优先',
-                              style: theme.textTheme.bodyMedium
-                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final source in HistorySourceFilter.values)
+                                  _filter(source),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      widget.editing
+                                          ? '共 $count 条 · 点按删除移除'
+                                          : filtered
+                                          ? '找到 $count 条记录'
+                                          : '共 $count 条记录 · 最近优先',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: tokens.textMuted,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                if (groups.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _emptyState(filtered),
-                  )
-                else
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 0, inset,
-                        24 + MediaQuery.paddingOf(context).bottom),
-                    sliver: SliverList.builder(
-                      itemCount: rows.length,
-                      findChildIndexCallback: (key) => rowIndices[key],
-                      itemBuilder: (context, index) =>
-                          _buildRow(context, rows[index], now),
+                  if (groups.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _emptyState(filtered),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        inset,
+                        0,
+                        inset,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      sliver: SliverList.builder(
+                        itemCount: rows.length,
+                        findChildIndexCallback: (key) => rowIndices[key],
+                        itemBuilder: (context, index) =>
+                            _buildRow(context, rows[index], now),
+                      ),
                     ),
-                  ),
-              ],
-            ),
-          );
-        }),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -199,86 +236,102 @@ class _HistoryListViewState extends State<HistoryListView> {
   Widget _buildRow(BuildContext context, _HistoryListRow row, DateTime now) {
     final group = row.group;
     final entryIndex = row.entryIndex;
+    final tokens = KazumiThemeTokens.of(context);
     if (entryIndex == null) {
       final theme = Theme.of(context);
       return Padding(
         key: row.key,
-        padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
+        padding: const EdgeInsets.fromLTRB(2, 18, 2, 10),
         child: Semantics(
           header: true,
           child: Row(
             children: [
-              Expanded(
-                child: Text(group.label(now),
-                    style: theme.textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700)),
+              Container(
+                width: 3,
+                height: 15,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-              Text('${group.entries.length} 条',
-                  style: theme.textTheme.labelLarge
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              Expanded(
+                child: Text(
+                  group.label(now),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: tokens.surface1,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Text(
+                  '${group.entries.length} 条',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: tokens.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
       );
     }
-    final shape = BorderRadius.vertical(
-      top: Radius.circular(entryIndex == 0 ? 24 : 4),
-      bottom: Radius.circular(entryIndex == group.entries.length - 1 ? 24 : 4),
-    );
     return Padding(
       key: row.key,
-      padding: const EdgeInsets.only(bottom: 2),
-      child: widget.itemBuilder(group.entries[entryIndex], shape),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: widget.itemBuilder(
+        group.entries[entryIndex],
+        BorderRadius.circular(16),
+      ),
     );
   }
 
   Widget _filter(HistorySourceFilter source) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     final selected = _source == source;
-    final colors = theme.colorScheme;
-    final shape = BorderRadius.circular(selected ? 20 : 12);
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: AnimatedContainer(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 250),
-        curve: Curves.easeInOutCubicEmphasized,
-        decoration: BoxDecoration(
-          color:
-              selected ? colors.secondaryContainer : colors.surfaceContainerLow,
-          borderRadius: shape,
-        ),
+    return TvFocusFrame(
+      radius: 999,
+      child: Semantics(
+        button: true,
+        selected: selected,
         child: Material(
-          color: Colors.transparent,
-          borderRadius: shape,
+          color: selected ? tokens.accentSoft : tokens.surface1,
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: selected
+                  ? tokens.accent.withValues(alpha: 0.55)
+                  : tokens.hairline,
+            ),
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => _updateFilters(() => _source = source),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (selected) ...[
-                      Icon(Icons.check_rounded,
-                          size: 18, color: colors.onSecondaryContainer),
-                      const SizedBox(width: 8),
-                    ],
-                    Text(source.label,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected
-                              ? colors.onSecondaryContainer
-                              : colors.onSurfaceVariant,
-                        )),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_rounded, size: 15, color: tokens.accent),
+                    const SizedBox(width: 5),
                   ],
-                ),
+                  Text(
+                    source.label,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? tokens.accent : tokens.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

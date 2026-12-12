@@ -13,6 +13,41 @@ import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
+class _ShellDestinationSpec {
+  const _ShellDestinationSpec({
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+const List<_ShellDestinationSpec> _kShellDestinations = [
+  _ShellDestinationSpec(
+    label: '放映室',
+    icon: Icons.local_movies_outlined,
+    selectedIcon: Icons.local_movies_rounded,
+  ),
+  _ShellDestinationSpec(
+    label: '时间表',
+    icon: Icons.calendar_month_outlined,
+    selectedIcon: Icons.calendar_month_rounded,
+  ),
+  _ShellDestinationSpec(
+    label: '片单',
+    icon: Icons.bookmarks_outlined,
+    selectedIcon: Icons.bookmarks_rounded,
+  ),
+  _ShellDestinationSpec(
+    label: '我的',
+    icon: Icons.tune_outlined,
+    selectedIcon: Icons.tune_rounded,
+  ),
+];
+
 class ScaffoldMenu extends StatefulWidget {
   const ScaffoldMenu({super.key, required this.location});
 
@@ -27,7 +62,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
 
   /// 侧栏节点随外壳存活，内容页切换或返回时仍能定位当前入口。
   final _tvMenuFocusNodes = List.generate(
-    4,
+    _kShellDestinations.length,
     (index) => FocusNode(debugLabel: '电视侧栏 $index'),
   );
   final _tvOutletFocusNode = FocusNode(debugLabel: '电视内容边界');
@@ -170,117 +205,189 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     );
   }
 
-  /// 电视使用固定暗房侧栏（184dp），初始落在推荐入口，右键进入内容区。
+  /// 电视使用固定曜石流光侧栏（188dp），初始落在放映室入口，右键进入内容区。
   Widget _televisionMenu(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
-    const entries = [
-      (Icons.local_movies_outlined, '放映室'),
-      (Icons.calendar_month_outlined, '时间表'),
-      (Icons.bookmarks_outlined, '片单'),
-      (Icons.tune_outlined, '我的'),
-    ];
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: SafeArea(
         child: Row(
           children: [
             AnimatedOpacity(
-              opacity: _tvRailDimmed ? 0.72 : 1.0,
+              opacity: _tvRailDimmed ? 0.74 : 1.0,
               duration: const Duration(milliseconds: 140),
               child: Container(
-                width: 184,
+                width: 188,
                 decoration: BoxDecoration(
-                  color: tokens.surface1,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      tokens.surface1,
+                      Color.lerp(tokens.surface1, tokens.canvas, 0.38)!,
+                    ],
+                  ),
                   border: Border(
                     right: BorderSide(color: tokens.hairline, width: 1),
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 27, 14, 27),
+                  padding: const EdgeInsets.fromLTRB(16, 24, 14, 22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
                           Container(
-                            width: 8,
-                            height: 8,
+                            width: 28,
+                            height: 28,
                             decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  tokens.accent.withValues(alpha: 0.28),
+                                  tokens.accentSoft,
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: tokens.accentBorder),
+                            ),
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              size: 18,
                               color: tokens.accent,
-                              shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: Text(
-                              'Kazumi Plus',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: tokens.textPrimary,
-                                  ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Kazumi Plus',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.textPrimary,
+                                        letterSpacing: 0.2,
+                                      ),
+                                ),
+                                Text(
+                                  '曜石流光 · TV',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(color: tokens.textMuted),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '银盐放映室 · TV',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      for (var index = 0; index < entries.length; index++)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: TvAction(
-                            key: ValueKey('tv-menu-$index'),
-                            focusNode: _tvMenuFocusNodes[index],
-                            autofocus: index == _selectedIndex,
-                            label: entries[index].$2,
-                            selected: index == _selectedIndex,
-                            onPressed: () => _selectDestination(index),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 14,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    entries[index].$1,
-                                    size: 21,
-                                    color: index == _selectedIndex
-                                        ? tokens.accent
-                                        : tokens.textSecondary,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      entries[index].$2,
-                                      style: TextStyle(
-                                        color: index == _selectedIndex
-                                            ? tokens.textPrimary
-                                            : tokens.textSecondary,
-                                        fontWeight: index == _selectedIndex
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
+                      const SizedBox(height: 20),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (
+                                var index = 0;
+                                index < _kShellDestinations.length;
+                                index++
+                              )
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: TvAction(
+                                    key: ValueKey('tv-menu-$index'),
+                                    focusNode: _tvMenuFocusNodes[index],
+                                    autofocus: index == _selectedIndex,
+                                    label: _kShellDestinations[index].label,
+                                    selected: index == _selectedIndex,
+                                    radius: 14,
+                                    onPressed: () => _selectDestination(index),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 13,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          AnimatedContainer(
+                                            duration: const Duration(
+                                              milliseconds: 140,
+                                            ),
+                                            width: 3.5,
+                                            height: index == _selectedIndex
+                                                ? 20
+                                                : 0,
+                                            decoration: BoxDecoration(
+                                              color: tokens.accent,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                          SizedBox(
+                                            width: index == _selectedIndex
+                                                ? 9
+                                                : 4,
+                                          ),
+                                          Icon(
+                                            index == _selectedIndex
+                                                ? _kShellDestinations[index]
+                                                      .selectedIcon
+                                                : _kShellDestinations[index]
+                                                      .icon,
+                                            size: 21,
+                                            color: index == _selectedIndex
+                                                ? tokens.accent
+                                                : tokens.textSecondary,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              _kShellDestinations[index].label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: index == _selectedIndex
+                                                    ? tokens.textPrimary
+                                                    : tokens.textSecondary,
+                                                fontWeight:
+                                                    index == _selectedIndex
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
+                                ),
+                            ],
                           ),
                         ),
-                      const Spacer(),
-                      Text(
-                        '方向键导航\n确认选择 · 返回上一级',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: tokens.textMuted,
-                          height: 1.5,
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.surface2.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: tokens.hairline),
+                        ),
+                        child: Text(
+                          '方向键导航\n确认选择 · 返回上一级',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: tokens.textMuted,
+                            height: 1.45,
+                          ),
                         ),
                       ),
                     ],
@@ -323,41 +430,51 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     return ColoredBox(color: tokens.canvas, child: child);
   }
 
+  /// 移动端竖屏低栏高胶囊指示底栏（零模糊、高响应触控）。
   Widget _bottomMenu(BuildContext context, int selectedIndex) {
     final tokens = KazumiThemeTokens.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: _outlet(context),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
-          color: tokens.surface1,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.lerp(tokens.surface1, tokens.surface2, 0.25)!,
+              tokens.surface1,
+            ],
+          ),
           border: Border(top: BorderSide(color: tokens.hairline, width: 1)),
         ),
-        child: NavigationBar(
-          destinations: const <Widget>[
-            NavigationDestination(
-              selectedIcon: Icon(Icons.local_movies_rounded),
-              icon: Icon(Icons.local_movies_outlined),
-              label: '放映室',
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 58,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  for (
+                    var index = 0;
+                    index < _kShellDestinations.length;
+                    index++
+                  )
+                    Expanded(
+                      child: _MobileBottomNavItem(
+                        spec: _kShellDestinations[index],
+                        selected: index == selectedIndex,
+                        tokens: tokens,
+                        disableAnimations: disableAnimations,
+                        onTap: () => _selectDestination(index),
+                      ),
+                    ),
+                ],
+              ),
             ),
-            NavigationDestination(
-              selectedIcon: Icon(Icons.calendar_month_rounded),
-              icon: Icon(Icons.calendar_month_outlined),
-              label: '时间表',
-            ),
-            NavigationDestination(
-              selectedIcon: Icon(Icons.bookmarks_rounded),
-              icon: Icon(Icons.bookmarks_outlined),
-              label: '片单',
-            ),
-            NavigationDestination(
-              selectedIcon: Icon(Icons.tune_rounded),
-              icon: Icon(Icons.tune_outlined),
-              label: '我的',
-            ),
-          ],
-          selectedIndex: selectedIndex,
-          onDestinationSelected: _selectDestination,
+          ),
         ),
       ),
     );
@@ -384,80 +501,401 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     }
   }
 
+  /// 桌面端与宽屏侧边悬浮胶囊导航栏（带精致品牌顶标与左侧流光指示条）。
   Widget _sideMenu(BuildContext context, int selectedIndex) {
     final tokens = KazumiThemeTokens.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      backgroundColor: tokens.surface1,
+      backgroundColor: tokens.canvas,
       body: Row(
         children: [
           Container(
+            width: 78,
             decoration: BoxDecoration(
-              color: tokens.surface1,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  tokens.surface1,
+                  Color.lerp(tokens.surface1, tokens.canvas, 0.32)!,
+                ],
+              ),
               border: Border(
                 right: BorderSide(color: tokens.hairline, width: 1),
               ),
             ),
-            child: EmbeddedNativeControlArea(
-              child: NavigationRail(
-                backgroundColor: Colors.transparent,
-                groupAlignment: -0.88,
-                minWidth: 72,
-                leading: Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 12),
-                  child: Tooltip(
-                    message: '全局检索片名、演员或导演',
-                    child: Material(
-                      color: tokens.surface2,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: tokens.hairline),
+            child: SafeArea(
+              right: false,
+              child: EmbeddedNativeControlArea(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
                       ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _openUnifiedSearch(context),
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Icon(
-                            Icons.search_rounded,
-                            color: tokens.accent,
-                            size: 22,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (constraints.maxHeight - 20).clamp(
+                            0.0,
+                            double.infinity,
                           ),
                         ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _DesktopBrandCrest(tokens: tokens),
+                            const SizedBox(height: 10),
+                            _DesktopSearchButton(
+                              tokens: tokens,
+                              onTap: () => _openUnifiedSearch(context),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Container(
+                                width: 28,
+                                height: 1,
+                                color: tokens.hairline,
+                              ),
+                            ),
+                            for (
+                              var index = 0;
+                              index < _kShellDestinations.length;
+                              index++
+                            )
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: _DesktopSideNavItem(
+                                  spec: _kShellDestinations[index],
+                                  selected: index == selectedIndex,
+                                  tokens: tokens,
+                                  disableAnimations: disableAnimations,
+                                  onTap: () => _selectDestination(index),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
-                labelType: NavigationRailLabelType.all,
-                destinations: const <NavigationRailDestination>[
-                  NavigationRailDestination(
-                    selectedIcon: Icon(Icons.local_movies_rounded),
-                    icon: Icon(Icons.local_movies_outlined),
-                    label: Text('放映室'),
-                  ),
-                  NavigationRailDestination(
-                    selectedIcon: Icon(Icons.calendar_month_rounded),
-                    icon: Icon(Icons.calendar_month_outlined),
-                    label: Text('时间表'),
-                  ),
-                  NavigationRailDestination(
-                    selectedIcon: Icon(Icons.bookmarks_rounded),
-                    icon: Icon(Icons.bookmarks_outlined),
-                    label: Text('片单'),
-                  ),
-                  NavigationRailDestination(
-                    selectedIcon: Icon(Icons.tune_rounded),
-                    icon: Icon(Icons.tune_outlined),
-                    label: Text('我的'),
-                  ),
-                ],
-                selectedIndex: selectedIndex,
-                onDestinationSelected: _selectDestination,
               ),
             ),
           ),
           Expanded(child: _outlet(context)),
         ],
+      ),
+    );
+  }
+}
+
+class _DesktopBrandCrest extends StatelessWidget {
+  const _DesktopBrandCrest({required this.tokens});
+
+  final KazumiThemeTokens tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tokens.accent.withValues(alpha: 0.24),
+                  tokens.surface2,
+                ],
+              ),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: tokens.accentBorder, width: 1),
+            ),
+            child: Icon(
+              Icons.play_arrow_rounded,
+              color: tokens.accent,
+              size: 20,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'PLUS',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.4,
+              color: tokens.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DesktopSearchButton extends StatefulWidget {
+  const _DesktopSearchButton({required this.tokens, required this.onTap});
+
+  final KazumiThemeTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  State<_DesktopSearchButton> createState() => _DesktopSearchButtonState();
+}
+
+class _DesktopSearchButtonState extends State<_DesktopSearchButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = widget.tokens;
+    return Tooltip(
+      message: '全局检索片名、演员或导演',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(13),
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: 46,
+              height: 42,
+              decoration: BoxDecoration(
+                color: _hovered ? tokens.accentSoft : tokens.surface2,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                  color: _hovered ? tokens.accentBorder : tokens.hairlineStrong,
+                  width: 1,
+                ),
+              ),
+              child: Icon(
+                Icons.search_rounded,
+                color: tokens.accent,
+                size: 21,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSideNavItem extends StatefulWidget {
+  const _DesktopSideNavItem({
+    required this.spec,
+    required this.selected,
+    required this.tokens,
+    required this.disableAnimations,
+    required this.onTap,
+  });
+
+  final _ShellDestinationSpec spec;
+  final bool selected;
+  final KazumiThemeTokens tokens;
+  final bool disableAnimations;
+  final VoidCallback onTap;
+
+  @override
+  State<_DesktopSideNavItem> createState() => _DesktopSideNavItemState();
+}
+
+class _DesktopSideNavItemState extends State<_DesktopSideNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = widget.tokens;
+    final selected = widget.selected;
+    final duration = widget.disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 160);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: widget.spec.label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            decoration: BoxDecoration(
+              gradient: selected
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        tokens.accent.withValues(
+                          alpha: tokens.isDark ? 0.20 : 0.15,
+                        ),
+                        tokens.accentSoft.withValues(
+                          alpha: tokens.isDark ? 0.10 : 0.08,
+                        ),
+                      ],
+                    )
+                  : null,
+              color: selected
+                  ? null
+                  : (_hovered ? tokens.surface2 : Colors.transparent),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? tokens.accentBorder
+                    : (_hovered ? tokens.hairline : Colors.transparent),
+                width: 1,
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned(
+                  left: 0,
+                  child: AnimatedContainer(
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    width: 3,
+                    height: selected ? 20 : 0,
+                    decoration: BoxDecoration(
+                      color: tokens.accent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      selected ? widget.spec.selectedIcon : widget.spec.icon,
+                      size: 21,
+                      color: selected
+                          ? tokens.accent
+                          : (_hovered
+                                ? tokens.textPrimary
+                                : tokens.textSecondary),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.spec.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        letterSpacing: 0.15,
+                        color: selected
+                            ? tokens.accent
+                            : (_hovered
+                                  ? tokens.textPrimary
+                                  : tokens.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileBottomNavItem extends StatelessWidget {
+  const _MobileBottomNavItem({
+    required this.spec,
+    required this.selected,
+    required this.tokens,
+    required this.disableAnimations,
+    required this.onTap,
+  });
+
+  final _ShellDestinationSpec spec;
+  final bool selected;
+  final KazumiThemeTokens tokens;
+  final bool disableAnimations;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 170);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: spec.label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                width: selected ? 18 : 0,
+                height: 2.5,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 4),
+              AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                width: 48,
+                height: 27,
+                decoration: BoxDecoration(
+                  color: selected ? tokens.accentSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                  border: selected
+                      ? Border.all(color: tokens.accentBorder, width: 1)
+                      : null,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  selected ? spec.selectedIcon : spec.icon,
+                  size: 20,
+                  color: selected ? tokens.accent : tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                spec.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  letterSpacing: 0.15,
+                  color: selected ? tokens.accent : tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

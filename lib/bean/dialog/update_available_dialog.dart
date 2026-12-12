@@ -7,6 +7,7 @@ import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/services/update/auto_updater.dart';
 import 'package:kazumi/services/update/update_download_source.dart';
 import 'package:kazumi/services/update/update_downloader.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/date_time.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -93,26 +94,30 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final availableSources = _availableSourcesFor(_type);
     if (availableSources.isNotEmpty && !availableSources.contains(_source)) {
       _source = _selectInitialSource(availableSources);
     }
     final downloadInApp = _canDownloadInApp(_type);
-    final showDownloadOptions = availableSources.isNotEmpty ||
+    final showDownloadOptions =
+        availableSources.isNotEmpty ||
         (downloadInApp &&
             widget.updateInfo.availableInstallationTypes.length > 1);
 
     return AlertDialog(
       constraints: const BoxConstraints(minWidth: 280, maxWidth: 440),
       insetPadding: const EdgeInsets.all(24),
-      backgroundColor: colors.surfaceContainerHigh,
+      backgroundColor: tokens.surface1,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+      ),
       clipBehavior: Clip.antiAlias,
       scrollable: true,
-      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-      title: _buildHeader(context, downloadInApp),
+      titlePadding: const EdgeInsets.fromLTRB(24, 22, 24, 0),
+      title: _buildHeader(context, tokens, downloadInApp),
       contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
       content: SizedBox(
         width: 392,
@@ -120,9 +125,9 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildReleaseNotes(context),
+            _buildReleaseNotes(context, tokens),
             if (showDownloadOptions) ...[
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
               _buildDownloadOptions(availableSources, downloadInApp),
             ],
             if (widget.onDisableAutoUpdateChanged != null) ...[
@@ -140,17 +145,22 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
-                title: Text('不再自动检查', style: theme.textTheme.bodyMedium),
+                title: Text(
+                  '不再自动检查',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                  ),
+                ),
               ),
             ],
           ],
         ),
       ),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
       actionsOverflowButtonSpacing: 8,
       actions: [
         TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+          style: TextButton.styleFrom(minimumSize: const Size(64, 46)),
           onPressed: () => KazumiDialog.dismiss(context: context),
           child: const Text('稍后'),
         ),
@@ -168,9 +178,12 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, bool downloadInApp) {
+  Widget _buildHeader(
+    BuildContext context,
+    KazumiThemeTokens tokens,
+    bool downloadInApp,
+  ) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final info = widget.updateInfo;
     final releasePageUrl = info.releasePageUrlFor(_source);
     // The fallback action already opens the release page.
@@ -180,12 +193,12 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
       children: [
         StateIconBadge(
           icon: Icons.system_update_alt_rounded,
-          size: 48,
-          iconSize: 24,
-          backgroundColor: colors.primaryContainer,
-          foregroundColor: colors.onPrimaryContainer,
+          size: 46,
+          iconSize: 22,
+          backgroundColor: tokens.accentSoft,
+          foregroundColor: tokens.accent,
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,35 +206,39 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
               Text(
                 '发现新版本',
                 style: theme.textTheme.headlineSmall?.copyWith(
-                  color: colors.onSurface,
-                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 runSpacing: 4,
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 2.5,
+                    ),
                     decoration: BoxDecoration(
-                      color: colors.secondaryContainer,
-                      borderRadius: BorderRadius.circular(8),
+                      color: tokens.accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: tokens.accentBorder, width: 1),
                     ),
                     child: Text(
                       info.version,
                       style: theme.textTheme.labelLarge?.copyWith(
-                        color: colors.onSecondaryContainer,
+                        color: tokens.accent,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                   if (info.publishedAt.isNotEmpty)
                     Text(
                       formatDate(info.publishedAt),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
                       ),
                     ),
                   if (showReleasePage)
@@ -236,7 +253,7 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
                         mode: LaunchMode.externalApplication,
                       ),
                       iconAlignment: IconAlignment.end,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
                       label: const Text('更新日志'),
                     ),
                 ],
@@ -248,12 +265,15 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
     );
   }
 
-  Widget _buildReleaseNotes(BuildContext context) {
+  Widget _buildReleaseNotes(BuildContext context, KazumiThemeTokens tokens) {
     final theme = Theme.of(context);
-    final maxHeight =
-        (MediaQuery.sizeOf(context).height * 0.22).clamp(96.0, 180.0);
+    final maxHeight = (MediaQuery.sizeOf(context).height * 0.22).clamp(
+      96.0,
+      180.0,
+    );
 
     return TonalCard(
+      backgroundColor: tokens.surface2,
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
@@ -265,7 +285,8 @@ class _UpdateAvailableDialogState extends State<UpdateAvailableDialog> {
             child: Text(
               widget.updateInfo.description.trim(),
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+                color: tokens.textSecondary,
+                height: 1.5,
               ),
             ),
           ),

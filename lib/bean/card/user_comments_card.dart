@@ -2,19 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:kazumi/bbcode/bbcode_widget.dart';
 import 'package:kazumi/bean/widget/bangumi_avatar.dart';
 import 'package:kazumi/modules/comments/comment_item.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/date_time.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
 class UserCommentsCard extends StatefulWidget {
   UserCommentsCard.episode(EpisodeCommentItem item, {super.key})
-      : _source = item,
-        _comment = _fromEpisode(item.comment),
-        _replies = item.replies.map(_fromEpisode).toList();
+    : _source = item,
+      _comment = _fromEpisode(item.comment),
+      _replies = item.replies.map(_fromEpisode).toList();
 
   UserCommentsCard.character(CharacterCommentItem item, {super.key})
-      : _source = item,
-        _comment = _fromCharacter(item.comment),
-        _replies = item.replies.map(_fromCharacter).toList();
+    : _source = item,
+      _comment = _fromCharacter(item.comment),
+      _replies = item.replies.map(_fromCharacter).toList();
 
   final Object _source;
   final _CommentData _comment;
@@ -36,7 +37,7 @@ class _UserCommentsCardState extends State<UserCommentsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     final replies = widget._replies;
     final visibleCount = _expanded || replies.length <= _previewCount
@@ -49,25 +50,30 @@ class _UserCommentsCardState extends State<UserCommentsCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _CommentAuthor(comment: widget._comment),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _CommentBody(content: widget._comment.content),
           if (replies.isNotEmpty) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 10),
+              padding: const EdgeInsets.only(left: 2, bottom: 8),
               child: Row(
                 children: [
-                  Icon(Icons.forum_outlined, size: 16, color: colors.primary),
-                  const SizedBox(width: 8),
-                  Text('${replies.length} 条回复',
-                      style: type.labelLarge?.copyWith(color: colors.primary)),
+                  Icon(Icons.forum_outlined, size: 15, color: tokens.accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${replies.length} 条回复',
+                    style: type.labelLarge?.copyWith(
+                      color: tokens.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ],
               ),
             ),
             AnimatedSize(
               duration: disableAnimations
                   ? Duration.zero
-                  : const Duration(milliseconds: 300),
+                  : const Duration(milliseconds: 260),
               curve: Curves.easeInOutCubicEmphasized,
               alignment: Alignment.topCenter,
               child: Column(
@@ -75,27 +81,38 @@ class _UserCommentsCardState extends State<UserCommentsCard> {
                 children: [
                   for (var index = 0; index < visibleCount; index++)
                     Padding(
-                      padding: EdgeInsets.only(top: index == 0 ? 0 : 3),
-                      child: DecoratedBox(
+                      padding: EdgeInsets.only(top: index == 0 ? 0 : 6),
+                      child: Container(
                         decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(index == 0 ? 16 : 4),
-                            bottom: Radius.circular(
-                                index == visibleCount - 1 ? 16 : 4),
-                          ),
+                          color: tokens.surface2,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: tokens.hairline),
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        clipBehavior: Clip.antiAlias,
+                        child: IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _CommentAuthor(
-                                comment: replies[index],
-                                compact: true,
+                              Container(width: 2.5, color: tokens.accentBorder),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _CommentAuthor(
+                                        comment: replies[index],
+                                        compact: true,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      _CommentBody(
+                                        content: replies[index].content,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                              const SizedBox(height: 10),
-                              _CommentBody(content: replies[index].content),
                             ],
                           ),
                         ),
@@ -113,11 +130,12 @@ class _UserCommentsCardState extends State<UserCommentsCard> {
                   child: TextButton.icon(
                     onPressed: () => setState(() => _expanded = !_expanded),
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      backgroundColor: colors.secondaryContainer,
-                      foregroundColor: colors.onSecondaryContainer,
+                      minimumSize: const Size(48, 42),
+                      backgroundColor: tokens.accentSoft,
+                      foregroundColor: tokens.accent,
+                      side: BorderSide(color: tokens.accentBorder),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     icon: AnimatedRotation(
@@ -127,9 +145,11 @@ class _UserCommentsCardState extends State<UserCommentsCard> {
                           : const Duration(milliseconds: 200),
                       child: const Icon(Icons.expand_more_rounded, size: 20),
                     ),
-                    label: Text(_expanded
-                        ? '收起回复'
-                        : '展开其余 ${replies.length - _previewCount} 条回复'),
+                    label: Text(
+                      _expanded
+                          ? '收起回复'
+                          : '展开其余 ${replies.length - _previewCount} 条回复',
+                    ),
                   ),
                 ),
               ),
@@ -150,15 +170,16 @@ class _CommentAuthor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     return Row(
       children: [
         ExcludeSemantics(
           child: BangumiAvatar(
-            radius: compact ? 16 : 22,
+            radius: compact ? 15 : 20,
             imageUrl: comment.user.avatar.large,
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,7 +191,7 @@ class _CommentAuthor extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.onSurface,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -178,7 +199,7 @@ class _CommentAuthor extends StatelessWidget {
               Text(
                 dateFormat(comment.createdAt),
                 style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: tokens.textMuted,
                 ),
               ),
             ],
@@ -197,14 +218,14 @@ class _CommentBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     return DefaultTextStyle.merge(
       style: theme.textTheme.bodyMedium?.copyWith(
-        color: theme.colorScheme.onSurface,
-        height: 1.65,
+        color: tokens.textPrimary,
+        height: 1.62,
       ),
       child: content.isEmpty
-          ? Text('该评论已被删除',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant))
+          ? Text('该评论已被删除', style: TextStyle(color: tokens.textMuted))
           : BBCodeWidget(
               bbcode: content,
               textScaler: MediaQuery.textScalerOf(context),
@@ -223,19 +244,21 @@ class UserCommentsCardBone extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [
-              Bone.circle(size: 44),
-              SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Bone.text(width: 96),
-                  SizedBox(height: 2),
-                  Bone.text(width: 64, fontSize: 11),
-                ],
-              ),
-            ]),
-            SizedBox(height: 16),
+            Row(
+              children: [
+                Bone.circle(size: 40),
+                SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Bone.text(width: 96),
+                    SizedBox(height: 3),
+                    Bone.text(width: 64, fontSize: 11),
+                  ],
+                ),
+              ],
+            ),
+            SizedBox(height: 14),
             Bone.multiText(lines: 2),
           ],
         ),
@@ -251,12 +274,15 @@ class _CommentSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(24),
-        clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: tokens.cardSheenGradient,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: tokens.hairline, width: 1),
+        ),
         child: Padding(padding: const EdgeInsets.all(16), child: child),
       ),
     );
@@ -266,13 +292,13 @@ class _CommentSurface extends StatelessWidget {
 typedef _CommentData = ({User user, String content, int createdAt});
 
 _CommentData _fromEpisode(EpisodeComment comment) => (
-      user: comment.user,
-      content: comment.comment,
-      createdAt: comment.createdAt,
-    );
+  user: comment.user,
+  content: comment.comment,
+  createdAt: comment.createdAt,
+);
 
 _CommentData _fromCharacter(CharacterComment comment) => (
-      user: comment.user,
-      content: comment.comment,
-      createdAt: comment.createdAt,
-    );
+  user: comment.user,
+  content: comment.comment,
+  createdAt: comment.createdAt,
+);

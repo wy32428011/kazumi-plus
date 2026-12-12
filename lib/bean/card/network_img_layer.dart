@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/utils/image_extension.dart';
 
@@ -46,15 +47,13 @@ class NetworkImgLayer extends StatelessWidget {
     final heroContext = flightDirection == HeroFlightDirection.push
         ? fromHeroContext
         : toHeroContext;
-    final hero =
-        flightDirection == HeroFlightDirection.push ? fromHero : toHero;
+    final hero = flightDirection == HeroFlightDirection.push
+        ? fromHero
+        : toHero;
 
     return InheritedTheme.captureAll(
       heroContext,
-      Material(
-        type: MaterialType.transparency,
-        child: hero.child,
-      ),
+      Material(type: MaterialType.transparency, child: hero.child),
     );
   }
 
@@ -134,28 +133,33 @@ class NetworkImgLayer extends StatelessWidget {
       });
 
   Widget _placeholder(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Container(
       width: width,
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Theme.of(context)
-            .colorScheme
-            .onInverseSurface
-            .withValues(alpha: 0.4),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surface2, tokens.surface3],
+        ),
         borderRadius: _borderRadius,
       ),
       child: type == 'bg'
           ? const SizedBox()
           : Center(
-              child: Image.asset(
-                type == 'avatar'
-                    ? 'assets/images/noface.jpeg'
-                    : 'assets/images/loading.png',
-                width: width,
-                height: height,
-                cacheWidth: width.cacheSize(context),
-                cacheHeight: height.cacheSize(context),
+              child: Opacity(
+                opacity: tokens.isDark ? 0.72 : 0.85,
+                child: Image.asset(
+                  type == 'avatar'
+                      ? 'assets/images/noface.jpeg'
+                      : 'assets/images/loading.png',
+                  width: width,
+                  height: height,
+                  cacheWidth: width.cacheSize(context),
+                  cacheHeight: height.cacheSize(context),
+                ),
               ),
             ),
     );

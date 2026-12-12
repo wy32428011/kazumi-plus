@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/widget/side_panel_transition.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class VideoSidePanel extends StatefulWidget {
   const VideoSidePanel({
@@ -29,8 +30,9 @@ class VideoSidePanelState extends State<VideoSidePanel>
     vsync: this,
     duration: SidePanelTransition.duration,
   );
-  late final Animation<double> _opacity =
-      _animation.drive(CurveTween(curve: Curves.easeIn));
+  late final Animation<double> _opacity = _animation.drive(
+    CurveTween(curve: Curves.easeOutCubic),
+  );
 
   bool get _isOpening =>
       _animation.status == AnimationStatus.forward ||
@@ -72,48 +74,67 @@ class VideoSidePanelState extends State<VideoSidePanel>
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => AnimatedBuilder(
-          animation: _animation,
-          builder: (context, child) {
-            if (_animation.isDismissed) return const SizedBox.shrink();
-            return Stack(
-              alignment: Alignment.centerRight,
-              children: [
-                FadeTransition(
-                  opacity: _opacity,
-                  child: GestureDetector(
-                    onTap: close,
-                    child: SizedBox.expand(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: [
-                              Colors.black.withValues(alpha: 0.5),
-                              Colors.transparent,
-                            ],
-                          ),
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => AnimatedBuilder(
+        animation: _animation,
+        builder: (context, child) {
+          if (_animation.isDismissed) return const SizedBox.shrink();
+          return Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              FadeTransition(
+                opacity: _opacity,
+                child: GestureDetector(
+                  onTap: close,
+                  child: SizedBox.expand(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerRight,
+                          end: Alignment.centerLeft,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.64),
+                            Colors.black.withValues(alpha: 0.32),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.55, 1.0],
                         ),
                       ),
                     ),
                   ),
                 ),
-                SidePanelTransition(animation: _animation, child: child!),
+              ),
+              SidePanelTransition(animation: _animation, child: child!),
+            ],
+          );
+        },
+        child: SizedBox(
+          // Keep space outside the panel for dismissal.
+          width: math.min(
+            constraints.maxWidth * 0.9,
+            (constraints.maxWidth / 3).clamp(336.0, 428.0),
+          ),
+          height: constraints.maxHeight,
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x88000000),
+                  blurRadius: 32,
+                  offset: Offset(-10, 0),
+                ),
               ],
-            );
-          },
-          child: SizedBox(
-            // Keep space outside the panel for dismissal.
-            width: math.min(constraints.maxWidth * 0.9,
-                (constraints.maxWidth / 3).clamp(320.0, 420.0)),
-            height: constraints.maxHeight,
+            ),
             child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: const BorderRadiusDirectional.only(
-                topStart: Radius.circular(28),
-                bottomStart: Radius.circular(28),
+              color: tokens.surface1,
+              shape: RoundedRectangleBorder(
+                borderRadius: const BorderRadiusDirectional.only(
+                  topStart: Radius.circular(22),
+                  bottomStart: Radius.circular(22),
+                ),
+                side: BorderSide(color: tokens.hairline, width: 1),
               ),
               clipBehavior: Clip.antiAlias,
               // Consume the hidden status-bar inset for the entire overlay.
@@ -126,5 +147,7 @@ class VideoSidePanelState extends State<VideoSidePanel>
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }

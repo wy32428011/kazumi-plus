@@ -27,6 +27,12 @@ class _SportsLiveSourcesPageState extends State<SportsLiveSourcesPage> {
       widget.sourceService ?? inject<SportsLiveSourceService>();
   bool _importing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_sourceService.repository.tryEnsureInitialized());
+  }
+
   Future<void> _showAddCustomDialog() async {
     final nameController = TextEditingController();
     final urlController = TextEditingController();
@@ -163,9 +169,7 @@ class _SportsLiveSourcesPageState extends State<SportsLiveSourcesPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除体育直播源'),
-        content: Text(
-          '确定删除「${sub.name}」吗？删除后应用升级不会自动重新安装该预置源。',
-        ),
+        content: Text('确定删除「${sub.name}」吗？删除后应用升级不会自动重新安装该预置源。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -195,11 +199,77 @@ class _SportsLiveSourcesPageState extends State<SportsLiveSourcesPage> {
       ]),
       builder: (context, _) {
         final subs = _sourceService.repository.subscriptions;
+        final enabledCount = subs.where((s) => s.enabled).length;
         return SettingsDetailScaffold(
           title: const Text('体育赛事直播源管理'),
+          actions: [
+            IconButton(
+              tooltip: '全部刷新',
+              onPressed: _sourceService.loading
+                  ? null
+                  : () => unawaited(_sourceService.refreshAll(force: true)),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [tokens.surface2, tokens.surface1],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        _pill(
+                          tokens,
+                          '启用 $enabledCount / ${subs.length} 源',
+                          highlight: true,
+                        ),
+                        _pill(tokens, '聚合 ${_sourceService.entries.length} 路信号'),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _showAddCustomDialog,
+                          icon: const Icon(Icons.add_link_rounded, size: 17),
+                          label: const Text('添加链接 / 直链'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: _importing ? null : _importLocalFile,
+                          icon: const Icon(Icons.upload_file_rounded, size: 17),
+                          label: const Text('导入 M3U / TXT'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _sourceService.loading
+                              ? null
+                              : () => unawaited(
+                                  _sourceService.refreshAll(force: true),
+                                ),
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: const Text('全部刷新'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               ContentSection(
                 title: '全品类体育直播订阅池',
                 description:
@@ -207,105 +277,10 @@ class _SportsLiveSourcesPageState extends State<SportsLiveSourcesPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: _showAddCustomDialog,
-                            icon: const Icon(Icons.add_link_rounded, size: 17),
-                            label: const Text('添加链接 / 直链'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _importing ? null : _importLocalFile,
-                            icon: const Icon(
-                              Icons.upload_file_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('导入 M3U / TXT'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _sourceService.loading
-                                ? null
-                                : () => unawaited(
-                                    _sourceService.refreshAll(force: true),
-                                  ),
-                            icon: const Icon(Icons.refresh_rounded, size: 17),
-                            label: const Text('全部刷新'),
-                          ),
-                        ],
-                      ),
-                    ),
                     for (final sub in subs)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Material(
-                          color: tokens.surface1,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(color: tokens.hairline),
-                          ),
-                          child: ListTile(
-                            title: Text(
-                              sub.name,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              [
-                                sub.isPreset ? '内置源' : '自定义源',
-                                if (sub.cachedChannelCount > 0)
-                                  '${sub.cachedChannelCount} 条条目',
-                                if (sub.lastError != null &&
-                                    sub.lastError!.isNotEmpty)
-                                  '错误：${sub.lastError}'
-                                else if (sub.lastUpdatedAt != null)
-                                  '已缓存',
-                              ].join(' · '),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: sub.lastError != null
-                                    ? Theme.of(context).colorScheme.error
-                                    : tokens.textSecondary,
-                              ),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (!sub.isLocalFile)
-                                  IconButton(
-                                    tooltip: '刷新此源',
-                                    onPressed: _sourceService.loading
-                                        ? null
-                                        : () => unawaited(
-                                            _sourceService.refreshSubscription(
-                                              sub.id,
-                                            ),
-                                          ),
-                                    icon: const Icon(Icons.sync_rounded),
-                                  ),
-                                IconButton(
-                                  tooltip: '删除',
-                                  onPressed: () =>
-                                      unawaited(_confirmDelete(sub)),
-                                  icon: const Icon(Icons.delete_outline),
-                                ),
-                                Switch(
-                                  value: sub.enabled,
-                                  onChanged: (v) async {
-                                    await _sourceService.repository
-                                        .setSubscriptionEnabled(sub.id, v);
-                                    _sourceService.rebuildAggregation();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        child: _buildSubCard(context, tokens, sub),
                       ),
                   ],
                 ),
@@ -314,6 +289,129 @@ class _SportsLiveSourcesPageState extends State<SportsLiveSourcesPage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSubCard(
+    BuildContext context,
+    KazumiThemeTokens tokens,
+    LiveSubscription sub,
+  ) {
+    final hasError = sub.lastError != null && sub.lastError!.isNotEmpty;
+    final statusColor = !sub.enabled
+        ? tokens.textMuted
+        : hasError
+        ? tokens.danger
+        : tokens.healthy;
+
+    return Material(
+      color: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: hasError
+              ? tokens.danger.withValues(alpha: 0.45)
+              : tokens.hairline,
+        ),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
+        ),
+        title: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              sub.name,
+              style: TextStyle(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            _pill(tokens, sub.isPreset ? '内置源' : '自定义源'),
+          ],
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            [
+              if (sub.cachedChannelCount > 0) '${sub.cachedChannelCount} 条条目',
+              if (hasError)
+                '错误：${sub.lastError}'
+              else if (sub.lastUpdatedAt != null)
+                '已缓存就绪',
+            ].join(' · '),
+            style: TextStyle(
+              fontSize: 12,
+              color: hasError
+                  ? Theme.of(context).colorScheme.error
+                  : tokens.textSecondary,
+            ),
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!sub.isLocalFile)
+              IconButton(
+                tooltip: '刷新此源',
+                onPressed: _sourceService.loading
+                    ? null
+                    : () => unawaited(
+                        _sourceService.refreshSubscription(sub.id),
+                      ),
+                icon: const Icon(Icons.sync_rounded),
+              ),
+            IconButton(
+              tooltip: '删除',
+              onPressed: () => unawaited(_confirmDelete(sub)),
+              icon: const Icon(Icons.delete_outline),
+            ),
+            Switch.adaptive(
+              value: sub.enabled,
+              onChanged: (v) async {
+                await _sourceService.repository.setSubscriptionEnabled(
+                  sub.id,
+                  v,
+                );
+                _sourceService.rebuildAggregation();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(
+    KazumiThemeTokens tokens,
+    String label, {
+    bool highlight = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: highlight ? tokens.accentSoft : tokens.surface2,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: highlight
+              ? tokens.accent.withValues(alpha: 0.5)
+              : tokens.hairline,
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+          color: highlight ? tokens.accent : tokens.textSecondary,
+        ),
+      ),
     );
   }
 }

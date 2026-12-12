@@ -13,6 +13,9 @@ class PlayerScreenshotControls extends StatelessWidget {
   final VoidCallback onCapture;
   final VoidCallback onReview;
 
+  static const Color _amber = Color(0xFFE5B45B);
+  static const Color _onAmber = Color(0xFF110E08);
+
   @override
   Widget build(BuildContext context) => Observer(
     builder: (context) => Row(
@@ -22,32 +25,36 @@ class PlayerScreenshotControls extends StatelessWidget {
           tooltip: '截取当前画面',
           style: IconButton.styleFrom(
             foregroundColor: Colors.white,
-            minimumSize: const Size(48, 48),
+            minimumSize: const Size(44, 44),
           ),
           onPressed: controller.busy ? null : onCapture,
           icon: controller.capturing
               ? const SizedBox.square(
-                  dimension: 20,
+                  dimension: 18,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.white,
+                    color: _amber,
                   ),
                 )
-              : const Icon(Icons.photo_camera_outlined),
+              : const Icon(Icons.photo_camera_outlined, size: 21),
         ),
         if (controller.candidates.isNotEmpty)
           IconButton(
             tooltip: '挑选截图 · ${controller.candidates.length} 张',
             style: IconButton.styleFrom(
               foregroundColor: Colors.white,
-              minimumSize: const Size(48, 48),
+              minimumSize: const Size(44, 44),
             ),
             onPressed: controller.saving ? null : onReview,
             icon: Badge.count(
               count: controller.candidates.length,
-              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              child: const Icon(Icons.photo_library_outlined),
+              backgroundColor: _amber,
+              textColor: _onAmber,
+              textStyle: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+              ),
+              child: const Icon(Icons.photo_library_outlined, size: 21),
             ),
           ),
       ],

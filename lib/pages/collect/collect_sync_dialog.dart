@@ -4,6 +4,7 @@ import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/bangumi/sync_priority.dart';
 import 'package:kazumi/modules/collect/collect_sync_plan.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 enum CollectSyncDestination { webDavSettings, bangumiSettings }
 
@@ -19,9 +20,9 @@ enum CollectSyncStep {
   final IconData _icon;
 
   CollectSyncDestination get _settings => switch (this) {
-        bangumi => CollectSyncDestination.bangumiSettings,
-        webDav || upload => CollectSyncDestination.webDavSettings,
-      };
+    bangumi => CollectSyncDestination.bangumiSettings,
+    webDav || upload => CollectSyncDestination.webDavSettings,
+  };
 }
 
 typedef CollectSyncOperation = Future<bool> Function(
@@ -67,15 +68,14 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
   bool get _finished => _phase == _SyncPhase.finished;
 
   List<_StepState> _createSteps() => [
-        if (widget.plan.shouldSyncWebDavCollectibles)
-          _StepState(CollectSyncStep.webDav),
-        if (widget.plan.shouldSyncBangumi) _StepState(CollectSyncStep.bangumi),
-        if (widget.plan.shouldSyncWebDavCollectibles &&
-            widget.plan.shouldSyncBangumi)
-          _StepState(CollectSyncStep.upload),
-      ];
+    if (widget.plan.shouldSyncWebDavCollectibles)
+      _StepState(CollectSyncStep.webDav),
+    if (widget.plan.shouldSyncBangumi) _StepState(CollectSyncStep.bangumi),
+    if (widget.plan.shouldSyncWebDavCollectibles &&
+        widget.plan.shouldSyncBangumi)
+      _StepState(CollectSyncStep.upload),
+  ];
 
-  // Removed routes can stay mounted until their exit animation ends.
   bool get _active => mounted && (ModalRoute.of(context)?.isActive ?? false);
   bool get _hasFailure =>
       _steps.any((step) => step.status == _StepStatus.failed);
@@ -92,12 +92,16 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
       if (!_active) return;
       if (state.step == CollectSyncStep.upload &&
           !widget.plan.shouldUploadWebDavAfterBangumi(
-            webDavSynced: _steps.any((s) =>
-                s.step == CollectSyncStep.webDav &&
-                s.status == _StepStatus.succeeded),
-            bangumiSynced: _steps.any((s) =>
-                s.step == CollectSyncStep.bangumi &&
-                s.status == _StepStatus.succeeded),
+            webDavSynced: _steps.any(
+              (s) =>
+                  s.step == CollectSyncStep.webDav &&
+                  s.status == _StepStatus.succeeded,
+            ),
+            bangumiSynced: _steps.any(
+              (s) =>
+                  s.step == CollectSyncStep.bangumi &&
+                  s.status == _StepStatus.succeeded,
+            ),
           )) {
         setState(() {
           state.status = _StepStatus.skipped;
@@ -118,8 +122,9 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
           onProgress: (message, current, total) {
             if (!_active || state.status != _StepStatus.running) return;
             setState(() {
-              state.message =
-                  total > 0 ? '$message · $current / $total' : message;
+              state.message = total > 0
+                  ? '$message · $current / $total'
+                  : message;
               state.progress = total > 0
                   ? (current / total).clamp(0.0, 1.0).toDouble()
                   : null;
@@ -162,20 +167,24 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 200);
     final failed = _finished && _hasFailure;
     final description = _description;
+
     return PopScope(
       canPop: !_running,
       child: AlertDialog(
         constraints: const BoxConstraints(minWidth: 280, maxWidth: 440),
-        insetPadding: const EdgeInsets.all(24),
-        backgroundColor: colors.surfaceContainerHigh,
+        insetPadding: const EdgeInsets.all(20),
+        backgroundColor: tokens.surface2,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: tokens.hairline),
+        ),
         clipBehavior: Clip.antiAlias,
         scrollable: true,
         iconPadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
@@ -185,8 +194,8 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
             child: _running
                 ? LoadingIndicator(
                     key: const ValueKey('syncing'),
-                    size: 64,
-                    color: colors.primary,
+                    size: 56,
+                    color: tokens.accent,
                     semanticsLabel: '正在同步收藏',
                   )
                 : StateIconBadge(
@@ -194,29 +203,33 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
                     icon: failed
                         ? Icons.sync_problem_rounded
                         : _finished
-                            ? Icons.done_all_rounded
-                            : Icons.sync_rounded,
-                    size: 64,
-                    iconSize: 32,
+                        ? Icons.done_all_rounded
+                        : Icons.sync_rounded,
+                    size: 56,
+                    iconSize: 28,
                     backgroundColor: failed
-                        ? colors.errorContainer
-                        : colors.primaryContainer,
+                        ? tokens.danger.withValues(alpha: 0.16)
+                        : _finished
+                        ? tokens.healthy.withValues(alpha: 0.16)
+                        : tokens.accentSoft,
                     foregroundColor: failed
-                        ? colors.onErrorContainer
-                        : colors.onPrimaryContainer,
+                        ? tokens.danger
+                        : _finished
+                        ? tokens.healthy
+                        : tokens.accent,
                   ),
           ),
         ),
-        titlePadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+        titlePadding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
         title: Semantics(
           liveRegion: true,
           child: Text(_title, textAlign: TextAlign.center),
         ),
-        titleTextStyle: theme.textTheme.headlineSmall?.copyWith(
-          color: colors.onSurface,
-          fontWeight: FontWeight.w600,
+        titleTextStyle: theme.textTheme.titleLarge?.copyWith(
+          color: tokens.textPrimary,
+          fontWeight: FontWeight.w700,
         ),
-        contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+        contentPadding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
         content: SizedBox(
           width: 392,
           child: Column(
@@ -224,35 +237,39 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (description != null) ...[
-                Text(description,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: colors.onSurfaceVariant)),
-                const SizedBox(height: 24),
+                Text(
+                  description,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 18),
               ],
               if (!widget.plan.canSync) ...[
                 _setupRow(CollectSyncDestination.webDavSettings),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 _setupRow(CollectSyncDestination.bangumiSettings),
               ] else ...[
                 for (var i = 0; i < _steps.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 4),
+                  if (i > 0) const SizedBox(height: 8),
                   _stepRow(_steps[i], i),
                 ],
                 if (_phase == _SyncPhase.ready &&
                     widget.plan.shouldSyncBangumi) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Text(
                     '冲突处理：${widget.priority.label}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: colors.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
                   ),
                 ],
               ],
             ],
           ),
         ),
-        actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         actionsOverflowButtonSpacing: 8,
         actions: _running
             ? null
@@ -260,11 +277,12 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
                 if (!_finished || failed)
                   TextButton(
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(64, 48),
+                      minimumSize: const Size(64, 44),
                     ),
                     onPressed: () => Navigator.of(context).pop(),
-                    child:
-                        Text(widget.plan.canSync && !_finished ? '取消' : '关闭'),
+                    child: Text(
+                      widget.plan.canSync && !_finished ? '取消' : '关闭',
+                    ),
                   ),
                 if (widget.plan.canSync)
                   StateActionButton(
@@ -281,55 +299,85 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
     );
   }
 
-  BorderRadius _rowRadius(int index, int length) => BorderRadius.vertical(
-        top: Radius.circular(index == 0 ? 20 : 4),
-        bottom: Radius.circular(index == length - 1 ? 20 : 4),
-      );
-
   Widget _setupRow(CollectSyncDestination destination) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final (title, description, icon) = switch (destination) {
       CollectSyncDestination.webDavSettings => (
-          'WebDAV',
-          '设置服务器，开启收藏同步',
-          Icons.cloud_sync_rounded
-        ),
+        'WebDAV',
+        '设置服务器，开启收藏同步',
+        Icons.cloud_sync_rounded,
+      ),
       CollectSyncDestination.bangumiSettings => (
-          'Bangumi',
-          '连接账号，开启状态同步',
-          Icons.bookmarks_rounded
-        ),
+        'Bangumi',
+        '连接账号，开启状态同步',
+        Icons.bookmarks_rounded,
+      ),
     };
-    return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius:
-          _rowRadius(destination.index, CollectSyncDestination.values.length),
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: tokens.hairline),
+      ),
       clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: Icon(icon, color: colors.primary),
-        title: Text(title, style: theme.textTheme.titleSmall),
-        subtitle: Text(description),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => Navigator.of(context).pop(destination),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 4,
+          ),
+          leading: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 19, color: tokens.accent),
+          ),
+          title: Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: tokens.textSecondary,
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: tokens.textMuted,
+          ),
+          onTap: () => Navigator.of(context).pop(destination),
+        ),
       ),
     );
   }
 
   Widget _stepRow(_StepState state, int index) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final active = state.status == _StepStatus.running;
     final failed = state.status == _StepStatus.failed;
+    final succeeded = state.status == _StepStatus.succeeded;
+
     final detail = state.status == _StepStatus.waiting
         ? (_running ? null : state.step._description)
         : state.message;
-    final foreground = failed
-        ? colors.onErrorContainer
+    final statusColor = failed
+        ? tokens.danger
         : active
-            ? colors.onSecondaryContainer
-            : colors.onSurface;
+        ? tokens.accent
+        : succeeded
+        ? tokens.healthy
+        : tokens.textSecondary;
+
     final statusLabel = switch (state.status) {
       _StepStatus.waiting => _running ? '等待中' : '第 ${index + 1} 步',
       _StepStatus.running => '同步中',
@@ -343,86 +391,110 @@ class _CollectSyncDialogState extends State<CollectSyncDialog> {
       _StepStatus.skipped => Icons.remove_circle_outline_rounded,
       _ => state.step._icon,
     };
+
     return Semantics(
       container: true,
-      child: Material(
-        color: failed
-            ? colors.errorContainer
-            : active
-                ? colors.secondaryContainer
-                : colors.surfaceContainerLow,
-        borderRadius: _rowRadius(index, _steps.length),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(icon, size: 24, color: foreground),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(state.step._title,
-                            style: theme.textTheme.titleSmall
-                                ?.copyWith(color: foreground)),
-                        Text(statusLabel,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                                color: active || failed
-                                    ? foreground
-                                    : colors.onSurfaceVariant)),
-                      ],
-                    ),
-                    if (detail != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        detail,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: active || failed
-                              ? foreground
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if (failed && _finished) ...[
-                      const SizedBox(height: 4),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: colors.onErrorContainer,
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () =>
-                            Navigator.of(context).pop(state.step._settings),
-                        icon: const Icon(Icons.settings_rounded, size: 18),
-                        label: const Text('检查设置'),
-                      ),
-                    ],
-                    if (active && state.progress != null) ...[
-                      const SizedBox(height: 12),
-                      LinearProgressIndicator(
-                        value: state.progress,
-                        color: colors.primary,
-                        backgroundColor:
-                            colors.onSecondaryContainer.withValues(alpha: 0.12),
-                        minHeight: 4,
-                        borderRadius: BorderRadius.circular(4),
-                        trackGap: 4,
-                        semanticsLabel: state.step._title,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+      child: Container(
+        decoration: BoxDecoration(
+          color: failed
+              ? tokens.danger.withValues(alpha: 0.10)
+              : active
+              ? tokens.accentSoft
+              : tokens.surface1,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: failed
+                ? tokens.danger.withValues(alpha: 0.45)
+                : active
+                ? tokens.accent.withValues(alpha: 0.50)
+                : tokens.hairline,
           ),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(icon, size: 22, color: statusColor),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        state.step._title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: statusColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (detail != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      detail,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: failed ? tokens.danger : tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (failed && _finished) ...[
+                    const SizedBox(height: 4),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: tokens.danger,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(48, 36),
+                      ),
+                      onPressed: () =>
+                          Navigator.of(context).pop(state.step._settings),
+                      icon: const Icon(Icons.settings_rounded, size: 16),
+                      label: const Text('检查设置'),
+                    ),
+                  ],
+                  if (active && state.progress != null) ...[
+                    const SizedBox(height: 10),
+                    LinearProgressIndicator(
+                      value: state.progress,
+                      color: tokens.accent,
+                      backgroundColor: tokens.hairline,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(4),
+                      semanticsLabel: state.step._title,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

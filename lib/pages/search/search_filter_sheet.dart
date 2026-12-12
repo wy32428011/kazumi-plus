@@ -163,15 +163,22 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
     );
   }
 
-  InputDecoration _fieldDecoration(String label) => InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: Theme.of(context).colorScheme.surfaceContainerLow,
-        // Keep labels inside the fill to avoid ExpansionTile clipping.
-        border: UnderlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none),
-      );
+  InputDecoration _fieldDecoration(String label) {
+    final tokens = KazumiThemeTokens.of(context);
+    return InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: tokens.surface2,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: tokens.hairline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: tokens.hairline),
+      ),
+    );
+  }
 
   void _apply() => Navigator.pop(
       context,
@@ -235,9 +242,32 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                 children: [
                   Align(
                       alignment: Alignment.centerLeft,
-                      child: Wrap(spacing: 8, runSpacing: 4, children: [
+                      child: Wrap(spacing: 8, runSpacing: 6, children: [
                         for (final tag in {...defaultAnimeTags, ..._draft.tags})
                           FilterChip(
+                            shape: const StadiumBorder(),
+                            showCheckmark: false,
+                            backgroundColor: KazumiThemeTokens.of(
+                              context,
+                            ).surface2,
+                            selectedColor: KazumiThemeTokens.of(
+                              context,
+                            ).accentSoft,
+                            side: BorderSide(
+                              color: _draft.tags.contains(tag)
+                                  ? KazumiThemeTokens.of(
+                                      context,
+                                    ).accent.withValues(alpha: 0.68)
+                                  : KazumiThemeTokens.of(context).hairline,
+                            ),
+                            labelStyle: TextStyle(
+                              fontWeight: _draft.tags.contains(tag)
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _draft.tags.contains(tag)
+                                  ? KazumiThemeTokens.of(context).accent
+                                  : KazumiThemeTokens.of(context).textSecondary,
+                            ),
                             label: Text(tag),
                             selected: _draft.tags.contains(tag),
                             onSelected: (selected) =>

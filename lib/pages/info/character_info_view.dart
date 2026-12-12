@@ -7,6 +7,7 @@ import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/image_preview.dart';
 import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/modules/character/character_full_item.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class CharacterInfoView extends StatelessWidget {
   const CharacterInfoView({
@@ -27,6 +28,7 @@ class CharacterInfoView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     final fields =
         character.infobox.where((field) => field.key != '引用来源').toList();
     final quickFields = fields
@@ -57,32 +59,43 @@ class CharacterInfoView extends StatelessWidget {
             children: [
               if (relation.isNotEmpty && relation != '未知') ...[
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: ShapeDecoration(
-                    color: theme.colorScheme.secondaryContainer,
-                    shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
                   ),
-                  child: Text(relation,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: theme.colorScheme.onSecondaryContainer,
-                      )),
+                  decoration: ShapeDecoration(
+                    color: tokens.accentSoft,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: tokens.accent.withValues(alpha: 0.42),
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    relation,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: tokens.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
               SelectableText(
                 name.isEmpty ? '人物' : name,
                 style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.textPrimary,
                 ),
               ),
               if (originalName.isNotEmpty && originalName != name) ...[
-                const SizedBox(height: 8),
-                SelectableText(originalName,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    )),
+                const SizedBox(height: 6),
+                SelectableText(
+                  originalName,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                ),
               ],
               if (actorNames.isNotEmpty) ...[
                 const SizedBox(height: 20),
@@ -227,7 +240,7 @@ class _CharacterPortrait extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     if (imageUrl.isEmpty) {
       return const TonalCard(
         child: SizedBox(
@@ -246,8 +259,11 @@ class _CharacterPortrait extends StatelessWidget {
       button: true,
       label: '查看人物原图',
       child: Material(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(28),
+        color: tokens.surface1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: tokens.hairline),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => ImageViewer.show(
@@ -270,20 +286,26 @@ class _CharacterPortrait extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 child: ExcludeSemantics(
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.zoom_in_rounded,
-                          size: 20, color: colors.primary),
-                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.zoom_in_rounded,
+                        size: 19,
+                        color: tokens.accent,
+                      ),
+                      const SizedBox(width: 6),
                       Flexible(
-                        child: Text('查看原图',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(color: colors.primary)),
+                        child: Text(
+                          '查看原图',
+                          style: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                color: tokens.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
                       ),
                     ],
                   ),

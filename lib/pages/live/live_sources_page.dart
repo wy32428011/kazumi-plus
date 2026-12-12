@@ -27,6 +27,12 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
       widget.sourceService ?? inject<LiveSourceService>();
   bool _importing = false;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_service.repository.tryEnsureInitialized());
+  }
+
   Future<void> _showAddRemoteDialog() async {
     final nameController = TextEditingController();
     final urlController = TextEditingController();
@@ -250,6 +256,7 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
       ]),
       builder: (context, _) {
         final subs = _service.repository.subscriptions;
+        final enabledCount = subs.where((s) => s.enabled).length;
         final epg = _service.epgService;
         final repo = _service.repository;
         return SettingsDetailScaffold(
@@ -266,21 +273,61 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _showAddRemoteDialog,
-                    icon: const Icon(Icons.add_link_rounded),
-                    label: const Text('添加链接'),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [tokens.surface2, tokens.surface1],
                   ),
-                  FilledButton.tonalIcon(
-                    onPressed: _importing ? null : _importLocalFile,
-                    icon: const Icon(Icons.file_open_outlined),
-                    label: const Text('导入 M3U / TXT'),
-                  ),
-                ],
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _badge(
+                          tokens,
+                          '启用 $enabledCount / ${subs.length} 源',
+                          highlight: true,
+                        ),
+                        _badge(tokens, '聚合 ${_service.channels.length} 台'),
+                        _badge(
+                          tokens,
+                          epg.indexedChannelCount > 0
+                              ? 'EPG 覆盖 ${epg.indexedChannelCount} 台'
+                              : (repo.epgEnabled ? 'EPG 待同步' : 'EPG 已关闭'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _showAddRemoteDialog,
+                          icon: const Icon(Icons.add_link_rounded, size: 18),
+                          label: const Text('添加链接'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: _importing ? null : _importLocalFile,
+                          icon: const Icon(
+                            Icons.file_open_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('导入 M3U / TXT'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
               ContentSection(
@@ -298,7 +345,7 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
                 child: Material(
                   color: tokens.surface1,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(14),
                     side: BorderSide(color: tokens.hairline),
                   ),
                   clipBehavior: Clip.antiAlias,
@@ -319,8 +366,12 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
                           if (v) unawaited(epg.ensureLoaded());
                         },
                       ),
-                      const Divider(height: 1),
+                      Divider(height: 1, color: tokens.hairline),
                       ListTile(
+                        leading: Icon(
+                          Icons.event_note_rounded,
+                          color: tokens.accent,
+                        ),
                         title: const Text('自定义 EPG XMLTV 地址'),
                         subtitle: Text(
                           repo.customEpgUrl.isEmpty
@@ -330,15 +381,19 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
                         trailing: const Icon(Icons.edit_outlined, size: 18),
                         onTap: _editCustomEpgDialog,
                       ),
-                      const Divider(height: 1),
+                      Divider(height: 1, color: tokens.hairline),
                       ListTile(
+                        leading: Icon(
+                          Icons.sync_rounded,
+                          color: tokens.textSecondary,
+                        ),
                         title: const Text('立即刷新今日节目单'),
                         trailing: const Icon(Icons.refresh_rounded, size: 18),
                         onTap: repo.epgEnabled
                             ? () => unawaited(epg.ensureLoaded(force: true))
                             : null,
                       ),
-                      const Divider(height: 1),
+                      Divider(height: 1, color: tokens.hairline),
                       SwitchListTile.adaptive(
                         title: const Text('仅保留 IPv4 线路'),
                         subtitle: const Text(
@@ -364,31 +419,48 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
     KazumiThemeTokens tokens,
     LiveSubscription sub,
   ) {
+    final hasError = sub.lastError != null && sub.lastError!.isNotEmpty;
+    final statusColor = !sub.enabled
+        ? tokens.textMuted
+        : hasError
+        ? tokens.danger
+        : tokens.healthy;
     final subtitleLines = <String>[
-      if (sub.isLocalFile)
-        '本地导入文件'
-      else
-        sub.url,
+      if (sub.isLocalFile) '本地导入文件' else sub.url,
       if (sub.lastUpdatedAt != null)
         '已解析 ${sub.cachedChannelCount} 条 · 更新于 ${_formatTime(sub.lastUpdatedAt!)}'
       else if (sub.cachedChannelCount > 0)
         '已缓存 ${sub.cachedChannelCount} 条',
-      if (sub.lastError != null && sub.lastError!.isNotEmpty)
-        '上次刷新失败：${sub.lastError}',
+      if (hasError) '上次刷新失败：${sub.lastError}',
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: tokens.surface1,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: tokens.hairline),
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: hasError
+                ? tokens.danger.withValues(alpha: 0.45)
+                : tokens.hairline,
+          ),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6, right: 10),
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -401,24 +473,24 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
                         Text(
                           sub.name,
                           style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
                         ),
-                        if (sub.isPreset)
-                          _badge(tokens, '预置')
-                        else
-                          _badge(tokens, '自定义'),
+                        _badge(tokens, sub.isPreset ? '预置' : '自定义'),
                         if (sub.requiresIpv6)
                           _badge(tokens, '需 IPv6', highlight: true),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
                       subtitleLines.join('\n'),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: sub.lastError != null
+                        color: hasError
                             ? Theme.of(context).colorScheme.error
                             : tokens.textSecondary,
-                        height: 1.35,
+                        height: 1.38,
                       ),
                     ),
                   ],
@@ -471,10 +543,10 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
     bool highlight = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: highlight ? tokens.accentSoft : tokens.surface2,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(
           color: highlight
               ? tokens.accent.withValues(alpha: 0.5)
@@ -485,18 +557,18 @@ class _LiveSourcesPageState extends State<LiveSourcesPage> {
         text,
         style: TextStyle(
           fontSize: 10.5,
+          fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
           color: highlight ? tokens.accent : tokens.textSecondary,
-          fontWeight: highlight ? FontWeight.w600 : FontWeight.w500,
         ),
       ),
     );
   }
 
-  static String _formatTime(DateTime dt) {
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    final h = dt.hour.toString().padLeft(2, '0');
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$m-$d $h:$min';
+  static String _formatTime(DateTime time) {
+    final local = time.toLocal();
+    return '${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')} '
+        '${local.hour.toString().padLeft(2, '0')}:'
+        '${local.minute.toString().padLeft(2, '0')}';
   }
 }

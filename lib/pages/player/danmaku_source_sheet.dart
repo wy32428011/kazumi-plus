@@ -11,7 +11,6 @@ import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/error_widget.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/side_panel_transition.dart';
-import 'package:kazumi/bean/widget/split_list_row.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/danmaku/danmaku_episode_response.dart';
 import 'package:kazumi/modules/danmaku/danmaku_search_response.dart';
@@ -21,10 +20,11 @@ import 'package:kazumi/request/apis/bilibili_danmaku_api.dart';
 import 'package:kazumi/request/apis/danmaku_api.dart';
 import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 const _episodeToolThreshold = 25;
 const _episodeSegmentSize = 100;
-const _episodeRowExtent = 64.0;
+const _episodeRowExtent = 60.0;
 
 Future<void> showDanmakuSourceSheet(
   BuildContext context, {
@@ -35,12 +35,12 @@ Future<void> showDanmakuSourceSheet(
   MediaKind? mediaKind,
 }) async {
   Widget buildSheet(BuildContext _) => _DanmakuSourceSheet(
-        historyKey: historyKey,
-        initialKeyword: initialKeyword,
-        danmakuController: danmakuController,
-        onBeforeApply: onBeforeApply,
-        mediaKind: mediaKind,
-      );
+    historyKey: historyKey,
+    initialKeyword: initialKeyword,
+    danmakuController: danmakuController,
+    onBeforeApply: onBeforeApply,
+    mediaKind: mediaKind,
+  );
 
   if (MediaQuery.orientationOf(context) == Orientation.portrait) {
     await showAdaptiveBottomSheet<void>(
@@ -58,22 +58,37 @@ Future<void> showDanmakuSourceSheet(
     transitionDuration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : SidePanelTransition.duration,
-    transitionBuilder: (_, animation, __, child) => Align(
+    transitionBuilder: (_, animation, _, child) => Align(
       alignment: Alignment.centerRight,
       child: SidePanelTransition(animation: animation, child: child),
     ),
     builder: (context) {
       final size = MediaQuery.sizeOf(context);
+      final tokens = KazumiThemeTokens.of(context);
       return SizedBox(
-        width: math.min(440, size.width * 0.46),
+        width: math.min(440, size.width * 0.48),
         height: double.infinity,
-        child: Material(
-          color: Theme.of(context).colorScheme.surface,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x78000000),
+                blurRadius: 28,
+                offset: Offset(-8, 0),
+              ),
+            ],
           ),
-          clipBehavior: Clip.antiAlias,
-          child: buildSheet(context),
+          child: Material(
+            color: tokens.surface1,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(20),
+              ),
+              side: BorderSide(color: tokens.hairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: buildSheet(context),
+          ),
         ),
       );
     },
@@ -102,8 +117,9 @@ class _DanmakuSourceSheet extends StatefulWidget {
 }
 
 class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
-  late final _keywordController =
-      TextEditingController(text: widget.initialKeyword);
+  late final _keywordController = TextEditingController(
+    text: widget.initialKeyword,
+  );
   final _episodeSearchController = TextEditingController();
   final _episodeJumpController = TextEditingController();
   final _episodeScrollController = ScrollController();
@@ -156,12 +172,17 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
       }
     });
     if (recordSearch) {
-      unawaited(GStorage.putStringListSettingByName(
-        _historyKey,
-        List<String>.of(_recentKeywords),
-      ).catchError((Object error) {
-        KazumiLogger().w('Danmaku search history failed to save', error: error);
-      }));
+      unawaited(
+        GStorage.putStringListSettingByName(
+          _historyKey,
+          List<String>.of(_recentKeywords),
+        ).catchError((Object error) {
+          KazumiLogger().w(
+            'Danmaku search history failed to save',
+            error: error,
+          );
+        }),
+      );
     }
     try {
       final response = await DanmakuApi.searchAnimes(
@@ -198,17 +219,18 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
     });
     try {
       final episodes = switch (anime.catalog) {
-        DanmakuCatalog.bilibili =>
-          await BilibiliDanmakuApi.episodes(anime.animeId),
+        DanmakuCatalog.bilibili => await BilibiliDanmakuApi.episodes(
+          anime.animeId,
+        ),
         DanmakuCatalog.custom => await DanmakuApi.getCustomEpisodes(
+          anime.animeId,
+          fallback: anime.inlineEpisodes,
+        ),
+        _ =>
+          (await DanmakuApi.getDanDanEpisodesByDanDanBangumiID(
             anime.animeId,
             fallback: anime.inlineEpisodes,
-          ),
-        _ => (await DanmakuApi.getDanDanEpisodesByDanDanBangumiID(
-            anime.animeId,
-            fallback: anime.inlineEpisodes,
-          ))
-              .episodes,
+          )).episodes,
       };
       if (!mounted) return;
       setState(() {
@@ -236,19 +258,17 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
           await widget.danmakuController.replaceDanmakus(
             await BilibiliDanmakuApi.comments(episode.episodeId),
           ),
-        DanmakuCatalog.custom =>
-          await widget.danmakuController.replaceDanmakus(
-            await DanmakuApi.getCustomComments(episode.episodeId),
-          ),
-        _ => await widget.danmakuController
-            .getDanDanmakuByEpisodeID(episode.episodeId),
+        DanmakuCatalog.custom => await widget.danmakuController.replaceDanmakus(
+          await DanmakuApi.getCustomComments(episode.episodeId),
+        ),
+        _ => await widget.danmakuController.getDanDanmakuByEpisodeID(
+          episode.episodeId,
+        ),
       };
       if (!mounted) return;
       widget.danmakuController.setDanmakuEnabled(hasDanmakus);
       KazumiDialog.dismiss(context: context);
-      KazumiDialog.showToast(
-        message: hasDanmakus ? '已切换弹幕源' : '暂无弹幕',
-      );
+      KazumiDialog.showToast(message: hasDanmakus ? '已切换弹幕源' : '暂无弹幕');
     } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -256,16 +276,12 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
     }
   }
 
-  String _catalogLabel(DanmakuSearchAnime anime) {
-    final sourceLabel = switch (anime.catalog) {
+  String _sourceBadgeText(DanmakuSearchAnime anime) {
+    return switch (anime.catalog) {
       DanmakuCatalog.custom => '自定义弹幕库',
       DanmakuCatalog.bilibili => 'B站',
       _ => '弹弹Play',
     };
-    if (anime.typeDescription.isEmpty) {
-      return sourceLabel;
-    }
-    return '$sourceLabel · ${anime.typeDescription}';
   }
 
   List<DanmakuEpisode> get _visibleEpisodes {
@@ -331,24 +347,35 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
   void _goBack() {
     setState(() {
       _error = null;
-      _step =
-          _step == _SourceStep.episode ? _SourceStep.anime : _SourceStep.search;
+      _step = _step == _SourceStep.episode
+          ? _SourceStep.anime
+          : _SourceStep.search;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return AnimatedPadding(
       duration: const Duration(milliseconds: 180),
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
         child: InputDecorationTheme(
-          data: const InputDecorationThemeData(
+          data: InputDecorationThemeData(
             filled: true,
+            fillColor: tokens.surface2,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(14)),
+              borderSide: BorderSide(color: tokens.hairline),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(14)),
+              borderSide: BorderSide(color: tokens.accent, width: 1.3),
+            ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(16)),
-              borderSide: BorderSide.none,
+              borderRadius: const BorderRadius.all(Radius.circular(14)),
+              borderSide: BorderSide(color: tokens.hairline),
             ),
           ),
           child: Column(
@@ -358,8 +385,9 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
                 step: _step,
                 keyword: _keywordController.text.trim(),
                 animeTitle: _animeTitle,
-                onBack:
-                    _step == _SourceStep.search || _loading ? null : _goBack,
+                onBack: _step == _SourceStep.search || _loading
+                    ? null
+                    : _goBack,
                 onClose: () => KazumiDialog.dismiss(context: context),
               ),
               Flexible(child: _loading ? _buildLoading() : _buildBody()),
@@ -371,20 +399,40 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
   }
 
   Widget _buildLoading() {
+    final tokens = KazumiThemeTokens.of(context);
     final label = switch (_step) {
       _SourceStep.search || _SourceStep.anime => '搜索中…',
       _SourceStep.episode => _episodes.isEmpty ? '加载分集…' : '切换中…',
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: 52, horizontal: 20),
       child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LoadingIndicator(size: 22, semanticsLabel: label),
-            const SizedBox(width: 12),
-            Text(label, style: Theme.of(context).textTheme.bodyMedium),
-          ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: tokens.surface2,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tokens.hairline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LoadingIndicator(
+                size: 20,
+                color: tokens.accent,
+                semanticsLabel: label,
+              ),
+              const SizedBox(width: 12),
+              Text(
+                label,
+                style: TextStyle(
+                  color: tokens.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -399,7 +447,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
   }
 
   Widget _buildSearch() {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       children: [
         Padding(
@@ -413,13 +461,13 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
               onSubmitted: (_) => _searchAnime(),
               decoration: InputDecoration(
                 hintText: '作品名称',
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: Icon(Icons.search_rounded, color: tokens.accent),
                 suffixIcon: value.text.isEmpty
                     ? null
                     : IconButton(
                         tooltip: '清空',
                         onPressed: () => _keywordController.clear(),
-                        icon: const Icon(Icons.close, size: 18),
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
               ),
             ),
@@ -432,13 +480,33 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (_error != null) ...[
-                  Text(_error!, style: TextStyle(color: colors.error)),
-                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.danger.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: tokens.danger.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: tokens.danger, fontSize: 12.5),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                 ],
                 if (_recentKeywords.isNotEmpty) ...[
                   Text(
                     '最近搜索',
-                    style: Theme.of(context).textTheme.labelLarge,
+                    style: TextStyle(
+                      color: tokens.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -447,8 +515,23 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
                     children: [
                       for (final keyword in _recentKeywords)
                         ActionChip(
-                          avatar: const Icon(Icons.history, size: 16),
-                          label: Text(keyword),
+                          avatar: Icon(
+                            Icons.history_rounded,
+                            size: 15,
+                            color: tokens.accent,
+                          ),
+                          backgroundColor: tokens.surface2,
+                          side: BorderSide(color: tokens.hairline),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          label: Text(
+                            keyword,
+                            style: TextStyle(
+                              color: tokens.textPrimary,
+                              fontSize: 12.5,
+                            ),
+                          ),
                           onPressed: () {
                             _keywordController.text = keyword;
                             _keywordController.selection =
@@ -465,7 +548,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
         ),
         DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
+            border: Border(top: BorderSide(color: tokens.hairline)),
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
@@ -479,7 +562,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
                 const SizedBox(width: 10),
                 StateActionButton(
                   onPressed: _searchAnime,
-                  icon: Icons.search,
+                  icon: Icons.search_rounded,
                   text: '搜索',
                 ),
               ],
@@ -491,14 +574,13 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
   }
 
   Widget _buildAnimeList() {
+    final tokens = KazumiThemeTokens.of(context);
     if (_error != null) {
       return GeneralEmptyState(
         compact: true,
-        icon: Icons.search_off,
+        icon: Icons.search_off_rounded,
         title: _error!,
-        actions: [
-          StateActionButton.tonal(onPressed: _goBack, text: '返回搜索'),
-        ],
+        actions: [StateActionButton.tonal(onPressed: _goBack, text: '返回搜索')],
       );
     }
     return Column(
@@ -506,10 +588,13 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
       children: [
         if (_hasMore)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            child: Text(
-              '仅显示部分结果',
-              style: Theme.of(context).textTheme.bodySmall,
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '仅显示部分结果',
+                style: TextStyle(color: tokens.textMuted, fontSize: 12),
+              ),
             ),
           ),
         Flexible(
@@ -517,22 +602,90 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
             itemCount: _animes.length,
-            separatorBuilder: (_, __) =>
-                const SizedBox(height: splitListRowGap),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final anime = _animes[index];
-              return SplitListRow(
-                topRadius:
-                    index == 0 ? splitListOuterRadius : splitListInnerRadius,
-                bottomRadius: index == _animes.length - 1
-                    ? splitListOuterRadius
-                    : splitListInnerRadius,
-                onTap: () => _selectAnime(anime),
-                child: ListTile(
-                  title: Text(anime.animeTitle,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(_catalogLabel(anime)),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+              final sourceBadge = _sourceBadgeText(anime);
+              return Material(
+                color: tokens.surface2,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: tokens.hairline),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => _selectAnime(anime),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                anime.animeTitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: tokens.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.accentSoft,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: tokens.accent.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      sourceBadge,
+                                      style: TextStyle(
+                                        color: tokens.accent,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  if (anime.typeDescription.isNotEmpty)
+                                    Text(
+                                      anime.typeDescription,
+                                      style: TextStyle(
+                                        color: tokens.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: tokens.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },
@@ -543,6 +696,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
   }
 
   Widget _buildEpisodeList() {
+    final tokens = KazumiThemeTokens.of(context);
     if (_error != null) {
       return GeneralErrorWidget(
         compact: true,
@@ -574,7 +728,7 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
           child: visible.isEmpty
               ? const GeneralEmptyState(
                   compact: true,
-                  icon: Icons.filter_list_off,
+                  icon: Icons.filter_list_off_rounded,
                   title: '未找到分集',
                 )
               : ListView.builder(
@@ -585,19 +739,46 @@ class _DanmakuSourceSheetState extends State<_DanmakuSourceSheet> {
                   itemBuilder: (context, index) {
                     final episode = visible[index];
                     return Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: splitListRowGap / 2),
-                      child: SplitListRow(
-                        topRadius: index == 0
-                            ? splitListOuterRadius
-                            : splitListInnerRadius,
-                        bottomRadius: index == visible.length - 1
-                            ? splitListOuterRadius
-                            : splitListInnerRadius,
-                        onTap: () => _selectEpisode(episode),
-                        child: ListTile(
-                          title: Text(episode.episodeTitle,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                      padding: const EdgeInsets.symmetric(vertical: 3.5),
+                      child: Material(
+                        color: tokens.surface2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(color: tokens.hairline),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _selectEpisode(episode),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.subtitles_outlined,
+                                  size: 17,
+                                  color: tokens.accent,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    episode.episodeTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: tokens.textPrimary,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: tokens.textMuted,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     );
@@ -625,23 +806,23 @@ class _SheetHeader extends StatelessWidget {
   final VoidCallback onClose;
 
   String get title => switch (step) {
-        _SourceStep.search => '选择弹幕源',
-        _SourceStep.anime => '选择作品',
-        _SourceStep.episode => '选择分集',
-      };
+    _SourceStep.search => '选择弹幕源',
+    _SourceStep.anime => '选择作品',
+    _SourceStep.episode => '选择分集',
+  };
 
   String? get subtitle => switch (step) {
-        _SourceStep.search => null,
-        _SourceStep.anime => keyword,
-        _SourceStep.episode => animeTitle,
-      };
+    _SourceStep.search => null,
+    _SourceStep.anime => keyword,
+    _SourceStep.episode => animeTitle,
+  };
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final subtitle = this.subtitle;
     return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 8),
+      padding: const EdgeInsets.only(top: 10, bottom: 8),
       child: Column(
         children: [
           MaterialBottomSheetHeader(
@@ -651,20 +832,26 @@ class _SheetHeader extends StatelessWidget {
                 : IconButton(
                     tooltip: '返回',
                     onPressed: onBack,
-                    icon: const Icon(Icons.arrow_back),
+                    icon: const Icon(Icons.arrow_back_rounded),
                   ),
             onClose: onClose,
             compact: true,
           ),
-          if (subtitle != null)
+          if (subtitle != null && subtitle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall),
+                child: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
             ),
           const SizedBox(height: 10),
@@ -673,19 +860,20 @@ class _SheetHeader extends StatelessWidget {
             child: Row(
               children: List.generate(_SourceStep.values.length, (index) {
                 final color = index == step.index
-                    ? colors.primary
+                    ? tokens.accent
                     : index < step.index
-                        ? colors.primaryContainer
-                        : colors.outlineVariant;
+                    ? tokens.accent.withValues(alpha: 0.42)
+                    : tokens.hairline;
                 return Expanded(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: EdgeInsets.only(
-                        right: index == _SourceStep.values.length - 1 ? 0 : 6),
+                      right: index == _SourceStep.values.length - 1 ? 0 : 6,
+                    ),
                     height: 4,
                     decoration: BoxDecoration(
                       color: color,
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: BorderRadius.circular(99),
                     ),
                   ),
                 );
@@ -721,14 +909,14 @@ class _EpisodeToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final showSegments = total > _episodeSegmentSize;
     final segmentCount = (total / _episodeSegmentSize).ceil();
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+        border: Border(bottom: BorderSide(color: tokens.hairline)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -737,14 +925,14 @@ class _EpisodeToolbar extends StatelessWidget {
             children: [
               Expanded(
                 child: SizedBox(
-                  height: 46,
+                  height: 44,
                   child: TextField(
                     controller: searchController,
                     onChanged: onSearch,
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: '标题或集号',
-                      prefixIcon: const Icon(Icons.search, size: 18),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       suffixIcon: searchController.text.isEmpty
                           ? null
                           : IconButton(
@@ -753,7 +941,7 @@ class _EpisodeToolbar extends StatelessWidget {
                                 searchController.clear();
                                 onSearch('');
                               },
-                              icon: const Icon(Icons.close, size: 18),
+                              icon: const Icon(Icons.close_rounded, size: 18),
                             ),
                     ),
                   ),
@@ -762,8 +950,8 @@ class _EpisodeToolbar extends StatelessWidget {
               if (showSegments) ...[
                 const SizedBox(width: 8),
                 SizedBox(
-                  width: 126,
-                  height: 46,
+                  width: 124,
+                  height: 44,
                   child: TextField(
                     controller: jumpController,
                     keyboardType: TextInputType.number,
@@ -776,7 +964,7 @@ class _EpisodeToolbar extends StatelessWidget {
                       suffixIcon: IconButton(
                         tooltip: '跳转',
                         onPressed: onJump,
-                        icon: const Icon(Icons.arrow_forward, size: 18),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                       ),
                     ),
                   ),
@@ -792,7 +980,11 @@ class _EpisodeToolbar extends StatelessWidget {
                 children: [
                   Text(
                     '集数',
-                    style: Theme.of(context).textTheme.labelMedium,
+                    style: TextStyle(
+                      color: tokens.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -815,7 +1007,8 @@ class _EpisodeToolbar extends StatelessWidget {
                             _SegmentChip(
                               label:
                                   '${index * _episodeSegmentSize + 1}-${((index + 1) * _episodeSegmentSize).clamp(0, total)}',
-                              selected: segmentStart ==
+                              selected:
+                                  segmentStart ==
                                   index * _episodeSegmentSize + 1,
                               onTap: () =>
                                   onSegment(index * _episodeSegmentSize + 1),
@@ -831,7 +1024,7 @@ class _EpisodeToolbar extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             matched == total ? '共 $total 集' : '显示 $matched 集，共 $total 集',
-            style: Theme.of(context).textTheme.bodySmall,
+            style: TextStyle(color: tokens.textMuted, fontSize: 12),
           ),
         ],
       ),
@@ -852,11 +1045,21 @@ class _SegmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
         label: Text(label),
         selected: selected,
+        backgroundColor: tokens.surface2,
+        selectedColor: tokens.accentSoft,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        side: BorderSide(color: selected ? tokens.accent : tokens.hairline),
+        labelStyle: TextStyle(
+          color: selected ? tokens.accent : tokens.textSecondary,
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
         onSelected: (_) => onTap(),
         showCheckmark: false,
       ),

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:kazumi/bean/widget/collect_button.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
-// 视频卡片 - 水平布局
+/// 视频详情概览卡片 - 水平曜石影院布局
 class BangumiInfoCardV extends StatefulWidget {
   const BangumiInfoCardV({
     super.key,
@@ -27,112 +28,158 @@ class BangumiInfoCardV extends StatefulWidget {
 class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
   int touchedIndex = -1;
 
-  Widget get voteBarChart {
+  Widget _buildVoteBarChart(KazumiThemeTokens tokens) {
     return Flexible(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '  评分透视:',
-          ),
-          SizedBox(height: 16),
-          AspectRatio(
-            aspectRatio: 2,
-            child: BarChart(
-              duration: Duration(milliseconds: 80),
-              BarChartData(
-                // alignment: BarChartAlignment.spaceEvenly,
-                borderData: FlBorderData(show: false),
-                gridData: FlGridData(show: false),
-                barTouchData: BarTouchData(
-                  touchCallback: (FlTouchEvent event, barTouchResponse) {
-                    setState(() {
-                      if (!event.isInterestedForInteractions ||
-                          barTouchResponse == null ||
-                          barTouchResponse.spot == null) {
-                        touchedIndex = -1;
-                        return;
-                      }
-                      touchedIndex =
-                          barTouchResponse.spot!.touchedBarGroupIndex;
-                    });
-                  },
-                  touchTooltipData: BarTouchTooltipData(
-                    getTooltipColor: (_) =>
-                        Theme.of(context).colorScheme.inverseSurface,
-                    getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                      var percentage =
-                          widget.bangumiItem.votesCount[groupIndex] /
-                              widget.bangumiItem.votes *
-                              100;
-                      return BarTooltipItem(
-                        '${percentage.toStringAsFixed(2)}% (${widget.bangumiItem.votesCount[groupIndex]}人)',
-                        TextStyle(
-                            color:
-                                Theme.of(context).colorScheme.onInverseSurface),
-                      );
-                    },
-                  ),
-                ),
-                barGroups: List<BarChartGroupData>.generate(
-                  10,
-                  (i) => BarChartGroupData(
-                    x: i + 1,
-                    barRods: [
-                      BarChartRodData(
-                        toY: widget.bangumiItem.votesCount[i].toDouble(),
-                        color: touchedIndex == i
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).disabledColor,
-                        width: 20,
-                        borderRadius:
-                            BorderRadius.vertical(top: Radius.circular(5)),
-                      )
-                    ],
-                    // showingTooltipIndicators: [0],
-                  ),
-                ),
-                titlesData: FlTitlesData(
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      getTitlesWidget: (value, meta) => SideTitleWidget(
-                        meta: meta,
-                        space: 10,
-                        child: Text(value.toInt().toString()),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        decoration: BoxDecoration(
+          color: tokens.surface1,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tokens.hairline),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '  评分透视:',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: AspectRatio(
+                aspectRatio: 2,
+                child: BarChart(
+                  duration: const Duration(milliseconds: 80),
+                  BarChartData(
+                    borderData: FlBorderData(show: false),
+                    gridData: const FlGridData(show: false),
+                    barTouchData: BarTouchData(
+                      touchCallback: (FlTouchEvent event, barTouchResponse) {
+                        setState(() {
+                          if (!event.isInterestedForInteractions ||
+                              barTouchResponse == null ||
+                              barTouchResponse.spot == null) {
+                            touchedIndex = -1;
+                            return;
+                          }
+                          touchedIndex =
+                              barTouchResponse.spot!.touchedBarGroupIndex;
+                        });
+                      },
+                      touchTooltipData: BarTouchTooltipData(
+                        getTooltipColor: (_) => tokens.surface3,
+                        tooltipBorder: BorderSide(color: tokens.hairlineStrong),
+                        getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                          final totalVotes = widget.bangumiItem.votes;
+                          final percentage = totalVotes > 0
+                              ? widget.bangumiItem.votesCount[groupIndex] /
+                                    totalVotes *
+                                    100
+                              : 0.0;
+                          return BarTooltipItem(
+                            '${percentage.toStringAsFixed(2)}% (${widget.bangumiItem.votesCount[groupIndex]}人)',
+                            TextStyle(
+                              color: tokens.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          );
+                        },
                       ),
                     ),
+                    barGroups: List<BarChartGroupData>.generate(
+                      10,
+                      (i) => BarChartGroupData(
+                        x: i + 1,
+                        barRods: [
+                          BarChartRodData(
+                            toY: i < widget.bangumiItem.votesCount.length
+                                ? widget.bangumiItem.votesCount[i].toDouble()
+                                : 0,
+                            color: touchedIndex == i
+                                ? tokens.accent
+                                : tokens.surface3,
+                            width: 16,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 26,
+                          getTitlesWidget: (value, meta) => SideTitleWidget(
+                            meta: meta,
+                            space: 8,
+                            child: Text(
+                              value.toInt().toString(),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.textMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      topTitles: const AxisTitles(),
+                      leftTitles: const AxisTitles(),
+                      rightTitles: const AxisTitles(),
+                    ),
                   ),
-                  topTitles: const AxisTitles(),
-                  leftTitles: const AxisTitles(),
-                  rightTitles: const AxisTitles(),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final labelStyle = TextStyle(
+      fontSize: 12.5,
+      color: tokens.textSecondary,
+      fontWeight: FontWeight.w500,
+    );
+    final accentValueStyle = TextStyle(
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+      color: tokens.accent,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
     return Container(
       height: 300,
-      constraints: BoxConstraints(maxWidth: 950),
+      constraints: const BoxConstraints(maxWidth: 950),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             widget.bangumiItem.nameCn == ''
                 ? widget.bangumiItem.name
-                : (widget.bangumiItem.nameCn),
+                : widget.bangumiItem.nameCn,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.2,
+            ),
           ),
-          SizedBox(height: 16),
+          const SizedBox(height: 16),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,26 +187,39 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                 Flexible(
                   child: AspectRatio(
                     aspectRatio: 0.65,
-                    child: LayoutBuilder(builder: (context, boxConstraints) {
-                      final double maxWidth = boxConstraints.maxWidth;
-                      final double maxHeight = boxConstraints.maxHeight;
-                      return Hero(
-                        transitionOnUserGestures: true,
-                        flightShuttleBuilder:
-                            NetworkImgLayer.heroFlightShuttleBuilder,
-                        tag: widget.bangumiItem.id,
-                        child: NetworkImgLayer(
-                          src: widget.bangumiItem.images['large'] ?? '',
-                          width: maxWidth,
-                          height: maxHeight,
-                          fadeInDuration: const Duration(milliseconds: 0),
-                          fadeOutDuration: const Duration(milliseconds: 0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: tokens.hairlineStrong,
+                          width: 1,
                         ),
-                      );
-                    }),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: LayoutBuilder(
+                        builder: (context, boxConstraints) {
+                          final double maxWidth = boxConstraints.maxWidth;
+                          final double maxHeight = boxConstraints.maxHeight;
+                          return Hero(
+                            transitionOnUserGestures: true,
+                            flightShuttleBuilder:
+                                NetworkImgLayer.heroFlightShuttleBuilder,
+                            tag: widget.bangumiItem.id,
+                            child: NetworkImgLayer(
+                              src: widget.bangumiItem.images['large'] ?? '',
+                              width: maxWidth,
+                              height: maxHeight,
+                              borderRadius: BorderRadius.zero,
+                              fadeInDuration: Duration.zero,
+                              fadeOutDuration: Duration.zero,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
-                SizedBox(width: 16),
+                const SizedBox(width: 16),
                 Flexible(
                   child: Skeletonizer(
                     enabled: widget.isLoading,
@@ -179,37 +239,26 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    '放送开始:',
-                                  ),
+                                  Text('放送开始:', style: labelStyle),
+                                  const SizedBox(height: 2),
                                   Text(
                                     widget.bangumiItem.airDate == ''
                                         ? '2000-11-11' // Skeleton Loader 占位符
                                         : widget.bangumiItem.airDate,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
-                                    ),
+                                    style: accentValueStyle,
                                   ),
-                                  SizedBox(height: 8),
+                                  const SizedBox(height: 10),
                                   Text(
                                     widget.showRating
                                         ? '${widget.bangumiItem.votes} 人评分:'
                                         : '*** 人评分:',
+                                    style: labelStyle,
                                   ),
+                                  const SizedBox(height: 2),
                                   if (widget.isLoading)
-                                    // Skeleton Loader 占位符
                                     Text(
                                       '10.0 ********',
-                                      style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                      ),
+                                      style: accentValueStyle,
                                     ),
                                   if (!widget.isLoading)
                                     Row(
@@ -219,45 +268,39 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                               ? '${widget.bangumiItem.ratingScore}'
                                               : '***',
                                           style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w800,
+                                            color: tokens.accent,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
                                           ),
                                         ),
                                         const SizedBox(width: 8),
                                         RatingBarIndicator(
                                           itemCount: 5,
+                                          unratedColor: tokens.surface3,
                                           rating: widget.showRating
                                               ? widget.bangumiItem.ratingScore
-                                                      .toDouble() /
-                                                  2
+                                                        .toDouble() /
+                                                    2
                                               : 0,
                                           itemBuilder: (context, index) => Icon(
                                             Icons.star_rounded,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
+                                            color: tokens.accent,
                                           ),
                                           itemSize: 20.0,
                                         ),
                                       ],
                                     ),
-                                  SizedBox(height: 8),
-                                  Text(
-                                    'Bangumi Ranked:',
-                                  ),
+                                  const SizedBox(height: 10),
+                                  Text('Bangumi Ranked:', style: labelStyle),
+                                  const SizedBox(height: 2),
                                   Text(
                                     widget.showRating
                                         ? '#${widget.bangumiItem.rank}'
                                         : '***',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
-                                    ),
+                                    style: accentValueStyle,
                                   ),
                                 ],
                               ),
@@ -265,7 +308,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                           ),
                         ),
                         SizedBox(
-                          width: 120,
+                          width: 128,
                           height: 40,
                           child: CollectButton.extend(
                             bangumiItem: widget.bangumiItem,
@@ -278,8 +321,10 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                 if (widget.showRating &&
                     MediaQuery.sizeOf(context).width >=
                         LayoutBreakpoint.compact['width']! &&
-                    !widget.isLoading)
-                  voteBarChart,
+                    !widget.isLoading) ...[
+                  const SizedBox(width: 12),
+                  _buildVoteBarChart(tokens),
+                ],
               ],
             ),
           ),

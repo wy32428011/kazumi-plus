@@ -52,6 +52,27 @@ class HongguoCatalogService extends ChangeNotifier {
   bool hasMore(HongguoBoard board) => _boards[board]!.hasMore;
   String? errorFor(HongguoBoard board) => _boards[board]!.error;
 
+  void trimMemory() {
+    var trimmedAny = false;
+    for (final state in _boards.values) {
+      if (state.loading || state.loadingMore) continue;
+      if (state.items.isNotEmpty ||
+          state.fetchedAt != null ||
+          !state.hasMore ||
+          state.error != null) {
+        trimmedAny = true;
+      }
+      state.items = const [];
+      state.nextOffset = 0;
+      state.fetchedAt = null;
+      state.hasMore = true;
+      state.error = null;
+    }
+    if (trimmedAny) {
+      notifyListeners();
+    }
+  }
+
   static String buildRankUrl(HongguoBoard board, {int offset = 0}) {
     final uri = Uri.parse(_rankEndpoint).replace(
       queryParameters: {
@@ -79,6 +100,7 @@ class HongguoCatalogService extends ChangeNotifier {
     HongguoBoard board, {
     bool force = false,
   }) async {
+    await _repository.tryEnsureInitialized();
     final state = _boards[board]!;
     if (!force && state.items.isEmpty) {
       final cached = _repository.loadCachedBoard(board);
@@ -86,6 +108,8 @@ class HongguoCatalogService extends ChangeNotifier {
         state.items = cached.items;
         state.fetchedAt = cached.fetchedAt;
         state.nextOffset = cached.items.length;
+        state.hasMore = true;
+        state.error = null;
         notifyListeners();
       }
     }

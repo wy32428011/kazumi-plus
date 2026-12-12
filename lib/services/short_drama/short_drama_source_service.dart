@@ -17,6 +17,7 @@ import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/plugin/catalog_rule_strategy.dart';
 import 'package:kazumi/services/plugin/rule_engine.dart';
 import 'package:kazumi/services/short_drama/short_drama_repository.dart';
+import 'package:kazumi/utils/async_single_flight.dart';
 import 'package:kazumi/utils/episode_url.dart';
 
 /// 公开无加密短剧全集回源、实时目录更新与多源聚合搜索服务。
@@ -74,6 +75,11 @@ class ShortDramaSourceService extends ChangeNotifier {
 
   final Map<ShortDramaCategory, List<ShortDramaItem>> _latestByCategory = {};
   final Set<ShortDramaCategory> _loadingCategories = {};
+  final Map<ShortDramaCategory, AsyncSingleFlight<void>> _categoryFlights = {
+    for (final cat in ShortDramaCategory.values) cat: AsyncSingleFlight<void>(),
+  };
+  final AsyncSingleFlight<void> _legacyMigrationFlight =
+      AsyncSingleFlight<void>();
   String? _latestError;
   bool _legacyMigrated = false;
 
@@ -104,6 +110,13 @@ class ShortDramaSourceService extends ChangeNotifier {
   bool isLoadingCategory(ShortDramaCategory cat) =>
       _loadingCategories.contains(cat);
   String? get latestError => _latestError;
+
+  void trimMemory() {
+    if (_loadingCategories.isNotEmpty || _latestByCategory.isEmpty) return;
+    _latestByCategory.clear();
+    _latestError = null;
+    notifyListeners();
+  }
 
   static bool isShortDramaPlugin(Plugin plugin) =>
       plugin.supportedMediaTypes.contains(MediaKind.shortDrama.name) &&
@@ -157,46 +170,58 @@ class ShortDramaSourceService extends ChangeNotifier {
 
   /// 将老版本保存在 `plus_short_drama_sources_v1` 中的自定义 MacCMS 源平滑迁移进 `PluginsController`。
   Future<void> syncLegacyCustomSourcesIfNeeded() async {
-    if (_legacyMigrated) return;
-    _legacyMigrated = true;
     final controller = _pluginsController;
-    if (controller == null || !_repository.isInitialized) return;
+    if (controller == null) return;
+    if (_legacyMigrated) return;
+    await _legacyMigrationFlight.run(() async {
+      if (_legacyMigrated) return;
+      final ready = await _repository.tryEnsureInitialized();
+      if (!ready) return;
 
-    final customLegacy = _repository.sources
-        .where((s) => !s.isPreset && s.apiBaseUrl.isNotEmpty)
-        .toList(growable: false);
-    if (customLegacy.isEmpty) return;
-
-    final toImport = <Plugin>[];
-    for (final legacy in customLegacy) {
-      final exists = controller.pluginList.any(
-        (p) =>
-            p.ruleId == legacy.id ||
-            pluginNameKey(p.name) == pluginNameKey(legacy.name),
-      );
-      if (exists) continue;
-      toImport.add(buildMacCmsShortDramaPlugin(
-        ruleId: legacy.id,
-        name: legacy.name,
-        apiBaseUrl: legacy.apiBaseUrl,
-        allowedCategoryIds: [
-          for (final id in legacy.allAllowedCategoryIds) '$id',
-        ],
-        categoryGroups: {
-          for (final entry in legacy.categoryIds.entries)
-            entry.key: [for (final id in entry.value) '$id'],
-        },
-        enabled: legacy.enabled,
-        isStandardPort: legacy.isStandardPort,
-      ));
-    }
-    if (toImport.isNotEmpty) {
-      try {
-        await controller.updatePlugins(toImport);
-      } catch (e) {
-        KazumiLogger().w('ShortDramaSourceService: 迁移旧自定义短剧源失败', error: e);
+      final customLegacy = _repository.sources
+          .where((s) => !s.isPreset && s.apiBaseUrl.isNotEmpty)
+          .toList(growable: false);
+      if (customLegacy.isEmpty) {
+        _legacyMigrated = true;
+        return;
       }
-    }
+
+      final toImport = <Plugin>[];
+      for (final legacy in customLegacy) {
+        final exists = controller.pluginList.any(
+          (p) =>
+              p.ruleId == legacy.id ||
+              pluginNameKey(p.name) == pluginNameKey(legacy.name),
+        );
+        if (exists) continue;
+        toImport.add(
+          buildMacCmsShortDramaPlugin(
+            ruleId: legacy.id,
+            name: legacy.name,
+            apiBaseUrl: legacy.apiBaseUrl,
+            allowedCategoryIds: [
+              for (final id in legacy.allAllowedCategoryIds) '$id',
+            ],
+            categoryGroups: {
+              for (final entry in legacy.categoryIds.entries)
+                entry.key: [for (final id in entry.value) '$id'],
+            },
+            enabled: legacy.enabled,
+            isStandardPort: legacy.isStandardPort,
+          ),
+        );
+      }
+      if (toImport.isNotEmpty) {
+        try {
+          await controller.updatePlugins(toImport);
+          _legacyMigrated = true;
+        } catch (e) {
+          KazumiLogger().w('ShortDramaSourceService: 迁移旧自定义短剧源失败', error: e);
+        }
+      } else {
+        _legacyMigrated = true;
+      }
+    });
   }
 
   /// 剥离采集站附加在剧名尾部的版本/类型噪音标签（如 `    Ai`、`  漫剧`、`（全集）`），
@@ -585,65 +610,67 @@ class ShortDramaSourceService extends ChangeNotifier {
     await loadLatestFeed(category);
   }
 
-  Future<void> loadLatestFeed(ShortDramaCategory category) async {
-    if (_loadingCategories.contains(category)) return;
-    _loadingCategories.add(category);
-    _latestError = null;
-    notifyListeners();
-
-    try {
-      await syncLegacyCustomSourcesIfNeeded();
-      final futures = <Future<List<ShortDramaItem>>>[];
-
-      if (_pluginsController != null) {
-        for (final plugin in enabledShortDramaPlugins) {
-          final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
-          if (channel == null) continue;
-          final cids = _categoryIdsForPluginChannel(channel, category);
-          if (cids.isEmpty) continue;
-          for (final cid in cids.take(2)) {
-            futures.add(_fetchPluginCategoryPage(plugin, channel, cid));
-          }
-        }
-      } else {
-        final enabledSources = _repository.sources
-            .where((s) => s.enabled)
-            .toList(growable: false);
-        for (final source in enabledSources) {
-          final tids = source.categoryIdsFor(category);
-          if (tids.isEmpty) continue;
-          for (final tid in tids.take(2)) {
-            futures.add(_fetchLegacyCategoryPage(source, tid));
-          }
-        }
-      }
-
-      if (futures.isEmpty) {
-        _latestByCategory[category] = const [];
-        return;
-      }
-
-      final pages = await Future.wait(futures);
-      final merged = <ShortDramaItem>[];
-      final seenCore = <String>{};
-      final allRaw = [for (final list in pages) ...list];
-
-      allRaw.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      for (final item in allRaw) {
-        final key =
-            '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}';
-        if (seenCore.add(key)) {
-          merged.add(item);
-        }
-      }
-      _latestByCategory[category] = merged;
-    } catch (e) {
-      _latestError = '加载最新短剧失败：$e';
-      KazumiLogger().w('ShortDramaSourceService: 加载最新短剧失败', error: e);
-    } finally {
-      _loadingCategories.remove(category);
+  Future<void> loadLatestFeed(ShortDramaCategory category) {
+    return _categoryFlights[category]!.run(() async {
+      await _repository.tryEnsureInitialized();
+      _loadingCategories.add(category);
+      _latestError = null;
       notifyListeners();
-    }
+
+      try {
+        await syncLegacyCustomSourcesIfNeeded();
+        final futures = <Future<List<ShortDramaItem>>>[];
+
+        if (_pluginsController != null) {
+          for (final plugin in enabledShortDramaPlugins) {
+            final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+            if (channel == null) continue;
+            final cids = _categoryIdsForPluginChannel(channel, category);
+            if (cids.isEmpty) continue;
+            for (final cid in cids.take(2)) {
+              futures.add(_fetchPluginCategoryPage(plugin, channel, cid));
+            }
+          }
+        } else {
+          final enabledSources = _repository.sources
+              .where((s) => s.enabled)
+              .toList(growable: false);
+          for (final source in enabledSources) {
+            final tids = source.categoryIdsFor(category);
+            if (tids.isEmpty) continue;
+            for (final tid in tids.take(2)) {
+              futures.add(_fetchLegacyCategoryPage(source, tid));
+            }
+          }
+        }
+
+        if (futures.isEmpty) {
+          _latestByCategory[category] = const [];
+          return;
+        }
+
+        final pages = await Future.wait(futures);
+        final merged = <ShortDramaItem>[];
+        final seenCore = <String>{};
+        final allRaw = [for (final list in pages) ...list];
+
+        allRaw.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        for (final item in allRaw) {
+          final key =
+              '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}';
+          if (seenCore.add(key)) {
+            merged.add(item);
+          }
+        }
+        _latestByCategory[category] = merged;
+      } catch (e) {
+        _latestError = '加载最新短剧失败：$e';
+        KazumiLogger().w('ShortDramaSourceService: 加载最新短剧失败', error: e);
+      } finally {
+        _loadingCategories.remove(category);
+        notifyListeners();
+      }
+    });
   }
 
   static List<String> _categoryIdsForPluginChannel(
@@ -873,6 +900,7 @@ class ShortDramaSourceService extends ChangeNotifier {
   Future<List<ShortDramaItem>> searchDramas(String rawKeyword) async {
     final keyword = rawKeyword.trim();
     if (keyword.isEmpty) return const [];
+    await _repository.tryEnsureInitialized();
     await syncLegacyCustomSourcesIfNeeded();
 
     final List<List<ShortDramaItem>> pages;
@@ -991,6 +1019,7 @@ class ShortDramaSourceService extends ChangeNotifier {
 
   /// 并发从已启用短剧规则回源该短剧的可播全集线路（支持 API 直链、分集/合全集与 XPath 网页嗅探播放页）。
   Future<List<ShortDramaResolvedLine>> resolveLines(ShortDramaItem item) async {
+    await _repository.tryEnsureInitialized();
     await syncLegacyCustomSourcesIfNeeded();
     final futures = <Future<List<ShortDramaResolvedLine>>>[];
 
@@ -1615,6 +1644,7 @@ class ShortDramaSourceService extends ChangeNotifier {
       }
     }
 
+    await _repository.tryEnsureInitialized();
     final isStdPort = !uri.hasPort || uri.port == 443 || uri.port == 80;
     final resolvedName = name.trim().isEmpty ? uri.host : name.trim();
     final id = 'sd.custom.${DateTime.now().millisecondsSinceEpoch}';

@@ -9,6 +9,7 @@ import 'package:kazumi/plugins/catalog_rule_config.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/services/plugin/api_rule_strategy.dart';
 import 'package:kazumi/services/plugin/captcha_verification_service.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 /// 保存失败操作的请求模板和变量；验证只更新同一来源的 Cookie。
 class MediaCaptchaRequest {
@@ -229,51 +230,134 @@ class _MediaCaptchaDialogState extends State<_MediaCaptchaDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _closing,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) unawaited(_close());
-    },
-    child: AlertDialog(
-      scrollable: true,
-      title: Text('${widget.plugin.name}  人工验证'),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return PopScope(
+      canPop: _closing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_close());
+      },
+      child: AlertDialog(
+        backgroundColor: tokens.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: tokens.hairline),
+        ),
+        scrollable: true,
+        title: Row(
           children: [
-            Text('请输入图片中的字符。验证成功后只重试“${widget.label}”。'),
-            const SizedBox(height: 16),
-            if (_image != null)
-              Image.memory(
-                _image!,
-                height: 100,
-                errorBuilder: (_, error, stack) => const Text('图片无法解码，请刷新。'),
-              )
-            else if (_error == null)
-              const CircularProgressIndicator(),
-            if (_error != null) Text(_error!),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _input,
-              enabled: !_busy,
-              decoration: const InputDecoration(labelText: '验证码'),
-              onSubmitted: (_) => _submit(),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: tokens.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.verified_user_outlined,
+                size: 18,
+                color: tokens.accent,
+              ),
             ),
-            TextButton(
-              onPressed: _busy ? null : _reload,
-              child: const Text('刷新图片'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                '${widget.plugin.name}  人工验证',
+                style: TextStyle(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(onPressed: _close, child: const Text('取消')),
-        FilledButton(
-          onPressed: _busy || _image == null ? null : _submit,
-          child: Text(_busy ? '验证中' : '提交'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '请输入图片中的字符。验证成功后只重试“${widget.label}”。',
+                style: TextStyle(color: tokens.textSecondary, height: 1.45),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                height: 112,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.surface1,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _image != null
+                    ? Image.memory(
+                        _image!,
+                        height: 96,
+                        errorBuilder: (_, error, stack) => Text(
+                          '图片无法解码，请刷新。',
+                          style: TextStyle(color: tokens.danger),
+                        ),
+                      )
+                    : _error == null
+                    ? CircularProgressIndicator(color: tokens.accent)
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: tokens.danger, fontSize: 13),
+                        ),
+                      ),
+              ),
+              if (_error != null && _image != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: tokens.danger, fontSize: 13),
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                controller: _input,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: '验证码',
+                  filled: true,
+                  fillColor: tokens.surface1,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: '刷新图片',
+                    onPressed: _busy ? null : _reload,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _busy ? null : _reload,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('刷新图片'),
+                ),
+              ),
+            ],
+          ),
         ),
-      ],
-    ),
-  );
+        actions: [
+          TextButton(onPressed: _close, child: const Text('取消')),
+          FilledButton(
+            onPressed: _busy || _image == null ? null : _submit,
+            child: Text(_busy ? '验证中' : '提交'),
+          ),
+        ],
+      ),
+    );
+  }
 }

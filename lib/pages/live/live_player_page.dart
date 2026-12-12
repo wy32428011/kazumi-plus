@@ -25,6 +25,7 @@ import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
@@ -34,7 +35,7 @@ import 'package:window_manager/window_manager.dart';
 
 enum _LivePlayerFocusPhase { player, loading, error }
 
-/// 直播频道统一播放页：共用 `PlayerItem` 与暗房线路抽屉，伴随面板支持分组快捷换台。
+/// 直播频道统一播放页：共用 `PlayerItem` 与曜石流光快速换台抽屉。
 class LivePlayerPage extends StatefulWidget {
   const LivePlayerPage({super.key, required this.args});
 
@@ -231,6 +232,7 @@ class _LivePlayerPageState extends State<LivePlayerPage>
     listenable: _session,
     builder: (context, _) => Observer(
       builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
         final fullscreen =
             PlatformEnvironmentService.isTelevision || _session.isFullscreen;
         final channelPanel = _LiveChannelSwitchPanel(
@@ -246,7 +248,7 @@ class _LivePlayerPageState extends State<LivePlayerPage>
           embedded: true,
         );
         final panel = ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
+          color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -336,9 +338,10 @@ class _LivePlayerPageState extends State<LivePlayerPage>
   }
 
   Widget _statusOverlay(VideoPlayerLayout layout) {
+    final tokens = KazumiThemeTokens.dark;
     final current = _session.currentChannel;
     final overlay = ColoredBox(
-      color: Colors.black,
+      color: const Color(0xF2080A0F),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -380,23 +383,53 @@ class _LivePlayerPageState extends State<LivePlayerPage>
                             label: const Text('切换线路'),
                           ),
                         PlayerProxyQuickActionButton(
-                          videoUrl:
-                              _session.controls.videoUrl.isNotEmpty
-                                  ? _session.controls.videoUrl
-                                  : _session.src,
+                          videoUrl: _session.controls.videoUrl.isNotEmpty
+                              ? _session.controls.videoUrl
+                              : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
                         ),
                       ],
                     ),
                   ] else ...[
-                    LoadingIndicator(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '正在连接 ${current?.name ?? '直播信号'} · ${_session.currentSourceLabel}',
-                      style: const TextStyle(color: Colors.white),
+                    LoadingIndicator(color: tokens.accent),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface2,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: tokens.healthy,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '正在连接 ${current?.name ?? '直播信号'} · ${_session.currentSourceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -483,18 +516,24 @@ class _LiveChannelSwitchPanelState extends State<_LiveChannelSwitchPanel> {
     final tokens = KazumiThemeTokens.of(context);
     final roads = widget.session.roadList;
     if (roads.isEmpty) {
-      return const Center(child: Text('暂无可用频道'));
+      return Center(
+        child: Text(
+          '暂无可用频道',
+          style: TextStyle(color: tokens.textSecondary),
+        ),
+      );
     }
     final safeRoad = _visibleRoad.clamp(0, roads.length - 1);
     final road = roads[safeRoad];
     final selected = widget.session.selectedEpisode;
+    final now = DateTime.now();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
           child: Row(
             children: [
               for (var i = 0; i < roads.length; i++)
@@ -504,16 +543,33 @@ class _LiveChannelSwitchPanelState extends State<_LiveChannelSwitchPanel> {
                     label: Text('${roads[i].name} (${roads[i].data.length})'),
                     selected: i == safeRoad,
                     showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    backgroundColor: tokens.surface1,
+                    selectedColor: tokens.accentSoft,
+                    side: BorderSide(
+                      color: i == safeRoad
+                          ? tokens.accent.withValues(alpha: 0.7)
+                          : tokens.hairline,
+                    ),
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: i == safeRoad
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: i == safeRoad
+                          ? tokens.accent
+                          : tokens.textSecondary,
+                    ),
                     onSelected: (_) => setState(() => _visibleRoad = i),
                   ),
                 ),
             ],
           ),
         ),
-        const Divider(height: 1),
+        Divider(height: 1, color: tokens.hairline),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             itemCount: road.data.length,
             itemBuilder: (context, index) {
               final channelId = road.data[index];
@@ -521,57 +577,135 @@ class _LiveChannelSwitchPanelState extends State<_LiveChannelSwitchPanel> {
               final isPlaying =
                   selected.road == safeRoad && selected.episode == index + 1;
               final prog = channel != null
-                  ? widget.sourceService.epgService.currentProgram(channel)
+                  ? widget.sourceService.epgService.currentProgram(
+                      channel,
+                      now: now,
+                    )
                   : null;
+              double? ratio;
+              if (prog != null) {
+                final total = prog.end.difference(prog.start).inMilliseconds;
+                if (total > 0) {
+                  ratio = (now.difference(prog.start).inMilliseconds / total)
+                      .clamp(0.03, 1.0);
+                }
+              }
+
               return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Material(
-                  color: isPlaying ? tokens.accentSoft : tokens.surface1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(
-                      color: isPlaying
-                          ? tokens.accent.withValues(alpha: 0.7)
-                          : tokens.hairline,
-                    ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    dense: true,
-                    leading: _ChannelMiniLogo(
-                      name: road.identifier[index],
-                      logoUrl: channel?.logoUrl ?? '',
-                    ),
-                    title: Text(
-                      road.identifier[index],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: isPlaying
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        color: isPlaying ? tokens.accent : tokens.textPrimary,
+                padding: const EdgeInsets.only(bottom: 7),
+                child: TvFocusFrame(
+                  radius: 12,
+                  child: Material(
+                    color: isPlaying ? tokens.accentSoft : tokens.surface1,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: isPlaying
+                            ? tokens.accent.withValues(alpha: 0.75)
+                            : tokens.hairline,
                       ),
                     ),
-                    subtitle: Text(
-                      prog != null
-                          ? '正在播出: ${prog.title}'
-                          : '${channel?.lines.length ?? 1} 条线路',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: tokens.textSecondary,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => widget.onSelectChannel(safeRoad, index + 1),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                _ChannelMiniLogo(
+                                  name: road.identifier[index],
+                                  logoUrl: channel?.logoUrl ?? '',
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        road.identifier[index],
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: isPlaying
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: isPlaying
+                                              ? tokens.accent
+                                              : tokens.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        prog != null
+                                            ? '正在播出: ${prog.title}'
+                                            : '${channel?.lines.length ?? 1} 条线路',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isPlaying)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.accent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.graphic_eq_rounded,
+                                          size: 13,
+                                          color: tokens.onAccent,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          '在播',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: tokens.onAccent,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (ratio != null) ...[
+                              const SizedBox(height: 6),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: LinearProgressIndicator(
+                                  value: ratio,
+                                  minHeight: 2.5,
+                                  backgroundColor: tokens.surface3,
+                                  color: tokens.accent,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
-                    trailing: isPlaying
-                        ? Icon(
-                            Icons.graphic_eq_rounded,
-                            size: 18,
-                            color: tokens.accent,
-                          )
-                        : null,
-                    onTap: () => widget.onSelectChannel(safeRoad, index + 1),
                   ),
                 ),
               );
@@ -592,33 +726,37 @@ class _ChannelMiniLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
-    final shortText = name.replaceFirst(RegExp(r'^CCTV-?'), '').trim();
-    final badgeText = shortText.isEmpty
+    final shortCode = name.replaceFirst(RegExp(r'^CCTV-?'), '').trim();
+    final fallback = shortCode.isEmpty
         ? 'TV'
-        : shortText.characters.take(2).toString();
+        : shortCode.characters.take(2).toString();
     return Container(
-      width: 40,
-      height: 28,
+      width: 44,
+      height: 32,
       decoration: BoxDecoration(
         color: tokens.surface2,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(7),
         border: Border.all(color: tokens.hairline),
       ),
       clipBehavior: Clip.antiAlias,
       alignment: Alignment.center,
       child: logoUrl.isNotEmpty
-          ? NetworkImgLayer(
-              src: logoUrl,
-              width: 40,
-              height: 28,
-              borderRadius: BorderRadius.zero,
+          ? Padding(
+              padding: const EdgeInsets.all(3),
+              child: NetworkImgLayer(
+                src: logoUrl,
+                width: 38,
+                height: 26,
+                fit: BoxFit.contain,
+                borderRadius: BorderRadius.zero,
+              ),
             )
           : Text(
-              badgeText,
+              fallback,
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: tokens.textSecondary,
+                fontWeight: FontWeight.w800,
+                color: tokens.accent,
               ),
             ),
     );

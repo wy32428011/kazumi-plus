@@ -7,25 +7,27 @@ import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/television/tv_focus.dart';
 
-/// 暗房放映厅调色板（严禁使用 BackdropFilter/ImageFilter.blur）。
+/// 曜石流光（Obsidian Cinema v2）音轨面板调色板（严禁使用 BackdropFilter/ImageFilter.blur）。
 class _AudioDarkroomPalette {
-  static const bg = Color(0xFF121316);
-  static const surface = Color(0xFF191C22);
-  static const surfaceElevated = Color(0xFF21252D);
-  static const hairline = Color(0xFF2B303A);
-  static const tungsten = Color(0xFFD8A85B);
-  static const tungstenTint = Color(0x24D8A85B);
-  static const textPrimary = Color(0xFFF3F4F6);
-  static const textSecondary = Color(0xFFA1A7B3);
-  static const textMuted = Color(0xFF6B7280);
+  static const bg = Color(0xFF0C0E14);
+  static const surface = Color(0xFF131720);
+  static const surfaceElevated = Color(0xFF1A202D);
+  static const hairline = Color(0xFF283040);
+  static const tungsten = Color(0xFFE5B45B);
+  static const tungstenTint = Color(0x28E5B45B);
+  static const tungstenBorder = Color(0x88E5B45B);
+  static const onTungsten = Color(0xFF110E08);
+  static const textPrimary = Color(0xFFF4F6FA);
+  static const textSecondary = Color(0xFFA2ABB8);
+  static const textMuted = Color(0xFF6C7585);
   static const healthy = Color(0xFF4ADE80);
   static const danger = Color(0xFFEF4444);
 }
 
 /// 统一「音轨」暗房抽屉入口。
 ///
-/// - 桌面 / 平板宽屏 / TV：右侧滑出抽屉（380dp / TV 420dp，含独立 FocusScope）。
-/// - 手机窄屏：底部抽屉（72% 屏高）。
+/// - 桌面 / 平板宽屏 / TV：右侧滑出抽屉（388dp / TV 428dp，含独立 FocusScope）。
+/// - 手机窄屏：底部抽屉（76% 屏高）。
 Future<void> showPlayerAudioTrackSheet(
   BuildContext context,
   PlayerControlsController controlsController, {
@@ -36,32 +38,43 @@ Future<void> showPlayerAudioTrackSheet(
   final useSideDrawer = isTv || size.width >= 720;
 
   if (useSideDrawer) {
-    final drawerWidth = isTv ? 420.0 : 380.0;
+    final drawerWidth = isTv ? 428.0 : 388.0;
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭音轨抽屉',
-      barrierColor: Colors.black.withValues(alpha: 0.54),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.58),
+      transitionDuration: const Duration(milliseconds: 210),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
         final content = Align(
           alignment: Alignment.centerRight,
           child: SizedBox(
             width: drawerWidth,
             height: double.infinity,
-            child: Material(
-              color: _AudioDarkroomPalette.bg,
-              shape: const Border(
-                left: BorderSide(
-                  color: _AudioDarkroomPalette.hairline,
-                  width: 1,
-                ),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x88000000),
+                    blurRadius: 28,
+                    offset: Offset(-8, 0),
+                  ),
+                ],
               ),
-              child: SafeArea(
-                child: PlayerAudioTrackPanel(
-                  controlsController: controlsController,
-                  audioFeatures: audioFeatures,
-                  onClose: () => Navigator.of(dialogContext).pop(),
+              child: Material(
+                color: _AudioDarkroomPalette.bg,
+                shape: const Border(
+                  left: BorderSide(
+                    color: _AudioDarkroomPalette.hairline,
+                    width: 1,
+                  ),
+                ),
+                child: SafeArea(
+                  child: PlayerAudioTrackPanel(
+                    controlsController: controlsController,
+                    audioFeatures: audioFeatures,
+                    onClose: () => Navigator.of(dialogContext).pop(),
+                  ),
                 ),
               ),
             ),
@@ -91,11 +104,11 @@ Future<void> showPlayerAudioTrackSheet(
     useSafeArea: true,
     backgroundColor: _AudioDarkroomPalette.bg,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       side: BorderSide(color: _AudioDarkroomPalette.hairline, width: 1),
     ),
     builder: (sheetContext) => FractionallySizedBox(
-      heightFactor: 0.72,
+      heightFactor: 0.76,
       child: PlayerAudioTrackPanel(
         controlsController: controlsController,
         audioFeatures: audioFeatures,
@@ -153,11 +166,11 @@ class PlayerAudioTrackPanel extends StatelessWidget {
                   Center(
                     child: Container(
                       margin: const EdgeInsets.only(top: 10, bottom: 4),
-                      width: 36,
+                      width: 38,
                       height: 4,
                       decoration: BoxDecoration(
                         color: _AudioDarkroomPalette.hairline,
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
                   ),
@@ -170,7 +183,7 @@ class PlayerAudioTrackPanel extends StatelessWidget {
                   ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                     children: [
                       _buildTelemetryCard(audioTrack, features),
                       const SizedBox(height: 12),
@@ -186,12 +199,12 @@ class PlayerAudioTrackPanel extends StatelessWidget {
                         Semantics(
                           liveRegion: true,
                           child: Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: _AudioDarkroomPalette.danger.withValues(
                                 alpha: 0.12,
                               ),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: _AudioDarkroomPalette.danger.withValues(
                                   alpha: 0.4,
@@ -237,6 +250,21 @@ class PlayerAudioTrackPanel extends StatelessWidget {
       ),
       child: Row(
         children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: _AudioDarkroomPalette.tungstenTint,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _AudioDarkroomPalette.tungstenBorder),
+            ),
+            child: const Icon(
+              Icons.audiotrack_rounded,
+              size: 16,
+              color: _AudioDarkroomPalette.tungsten,
+            ),
+          ),
+          const SizedBox(width: 10),
           const Expanded(
             child: Text(
               '音轨',
@@ -245,7 +273,7 @@ class PlayerAudioTrackPanel extends StatelessWidget {
               style: TextStyle(
                 color: _AudioDarkroomPalette.textPrimary,
                 fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -301,59 +329,58 @@ class PlayerAudioTrackPanel extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _AudioDarkroomPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF171C28), _AudioDarkroomPalette.surface],
+        ),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _AudioDarkroomPalette.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Icon(
-                Icons.audiotrack_rounded,
+                Icons.graphic_eq_rounded,
                 size: 16,
                 color: _AudioDarkroomPalette.tungsten,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  headline,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _AudioDarkroomPalette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+              Text(
+                headline,
+                style: const TextStyle(
+                  color: _AudioDarkroomPalette.textPrimary,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              if (selectedLang != null) ...[
-                const SizedBox(width: 6),
+              if (selectedLang != null)
                 _AudioTagPill(
                   text: selectedLang.label,
                   foreground: _AudioDarkroomPalette.tungsten,
                   background: _AudioDarkroomPalette.tungstenTint,
-                  borderColor: _AudioDarkroomPalette.tungsten.withValues(
-                    alpha: 0.45,
-                  ),
+                  borderColor: _AudioDarkroomPalette.tungstenBorder,
                 ),
-              ],
             ],
           ),
           if (selected != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Text(
               audioTrackSubtitle(selected),
               style: const TextStyle(
                 color: _AudioDarkroomPalette.textSecondary,
                 fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
           ],
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             hint,
             style: const TextStyle(
@@ -371,10 +398,10 @@ class PlayerAudioTrackPanel extends StatelessWidget {
     PlayerAudioSwitchingFeatures? features,
   ) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _AudioDarkroomPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _AudioDarkroomPalette.hairline),
       ),
       child: Column(
@@ -399,13 +426,16 @@ class PlayerAudioTrackPanel extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              for (final (i, pref) in AudioTrackLanguagePreference.values.indexed) ...[
+              for (final (i, pref)
+                  in AudioTrackLanguagePreference.values.indexed) ...[
                 if (i > 0) const SizedBox(width: 6),
                 Expanded(
                   child: _PreferenceSegmentButton(
                     label: pref.label,
                     selected: audioTrack.preference == pref,
-                    onTap: () => unawaited(_applyPreference(audioTrack, features, pref)),
+                    onTap: () => unawaited(
+                      _applyPreference(audioTrack, features, pref),
+                    ),
                   ),
                 ),
               ],
@@ -466,9 +496,10 @@ class PlayerAudioTrackPanel extends StatelessWidget {
           style: const TextStyle(
             color: _AudioDarkroomPalette.textSecondary,
             fontSize: 12,
+            height: 1.4,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         for (final track in tracks) ...[
           _InStreamTrackTile(
             label: audioTrackLabel(track),
@@ -519,7 +550,7 @@ class PlayerAudioTrackPanel extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: _AudioDarkroomPalette.surface,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: _AudioDarkroomPalette.hairline),
             ),
             child: const Text(
@@ -562,19 +593,19 @@ class _PreferenceSegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TvFocusFrame(
-      radius: 8,
+      radius: 999,
       child: Material(
         color: selected
             ? _AudioDarkroomPalette.tungstenTint
             : _AudioDarkroomPalette.surfaceElevated,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(999),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(999),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(999),
               border: Border.all(
                 color: selected
                     ? _AudioDarkroomPalette.tungsten
@@ -623,25 +654,25 @@ class _InStreamTrackTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TvFocusFrame(
-      radius: 10,
+      radius: 14,
       child: Material(
         color: selected
             ? _AudioDarkroomPalette.tungstenTint
             : _AudioDarkroomPalette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(
             color: selected
                 ? _AudioDarkroomPalette.tungsten
                 : _AudioDarkroomPalette.hairline,
-            width: selected ? 1.2 : 1,
+            width: selected ? 1.3 : 1,
           ),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           onTap: enabled && !selected ? onTap : null,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: Row(
               children: [
                 Expanded(
@@ -657,9 +688,9 @@ class _InStreamTrackTile extends StatelessWidget {
                             label,
                             style: TextStyle(
                               color: _AudioDarkroomPalette.textPrimary,
-                              fontSize: 13,
+                              fontSize: 13.5,
                               fontWeight: selected
-                                  ? FontWeight.w600
+                                  ? FontWeight.w700
                                   : FontWeight.w500,
                             ),
                           ),
@@ -667,7 +698,7 @@ class _InStreamTrackTile extends StatelessWidget {
                             _AudioTagPill(
                               text: language!.label,
                               foreground: selected
-                                  ? _AudioDarkroomPalette.bg
+                                  ? _AudioDarkroomPalette.onTungsten
                                   : _AudioDarkroomPalette.healthy,
                               background: selected
                                   ? _AudioDarkroomPalette.tungsten
@@ -677,7 +708,7 @@ class _InStreamTrackTile extends StatelessWidget {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         style: const TextStyle(
@@ -691,7 +722,7 @@ class _InStreamTrackTile extends StatelessWidget {
                 if (selected) ...[
                   const SizedBox(width: 8),
                   const Icon(
-                    Icons.check_rounded,
+                    Icons.check_circle_rounded,
                     color: _AudioDarkroomPalette.tungsten,
                     semanticLabel: '已选择',
                   ),
@@ -719,25 +750,25 @@ class _ExternalAudioOptionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TvFocusFrame(
-      radius: 10,
+      radius: 14,
       child: Material(
         color: option.isCurrent
             ? _AudioDarkroomPalette.tungstenTint
             : _AudioDarkroomPalette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(
             color: option.isCurrent
                 ? _AudioDarkroomPalette.tungsten
                 : _AudioDarkroomPalette.hairline,
-            width: option.isCurrent ? 1.2 : 1,
+            width: option.isCurrent ? 1.3 : 1,
           ),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           onTap: disabled || option.isCurrent ? null : onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             child: Row(
               children: [
                 Expanded(
@@ -753,16 +784,16 @@ class _ExternalAudioOptionTile extends StatelessWidget {
                             option.label,
                             style: TextStyle(
                               color: _AudioDarkroomPalette.textPrimary,
-                              fontSize: 13,
+                              fontSize: 13.5,
                               fontWeight: option.isCurrent
-                                  ? FontWeight.w600
+                                  ? FontWeight.w700
                                   : FontWeight.w500,
                             ),
                           ),
                           if (option.isCurrent)
                             const _AudioTagPill(
                               text: '当前',
-                              foreground: _AudioDarkroomPalette.bg,
+                              foreground: _AudioDarkroomPalette.onTungsten,
                               background: _AudioDarkroomPalette.tungsten,
                             )
                           else if (option.language != null)
@@ -775,7 +806,7 @@ class _ExternalAudioOptionTile extends StatelessWidget {
                         ],
                       ),
                       if (option.subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           option.subtitle,
                           style: const TextStyle(
@@ -790,7 +821,7 @@ class _ExternalAudioOptionTile extends StatelessWidget {
                 if (option.isCurrent) ...[
                   const SizedBox(width: 8),
                   const Icon(
-                    Icons.check_rounded,
+                    Icons.check_circle_rounded,
                     color: _AudioDarkroomPalette.tungsten,
                     semanticLabel: '当前使用',
                   ),
@@ -827,10 +858,10 @@ class _AudioTagPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(999),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Text(
@@ -838,7 +869,7 @@ class _AudioTagPill extends StatelessWidget {
         style: TextStyle(
           color: foreground,
           fontSize: 11,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

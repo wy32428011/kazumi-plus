@@ -14,6 +14,7 @@ import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/pages/timeline/timeline_controller.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/anime_season.dart';
 
 part 'timeline_options.dart';
@@ -66,7 +67,7 @@ class _TimelinePageState extends State<TimelinePage> {
             child: ListView.separated(
               padding: materialBottomSheetContentPadding,
               itemCount: years.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 24),
+              separatorBuilder: (_, _) => const SizedBox(height: 24),
               itemBuilder: (context, index) {
                 final year = years[index];
                 return ContentSection(
@@ -100,23 +101,37 @@ class _TimelinePageState extends State<TimelinePage> {
 
   Widget _seasonButton(BuildContext context, DateTime date, DateTime now) {
     final selected = isSameSeason(_controller.selectedDate, date);
-    final colors = Theme.of(context).colorScheme;
-    return TextButton(
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 48),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        backgroundColor:
-            selected ? colors.secondaryContainer : Colors.transparent,
-        foregroundColor:
-            selected ? colors.onSecondaryContainer : colors.onSurface,
+    final tokens = KazumiThemeTokens.of(context);
+    final enabled = !date.isAfter(now);
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 46),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        backgroundColor: selected ? tokens.accentSoft : tokens.surface2,
+        foregroundColor: selected
+            ? tokens.accent
+            : enabled
+            ? tokens.textPrimary
+            : tokens.textMuted,
+        side: BorderSide(
+          color: selected
+              ? tokens.accent.withValues(alpha: 0.7)
+              : tokens.hairline,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      onPressed: !date.isAfter(now)
+      onPressed: enabled
           ? () {
               Navigator.of(context).pop();
               _controller.loadSeason(date);
             }
           : null,
-      child: Text('${getSeasonStringByMonth(date.month)}季'),
+      child: Text(
+        '${getSeasonStringByMonth(date.month)}季',
+        style: TextStyle(
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
     );
   }
 
@@ -143,6 +158,7 @@ class _TimelinePageState extends State<TimelinePage> {
 
   Widget _buildContent(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
       final narrowPortrait = constraints.maxWidth < 600 &&
@@ -167,7 +183,7 @@ class _TimelinePageState extends State<TimelinePage> {
                 loading: loading, compact: constraints.maxHeight < 500);
         final weekHeight = _TimelineWeekSelector.heightFor(scaler) + 16;
         final weekSelector = Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+          padding: EdgeInsets.fromLTRB(inset, 2, inset, 14),
           child: _TimelineWeekSelector(
             counts: calendar.map((day) => day.length).toList(),
             todayIndex: currentSeason ? today.weekday - 1 : null,
@@ -175,15 +191,33 @@ class _TimelinePageState extends State<TimelinePage> {
           ),
         );
         return Scaffold(
+          backgroundColor: tokens.canvas,
           appBar: SysAppBar(
             needTopOffset: false,
-            toolbarHeight: 72,
+            toolbarHeight: 68,
+            backgroundColor: tokens.canvas,
             title: narrowPortrait
                 ? _buildSeasonPicker(context, loading: loading, inAppBar: true)
-                : Text(
-                    '时间表',
-                    style: theme.textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: tokens.accent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '新番时间表',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
             actions: [
               Padding(
@@ -211,7 +245,7 @@ class _TimelinePageState extends State<TimelinePage> {
                         if (seasonHeader != null)
                           SliverToBoxAdapter(
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(inset, 8, inset, 20),
+                              padding: EdgeInsets.fromLTRB(inset, 6, inset, 16),
                               child: seasonHeader,
                             ),
                           ),
@@ -223,7 +257,7 @@ class _TimelinePageState extends State<TimelinePage> {
                             pinned: true,
                             delegate: _WeekHeaderDelegate(
                               height: weekHeight,
-                              color: theme.scaffoldBackgroundColor,
+                              color: tokens.canvas,
                               child: weekSelector,
                             ),
                           ),
@@ -294,13 +328,13 @@ class _TimelinePageState extends State<TimelinePage> {
   Widget _buildSeasonPicker(BuildContext context,
       {required bool loading, bool compact = false, bool inAppBar = false}) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final label = _seasonLabel(_controller.selectedDate);
     final style = inAppBar
         ? theme.textTheme.titleMedium
         : compact || MediaQuery.textScalerOf(context).scale(16) > 24
             ? theme.textTheme.titleLarge
-            : theme.textTheme.headlineMedium;
+            : theme.textTheme.headlineSmall;
     return Semantics(
       label: '切换放送季度，$label',
       button: true,
@@ -309,33 +343,67 @@ class _TimelinePageState extends State<TimelinePage> {
       excludeSemantics: true,
       child: Tooltip(
         message: '切换放送季度',
-        child: InkWell(
-          onTap: loading ? null : () => _showSeasonBottomSheet(context),
-          borderRadius: BorderRadius.circular(20),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(label,
+        child: Material(
+          color: inAppBar ? tokens.surface1 : Colors.transparent,
+          shape: inAppBar
+              ? StadiumBorder(side: BorderSide(color: tokens.hairline))
+              : RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: loading ? null : () => _showSeasonBottomSheet(context),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: inAppBar ? 14 : 6,
+                vertical: inAppBar ? 8 : 6,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (inAppBar) ...[
+                    Icon(
+                      Icons.calendar_month_rounded,
+                      size: 17,
+                      color: tokens.accent,
+                    ),
+                    const SizedBox(width: 7),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
                       maxLines: inAppBar ? 1 : null,
                       overflow: inAppBar ? TextOverflow.ellipsis : null,
                       style: style?.copyWith(
-                          color: colors.onSurface,
-                          fontWeight: FontWeight.w700)),
-                ),
-                SizedBox(width: inAppBar ? 4 : 12),
-                if (inAppBar)
-                  const Icon(Icons.expand_more_rounded, size: 20)
-                else
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: colors.secondaryContainer,
-                    foregroundColor: colors.onSecondaryContainer,
-                    child: const Icon(Icons.expand_more_rounded, size: 24),
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-              ],
+                  SizedBox(width: inAppBar ? 4 : 10),
+                  if (inAppBar)
+                    Icon(
+                      Icons.expand_more_rounded,
+                      size: 19,
+                      color: tokens.textSecondary,
+                    )
+                  else
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: tokens.accentSoft,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tokens.accent.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.expand_more_rounded,
+                        size: 20,
+                        color: tokens.accent,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -346,20 +414,71 @@ class _TimelinePageState extends State<TimelinePage> {
   Widget _buildSeasonHeader(BuildContext context,
       {required bool loading, required bool compact}) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final date = _controller.selectedDate;
     final startMonth = ((date.month - 1) ~/ 3) * 3 + 1;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSeasonPicker(context, loading: loading, compact: compact),
-        if (!compact)
-          Text(
-            loading ? '正在加载放送时间表…' : '$startMonth — ${startMonth + 2} 月 · 每周放送',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: colors.onSurfaceVariant),
+    final totalCount = _controller.bangumiCalendar.fold<int>(
+      0,
+      (sum, list) => sum + list.length,
+    );
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: compact ? 10 : 14,
+      ),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surface2, tokens.surface1],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSeasonPicker(context, loading: loading, compact: compact),
+                if (!compact) ...[
+                  const SizedBox(height: 2),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Text(
+                      loading
+                          ? '正在加载放送时间表…'
+                          : '$startMonth — ${startMonth + 2} 月 · 每周连载排期',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-      ],
+          if (!loading && totalCount > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: ShapeDecoration(
+                color: tokens.accentSoft,
+                shape: StadiumBorder(
+                  side: BorderSide(color: tokens.accent.withValues(alpha: 0.4)),
+                ),
+              ),
+              child: Text(
+                '本季 $totalCount 部',
+                style: TextStyle(
+                  color: tokens.accent,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

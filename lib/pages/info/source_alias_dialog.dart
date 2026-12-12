@@ -116,7 +116,13 @@ class _AliasPickerDialogState extends State<_AliasPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Dialog(
+      backgroundColor: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tokens.hairline),
+      ),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 560,
@@ -124,27 +130,38 @@ class _AliasPickerDialogState extends State<_AliasPickerDialog> {
           shrinkWrap: true,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+              padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('别名检索', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 8),
+                  Text(
+                    '别名检索',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
                     '仅检索来源：${widget.sourceName}',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: tokens.textSecondary,
+                    ),
                   ),
                 ],
               ),
             ),
+            Divider(height: 1, color: tokens.hairline),
             for (var index = 0; index < widget.aliases.length; index++)
               ListTile(
-                title: Text(widget.aliases[index]),
+                title: Text(
+                  widget.aliases[index],
+                  style: TextStyle(color: tokens.textPrimary),
+                ),
                 trailing: IconButton(
+                  tooltip: '删除别名',
                   onPressed: () => _confirmDelete(index),
-                  icon: const Icon(Icons.delete),
+                  icon: Icon(Icons.delete_outline_rounded, color: tokens.danger),
                 ),
                 onTap: () => widget.onAliasSelected(widget.aliases[index]),
               ),

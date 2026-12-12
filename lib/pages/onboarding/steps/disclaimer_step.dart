@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:kazumi/bean/widget/loading_indicator.dart';
-import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/pages/onboarding/onboarding_step_layout.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class DisclaimerStep extends StatefulWidget {
   const DisclaimerStep({super.key});
@@ -34,22 +34,26 @@ class _DisclaimerStepState extends State<DisclaimerStep> {
       );
       text = '免责声明加载失败，请退出后重试。';
     }
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _statementsText = text;
-    });
+    if (!mounted) return;
+    setState(() => _statementsText = text);
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final tokens = KazumiThemeTokens.of(context);
+
     return OnboardingStepLayout(
-      leading: const OnboardingStepIcon(icon: Icons.waving_hand_rounded),
+      leading: const OnboardingStepIcon(icon: Icons.local_movies_rounded),
       title: '欢迎来到 Kazumi Plus',
-      child: TonalCard(
-        padding: const EdgeInsets.all(24),
+      subtitle: '多平台八大频道聚合观影放映室 · 在开始前请阅读以下使用约定。',
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: tokens.surface1,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tokens.hairline),
+        ),
         child: _statementsText == null
             ? const Padding(
                 padding: EdgeInsets.all(32),
@@ -60,30 +64,47 @@ class _DisclaimerStepState extends State<DisclaimerStep> {
                 children: [
                   Row(
                     children: [
-                      Icon(
-                        Icons.description_outlined,
-                        color: Theme.of(context).colorScheme.primary,
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: tokens.accentSoft,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(
+                          Icons.verified_user_outlined,
+                          size: 18,
+                          color: tokens.accent,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           '免责声明',
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Divider(height: 1, color: tokens.hairline),
+                  ),
                   for (final paragraph in _statementsText!.trim().split('\n'))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        paragraph.trim(),
-                        style: textTheme.bodyMedium?.copyWith(height: 1.7),
+                    if (paragraph.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          paragraph.trim(),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: tokens.textSecondary,
+                            height: 1.65,
+                          ),
+                        ),
                       ),
-                    ),
                 ],
               ),
       ),

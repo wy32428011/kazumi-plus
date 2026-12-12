@@ -6,17 +6,21 @@ import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 
+/// 曜石流光（Obsidian Cinema v2）超分面板调色板（严禁使用 BackdropFilter/ImageFilter.blur）。
 class _SrPalette {
-  static const bg = Color(0xFF121316);
-  static const surface = Color(0xFF191C22);
-  static const surfaceElevated = Color(0xFF21252D);
-  static const hairline = Color(0xFF2B303A);
-  static const tungsten = Color(0xFFD8A85B);
-  static const tungstenTint = Color(0x24D8A85B);
-  static const textPrimary = Color(0xFFF3F4F6);
-  static const textSecondary = Color(0xFFA1A7B3);
-  static const textMuted = Color(0xFF6B7280);
+  static const bg = Color(0xFF0C0E14);
+  static const surface = Color(0xFF131720);
+  static const surfaceElevated = Color(0xFF1A202D);
+  static const hairline = Color(0xFF283040);
+  static const tungsten = Color(0xFFE5B45B);
+  static const tungstenTint = Color(0x28E5B45B);
+  static const tungstenBorder = Color(0x88E5B45B);
+  static const onTungsten = Color(0xFF110E08);
+  static const textPrimary = Color(0xFFF4F6FA);
+  static const textSecondary = Color(0xFFA2ABB8);
+  static const textMuted = Color(0xFF6C7585);
   static const healthy = Color(0xFF4ADE80);
 }
 
@@ -31,29 +35,40 @@ Future<void> showPlayerSuperResolutionSheet(
   final useSideDrawer = isTv || size.width >= 720;
 
   if (useSideDrawer) {
-    final drawerWidth = isTv ? 420.0 : 380.0;
+    final drawerWidth = isTv ? 428.0 : 388.0;
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: isTv ? '关闭超分增强面板' : '关闭 4K 超分增强面板',
-      barrierColor: Colors.black.withValues(alpha: 0.54),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.58),
+      transitionDuration: const Duration(milliseconds: 210),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
         final content = Align(
           alignment: Alignment.centerRight,
           child: SizedBox(
             width: drawerWidth,
             height: double.infinity,
-            child: Material(
-              color: _SrPalette.bg,
-              shape: const Border(
-                left: BorderSide(color: _SrPalette.hairline, width: 1),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x88000000),
+                    blurRadius: 28,
+                    offset: Offset(-8, 0),
+                  ),
+                ],
               ),
-              child: SafeArea(
-                child: PlayerSuperResolutionPanel(
-                  playerController: playerController,
-                  onSelectMode: onSelectMode,
-                  onClose: () => Navigator.of(dialogContext).pop(),
+              child: Material(
+                color: _SrPalette.bg,
+                shape: const Border(
+                  left: BorderSide(color: _SrPalette.hairline, width: 1),
+                ),
+                child: SafeArea(
+                  child: PlayerSuperResolutionPanel(
+                    playerController: playerController,
+                    onSelectMode: onSelectMode,
+                    onClose: () => Navigator.of(dialogContext).pop(),
+                  ),
                 ),
               ),
             ),
@@ -83,11 +98,11 @@ Future<void> showPlayerSuperResolutionSheet(
     useSafeArea: true,
     backgroundColor: _SrPalette.bg,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       side: BorderSide(color: _SrPalette.hairline, width: 1),
     ),
     builder: (sheetContext) => FractionallySizedBox(
-      heightFactor: 0.78,
+      heightFactor: 0.80,
       child: PlayerSuperResolutionPanel(
         playerController: playerController,
         onSelectMode: onSelectMode,
@@ -179,11 +194,11 @@ class _PlayerSuperResolutionPanelState
               Center(
                 child: Container(
                   margin: const EdgeInsets.only(top: 10, bottom: 4),
-                  width: 36,
+                  width: 38,
                   height: 4,
                   decoration: BoxDecoration(
                     color: _SrPalette.hairline,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(99),
                   ),
                 ),
               ),
@@ -198,10 +213,11 @@ class _PlayerSuperResolutionPanelState
                   final outW = debug.outputWidth;
                   final outH = debug.outputHeight;
                   final isActive = mode != SuperResolutionMode.off;
-                  final canDeband = !isTv || mode == SuperResolutionMode.quality;
+                  final canDeband =
+                      !isTv || mode == SuperResolutionMode.quality;
 
                   return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                     children: [
                       _buildStatusCard(
                         isActive: isActive,
@@ -289,14 +305,26 @@ class _PlayerSuperResolutionPanelState
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Text(
-                        debug.activeShaders.isEmpty
-                            ? '当前未挂载超分着色器'
-                            : '当前着色器链：${debug.activeShaders}',
-                        style: const TextStyle(
-                          color: _SrPalette.textMuted,
-                          fontSize: 11,
-                          height: 1.4,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _SrPalette.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: _SrPalette.hairline),
+                        ),
+                        child: Text(
+                          debug.activeShaders.isEmpty
+                              ? '当前未挂载超分着色器'
+                              : '当前着色器链：${debug.activeShaders}',
+                          style: const TextStyle(
+                            color: _SrPalette.textMuted,
+                            fontSize: 11,
+                            height: 1.4,
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
                     ],
@@ -322,13 +350,11 @@ class _PlayerSuperResolutionPanelState
         children: [
           if (!isTv) ...[
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
                 color: _SrPalette.tungstenTint,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: _SrPalette.tungsten.withValues(alpha: 0.5),
-                ),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: _SrPalette.tungstenBorder),
               ),
               child: const Text(
                 '4K',
@@ -339,7 +365,23 @@ class _PlayerSuperResolutionPanelState
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
+          ] else ...[
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: _SrPalette.tungstenTint,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: _SrPalette.tungstenBorder),
+              ),
+              child: const Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: _SrPalette.tungsten,
+              ),
+            ),
+            const SizedBox(width: 10),
           ],
           Expanded(
             child: Text(
@@ -349,7 +391,7 @@ class _PlayerSuperResolutionPanelState
               style: const TextStyle(
                 color: _SrPalette.textPrimary,
                 fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -387,13 +429,17 @@ class _PlayerSuperResolutionPanelState
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _SrPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF171C28), _SrPalette.surface],
+        ),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isActive
-              ? _SrPalette.tungsten.withValues(alpha: 0.45)
+              ? _SrPalette.tungsten.withValues(alpha: 0.55)
               : _SrPalette.hairline,
         ),
       ),
@@ -403,42 +449,53 @@ class _PlayerSuperResolutionPanelState
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(
                   color: isActive
                       ? _SrPalette.tungsten
                       : _SrPalette.surfaceElevated,
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   isActive ? summary : '未开启',
                   style: TextStyle(
-                    color: isActive ? Colors.black : _SrPalette.textSecondary,
+                    color: isActive
+                        ? _SrPalette.onTungsten
+                        : _SrPalette.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               const Spacer(),
-              Text(
-                '丢帧 $droppedFrames',
-                style: TextStyle(
-                  color: droppedFrames > 0
-                      ? _SrPalette.tungsten
-                      : _SrPalette.healthy,
-                  fontSize: 12,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _SrPalette.surfaceElevated,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: _SrPalette.hairline),
+                ),
+                child: Text(
+                  '丢帧 $droppedFrames',
+                  style: TextStyle(
+                    color: droppedFrames > 0
+                        ? _SrPalette.tungsten
+                        : _SrPalette.healthy,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             resolutionText,
             style: const TextStyle(
               color: _SrPalette.textPrimary,
               fontSize: 14,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
@@ -453,60 +510,63 @@ class _PlayerSuperResolutionPanelState
     required bool selected,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: selected ? _SrPalette.tungstenTint : _SrPalette.surface,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? _SrPalette.tungsten : _SrPalette.hairline,
-              width: selected ? 1.4 : 1,
+    return TvFocusFrame(
+      radius: 14,
+      child: Material(
+        color: selected ? _SrPalette.tungstenTint : _SrPalette.surface,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? _SrPalette.tungsten : _SrPalette.hairline,
+                width: selected ? 1.4 : 1,
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                size: 20,
-                color: selected
-                    ? _SrPalette.tungsten
-                    : _SrPalette.textSecondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: selected
-                            ? _SrPalette.tungsten
-                            : _SrPalette.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      style: const TextStyle(
-                        color: _SrPalette.textSecondary,
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
+            child: Row(
+              children: [
+                Icon(
+                  selected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  size: 20,
+                  color: selected
+                      ? _SrPalette.tungsten
+                      : _SrPalette.textSecondary,
                 ),
-              ),
-            ],
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: selected
+                              ? _SrPalette.tungsten
+                              : _SrPalette.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        description,
+                        style: const TextStyle(
+                          color: _SrPalette.textSecondary,
+                          fontSize: 12,
+                          height: 1.38,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -542,35 +602,42 @@ class _PlayerSuperResolutionPanelState
     required ValueChanged<bool> onChanged,
     bool enabled = true,
   }) {
-    return Material(
-      color: _SrPalette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: _SrPalette.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SwitchListTile.adaptive(
-        dense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        activeThumbColor: _SrPalette.tungsten,
-        activeTrackColor: _SrPalette.tungstenTint,
-        title: Text(
-          title,
-          style: TextStyle(
-            color: enabled ? _SrPalette.textPrimary : _SrPalette.textMuted,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
+    return TvFocusFrame(
+      radius: 14,
+      child: Material(
+        color: _SrPalette.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: _SrPalette.hairline),
         ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(
-            color: _SrPalette.textSecondary,
-            fontSize: 11,
+        clipBehavior: Clip.antiAlias,
+        child: SwitchListTile.adaptive(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 3,
           ),
+          activeThumbColor: _SrPalette.tungsten,
+          activeTrackColor: _SrPalette.tungstenTint,
+          title: Text(
+            title,
+            style: TextStyle(
+              color: enabled ? _SrPalette.textPrimary : _SrPalette.textMuted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: const TextStyle(
+              color: _SrPalette.textSecondary,
+              fontSize: 11,
+              height: 1.35,
+            ),
+          ),
+          value: value,
+          onChanged: enabled ? onChanged : null,
         ),
-        value: value,
-        onChanged: enabled ? onChanged : null,
       ),
     );
   }
@@ -589,29 +656,36 @@ class _ProfileChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _SrPalette.tungstenTint : _SrPalette.surface,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? _SrPalette.tungsten : _SrPalette.hairline,
+    return TvFocusFrame(
+      radius: 999,
+      child: Material(
+        color: selected ? _SrPalette.tungstenTint : _SrPalette.surface,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected ? _SrPalette.tungsten : _SrPalette.hairline,
+              ),
             ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: selected ? _SrPalette.tungsten : _SrPalette.textSecondary,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected
+                      ? _SrPalette.tungsten
+                      : _SrPalette.textSecondary,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ),

@@ -7,11 +7,10 @@ import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:kazumi/bean/dialog/adaptive_bottom_sheet.dart';
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
-import 'package:kazumi/bean/widget/split_list_row.dart';
-import 'package:kazumi/bean/widget/tonal_card.dart';
 import 'package:kazumi/pages/player/player_controller.dart';
 import 'package:kazumi/services/player/syncplay_endpoint.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
 
 // Close each step before opening the next to avoid stacked modal routes.
@@ -21,13 +20,13 @@ Future<void> showSyncPlaySheet(
   BuildContext context, {
   required PlayerController playerController,
   required Future<void> Function(int episode, {int currentRoad, int offset})
-      changeEpisode,
+  changeEpisode,
 }) async {
   final _SyncPlayDestination? destination =
       await _showStep<_SyncPlayDestination>(
-    context,
-    (context) => _SyncPlayHomeSheet(playerController: playerController),
-  );
+        context,
+        (context) => _SyncPlayHomeSheet(playerController: playerController),
+      );
   if (destination == null || !context.mounted) {
     return;
   }
@@ -35,12 +34,11 @@ Future<void> showSyncPlaySheet(
     context,
     (context) => switch (destination) {
       _SyncPlayDestination.create ||
-      _SyncPlayDestination.join =>
-        _SyncPlayRoomSheet(
-          isCreate: destination == _SyncPlayDestination.create,
-          playerController: playerController,
-          changeEpisode: changeEpisode,
-        ),
+      _SyncPlayDestination.join => _SyncPlayRoomSheet(
+        isCreate: destination == _SyncPlayDestination.create,
+        playerController: playerController,
+        changeEpisode: changeEpisode,
+      ),
       _SyncPlayDestination.server => const _SyncPlayServerSheet(),
     },
   );
@@ -49,7 +47,7 @@ Future<void> showSyncPlaySheet(
 Future<T?> _showStep<T>(BuildContext context, WidgetBuilder builder) {
   return showAdaptiveBottomSheet<T>(
     context: context,
-    maxHeightFactor: 0.8,
+    maxHeightFactor: 0.82,
     compactLandscapeMaxHeightFactor: 0.95,
     builder: builder,
   );
@@ -58,18 +56,41 @@ Future<T?> _showStep<T>(BuildContext context, WidgetBuilder builder) {
 String _readEndPoint() =>
     GStorage.getSetting<String>(SettingsKeys.syncPlayEndPoint);
 
-InputDecoration _sheetInputDecoration({
+InputDecoration _sheetInputDecoration(
+  BuildContext context, {
   required String labelText,
   String? hintText,
   String? helperText,
   String? errorText,
 }) {
+  final tokens = KazumiThemeTokens.of(context);
   return InputDecoration(
     labelText: labelText,
     hintText: hintText,
     helperText: helperText,
     errorText: errorText,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
+    filled: true,
+    fillColor: tokens.surface2,
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tokens.hairline),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tokens.accent, width: 1.3),
+    ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tokens.danger),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tokens.danger, width: 1.3),
+    ),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: tokens.hairline),
+    ),
   );
 }
 
@@ -124,7 +145,7 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
           ),
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: bodyBuilder(context, compact),
             ),
           ),
@@ -132,7 +153,7 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
             const SizedBox(height: 12)
           else if (showCancel || primaryAction != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
               child: Row(
                 children: [
                   if (showCancel)
@@ -141,12 +162,12 @@ class _SyncPlaySheetScaffold extends StatelessWidget {
                       child: const Text('取消'),
                     ),
                   const Spacer(),
-                  if (primaryAction != null) primaryAction!,
+                  ?primaryAction,
                 ],
               ),
             )
           else
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
         ],
       ),
     );
@@ -160,122 +181,175 @@ class _SyncPlayHomeSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
 
-    return Observer(builder: (context) {
-      // Read all observables here; the deferred body builder is not tracked.
-      final bool hasSession = playerController.syncplay.hasSession;
-      final String room = playerController.syncplay.syncplayRoom;
-      final int rtt = playerController.syncplay.syncplayClientRtt;
-      final bool connected = room.isNotEmpty;
-      // Lock server selection while connected, even before joining a room.
-      final bool connecting = hasSession && !connected;
+    return Observer(
+      builder: (context) {
+        // Read all observables here; the deferred body builder is not tracked.
+        final bool hasSession = playerController.syncplay.hasSession;
+        final String room = playerController.syncplay.syncplayRoom;
+        final int rtt = playerController.syncplay.syncplayClientRtt;
+        final bool connected = room.isNotEmpty;
+        // Lock server selection while connected, even before joining a room.
+        final bool connecting = hasSession && !connected;
 
-      return _SyncPlaySheetScaffold(
-        title: '一起看',
-        description: '和朋友同步看番',
-        primaryAction: hasSession
-            ? FilledButton.tonalIcon(
-                onPressed: () async {
-                  await playerController.exitSyncPlayRoom();
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: colorScheme.errorContainer,
-                  foregroundColor: colorScheme.onErrorContainer,
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: Text(connecting ? '取消连接' : '断开连接'),
-              )
-            : null,
-        bodyBuilder: (context, compact) {
-          if (connected) {
-            return _buildConnected(context, room: room, rtt: rtt);
-          }
-          if (connecting) {
-            return _buildConnecting(context);
-          }
-          return _buildLobby(context, compact: compact);
-        },
-      );
-    });
+        return _SyncPlaySheetScaffold(
+          title: '一起看',
+          description: '和朋友同步看番',
+          primaryAction: hasSession
+              ? FilledButton.tonalIcon(
+                  onPressed: () async {
+                    await playerController.exitSyncPlayRoom();
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tokens.danger.withValues(alpha: 0.14),
+                    foregroundColor: tokens.danger,
+                    side: BorderSide(
+                      color: tokens.danger.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: Text(connecting ? '取消连接' : '断开连接'),
+                )
+              : null,
+          bodyBuilder: (context, compact) {
+            if (connected) {
+              return _buildConnected(context, room: room, rtt: rtt);
+            }
+            if (connecting) {
+              return _buildConnecting(context);
+            }
+            return _buildLobby(context, compact: compact);
+          },
+        );
+      },
+    );
   }
 
   Widget _buildConnecting(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
 
-    return TonalCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            const SizedBox.square(
-              dimension: 22,
-              child: LoadingIndicator(),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '正在连接',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 22,
+            child: LoadingIndicator(color: tokens.accent),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '正在连接',
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _readEndPoint(),
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _readEndPoint(),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 12,
+                    fontFamily: 'monospace',
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildLobby(BuildContext context, {required bool compact}) {
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         IntrinsicHeight(
-            child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
                 child: _ChoiceCard(
-              icon: Icons.add_circle_outline_rounded,
-              title: '创建房间',
-              description: '邀请朋友加入',
-              onTap: () =>
-                  Navigator.of(context).pop(_SyncPlayDestination.create),
-            )),
-            const SizedBox(width: 12),
-            Expanded(
+                  icon: Icons.add_circle_outline_rounded,
+                  title: '创建房间',
+                  description: '邀请朋友加入',
+                  onTap: () =>
+                      Navigator.of(context).pop(_SyncPlayDestination.create),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: _ChoiceCard(
-              icon: Icons.login_rounded,
-              title: '加入房间',
-              description: '输入房间号',
-              onTap: () => Navigator.of(context).pop(_SyncPlayDestination.join),
-            )),
-          ],
-        )),
-        const SizedBox(height: 16),
-        ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          title: const Text('同步服务器'),
-          subtitle: Text(_readEndPoint(), overflow: TextOverflow.ellipsis),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.of(context).pop(_SyncPlayDestination.server),
+                  icon: Icons.login_rounded,
+                  title: '加入房间',
+                  description: '输入房间号',
+                  onTap: () =>
+                      Navigator.of(context).pop(_SyncPlayDestination.join),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Material(
+          color: tokens.surface2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: tokens.hairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 2,
+            ),
+            leading: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: tokens.surface3,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.dns_outlined, size: 18, color: tokens.accent),
+            ),
+            title: Text(
+              '同步服务器',
+              style: TextStyle(
+                color: tokens.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              _readEndPoint(),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: tokens.textSecondary,
+                fontSize: 12,
+                fontFamily: 'monospace',
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              color: tokens.textMuted,
+            ),
+            onTap: () => Navigator.of(context).pop(_SyncPlayDestination.server),
+          ),
         ),
       ],
     );
@@ -286,8 +360,11 @@ class _SyncPlayHomeSheet extends StatelessWidget {
     required String room,
     required int rtt,
   }) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
+    final isHealthyLatency = rtt > 0 && rtt < 180;
+    final latencyColor = rtt <= 0
+        ? tokens.textSecondary
+        : (isHealthyLatency ? tokens.healthy : tokens.warning);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -298,16 +375,39 @@ class _SyncPlayHomeSheet extends StatelessWidget {
           trailing: [_CopyButton(value: room)],
         ),
         const SizedBox(height: 12),
-        TonalCard(
+        Container(
+          decoration: BoxDecoration(
+            color: tokens.surface2,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline),
+          ),
           child: Column(
             children: [
               _buildInfoRow(
                 context,
                 icon: Icons.network_ping_rounded,
                 label: '网络延迟',
-                value: '$rtt ms',
+                valueWidget: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: latencyColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$rtt ms',
+                    style: TextStyle(
+                      color: latencyColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
               ),
-              Divider(height: 1, indent: 56, color: colorScheme.outlineVariant),
+              Divider(height: 1, indent: 50, color: tokens.hairline),
               _buildInfoRow(
                 context,
                 icon: Icons.dns_outlined,
@@ -320,9 +420,7 @@ class _SyncPlayHomeSheet extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           '分享房间号，好友即可加入',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
+          style: TextStyle(color: tokens.textMuted, fontSize: 12),
         ),
       ],
     );
@@ -332,33 +430,38 @@ class _SyncPlayHomeSheet extends StatelessWidget {
     BuildContext context, {
     required IconData icon,
     required String label,
-    required String value,
+    String? value,
+    Widget? valueWidget,
   }) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
 
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: colorScheme.onSurfaceVariant),
-          const SizedBox(width: 16),
+          Icon(icon, size: 20, color: tokens.accent),
+          const SizedBox(width: 14),
           Text(
             label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(color: tokens.textSecondary, fontSize: 13),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child:
+                  valueWidget ??
+                  Text(
+                    value ?? '',
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
             ),
           ),
         ],
@@ -368,11 +471,12 @@ class _SyncPlayHomeSheet extends StatelessWidget {
 }
 
 class _ChoiceCard extends StatelessWidget {
-  const _ChoiceCard(
-      {required this.icon,
-      required this.title,
-      required this.description,
-      required this.onTap});
+  const _ChoiceCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
   final IconData icon;
   final String title;
   final String description;
@@ -380,22 +484,47 @@ class _ChoiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return TonalCard(
+    final tokens = KazumiThemeTokens.of(context);
+    return Material(
+      color: tokens.surface2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: tokens.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: theme.colorScheme.primary, size: 28),
-              const SizedBox(height: 20),
-              Text(title, style: theme.textTheme.titleMedium),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: tokens.accent.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Icon(icon, color: tokens.accent, size: 22),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: TextStyle(
+                  color: tokens.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 4),
-              Text(description,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              Text(
+                description,
+                style: TextStyle(color: tokens.textSecondary, fontSize: 12.5),
+              ),
             ],
           ),
         ),
@@ -414,7 +543,7 @@ class _SyncPlayRoomSheet extends StatefulWidget {
   final bool isCreate;
   final PlayerController playerController;
   final Future<void> Function(int episode, {int currentRoad, int offset})
-      changeEpisode;
+  changeEpisode;
 
   @override
   State<_SyncPlayRoomSheet> createState() => _SyncPlayRoomSheetState();
@@ -448,8 +577,9 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
   @override
   void initState() {
     super.initState();
-    _usernameController.text =
-        GStorage.getSetting<String>(SettingsKeys.syncPlayUserName);
+    _usernameController.text = GStorage.getSetting<String>(
+      SettingsKeys.syncPlayUserName,
+    );
     if (_usernameController.text.isEmpty) {
       _usernameController.text = _generateUserName();
     }
@@ -467,18 +597,23 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       return;
     }
     final String username = _usernameController.text.trim();
-    final String room =
-        widget.isCreate ? _createdRoom : _roomController.text.trim();
+    final String room = widget.isCreate
+        ? _createdRoom
+        : _roomController.text.trim();
     GStorage.putSetting<String>(SettingsKeys.syncPlayUserName, username);
 
     Navigator.of(context).pop();
-    widget.playerController
-        .createSyncPlayRoom(room, username, widget.changeEpisode);
+    widget.playerController.createSyncPlayRoom(
+      room,
+      username,
+      widget.changeEpisode,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bool isCreate = widget.isCreate;
+    final tokens = KazumiThemeTokens.of(context);
 
     return _SyncPlaySheetScaffold(
       title: isCreate ? '创建房间' : '加入房间',
@@ -487,7 +622,9 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       primaryAction: FilledButton.icon(
         onPressed: _submit,
         icon: Icon(
-            isCreate ? Icons.play_circle_outline_rounded : Icons.login_rounded),
+          isCreate ? Icons.play_circle_outline_rounded : Icons.login_rounded,
+          size: 18,
+        ),
         label: Text(isCreate ? '创建并加入' : '加入房间'),
       ),
       bodyBuilder: (context, compact) {
@@ -500,13 +637,13 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
                     onPressed: () =>
                         setState(() => _createdRoom = _generateRoomNumber()),
                     tooltip: '重新生成',
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: tokens.textPrimary,
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                   _CopyButton(value: _createdRoom),
                 ],
               )
-            : _buildRoomField();
+            : _buildRoomField(context);
 
         return Form(
           key: _formKey,
@@ -516,7 +653,9 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
                   children: [
                     Expanded(child: lead),
                     const SizedBox(width: 12),
-                    Expanded(child: _buildUsernameField(compact: true)),
+                    Expanded(
+                      child: _buildUsernameField(context, compact: true),
+                    ),
                   ],
                 )
               : Column(
@@ -524,7 +663,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
                   children: [
                     lead,
                     const SizedBox(height: 16),
-                    _buildUsernameField(),
+                    _buildUsernameField(context),
                   ],
                 ),
         );
@@ -532,7 +671,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
     );
   }
 
-  Widget _buildRoomField() {
+  Widget _buildRoomField(BuildContext context) {
     return TextFormField(
       controller: _roomController,
       autofocus: true,
@@ -541,6 +680,7 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       autovalidateMode: AutovalidateMode.onUserInteraction,
       decoration: _sheetInputDecoration(
+        context,
         labelText: '房间号',
         hintText: '6-10 位数字',
       ),
@@ -557,12 +697,13 @@ class _SyncPlayRoomSheetState extends State<_SyncPlayRoomSheet> {
     );
   }
 
-  Widget _buildUsernameField({bool compact = false}) {
+  Widget _buildUsernameField(BuildContext context, {bool compact = false}) {
     return TextFormField(
       controller: _usernameController,
       textInputAction: TextInputAction.done,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       decoration: _sheetInputDecoration(
+        context,
         labelText: '昵称',
         helperText: compact ? null : '4-12 位英文字母，房间内可见',
       ),
@@ -633,14 +774,12 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return _SyncPlaySheetScaffold(
       title: '同步服务器',
       description: '房间成员需使用同一服务器',
       showCancel: true,
-      primaryAction: FilledButton(
-        onPressed: _save,
-        child: const Text('保存'),
-      ),
+      primaryAction: FilledButton(onPressed: _save, child: const Text('保存')),
       bodyBuilder: (context, compact) {
         final List<String> endPoints = [
           ...officialSyncPlayEndPoints,
@@ -650,10 +789,22 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SplitListGroup(children: [
-              for (final endPoint in endPoints)
-                _buildEndPointTile(context, endPoint),
-            ]),
+            Container(
+              decoration: BoxDecoration(
+                color: tokens.surface2,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: tokens.hairline),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < endPoints.length; i++) ...[
+                    if (i > 0) Divider(height: 1, color: tokens.hairline),
+                    _buildEndPointTile(context, endPoints[i]),
+                  ],
+                ],
+              ),
+            ),
             if (_selectedEndPoint == _customOption) ...[
               const SizedBox(height: 16),
               TextField(
@@ -662,6 +813,7 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
                 keyboardType: TextInputType.url,
                 autocorrect: false,
                 decoration: _sheetInputDecoration(
+                  context,
                   labelText: '服务器地址',
                   hintText: 'example.com:8996',
                   errorText: _customEndPointError,
@@ -680,32 +832,37 @@ class _SyncPlayServerSheetState extends State<_SyncPlayServerSheet> {
   }
 
   Widget _buildEndPointTile(BuildContext context, String endPoint) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final bool selected = _selectedEndPoint == endPoint;
     final bool isCustom = endPoint == _customOption;
 
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-      leading: Icon(
-        isCustom ? Icons.edit_outlined : Icons.public_rounded,
-        color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-      ),
-      title: Text(
-        endPoint,
-        style: theme.textTheme.bodyLarge?.copyWith(
-          color: selected ? colorScheme.primary : colorScheme.onSurface,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+    return Material(
+      color: selected ? tokens.accentSoft : Colors.transparent,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        leading: Icon(
+          isCustom ? Icons.edit_outlined : Icons.public_rounded,
+          size: 20,
+          color: selected ? tokens.accent : tokens.textSecondary,
         ),
+        title: Text(
+          endPoint,
+          style: TextStyle(
+            color: selected ? tokens.accent : tokens.textPrimary,
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontFamily: isCustom ? null : 'monospace',
+          ),
+        ),
+        trailing: selected
+            ? Icon(Icons.check_circle_rounded, color: tokens.accent, size: 20)
+            : null,
+        onTap: () => setState(() {
+          _selectedEndPoint = endPoint;
+          _customEndPointError = null;
+          _focusCustomEndPoint = isCustom;
+        }),
       ),
-      trailing: selected
-          ? Icon(Icons.check_rounded, color: colorScheme.primary)
-          : null,
-      onTap: () => setState(() {
-        _selectedEndPoint = endPoint;
-        _customEndPointError = null;
-        _focusCustomEndPoint = isCustom;
-      }),
     );
   }
 }
@@ -723,11 +880,15 @@ class _RoomNumberCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
 
-    return TonalCard(
-      padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 8, 14),
+      decoration: BoxDecoration(
+        color: tokens.accentSoft,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.accent.withValues(alpha: 0.45)),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -737,21 +898,25 @@ class _RoomNumberCard extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.75),
+                  style: TextStyle(
+                    color: tokens.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
                     room,
                     maxLines: 1,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: colorScheme.onSurface,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 4,
+                    style: TextStyle(
+                      color: tokens.accent,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -797,10 +962,11 @@ class _CopyButtonState extends State<_CopyButton> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return IconButton(
       onPressed: _copy,
       tooltip: _copied ? '已复制' : '复制',
-      color: Theme.of(context).colorScheme.onSurface,
+      color: _copied ? tokens.healthy : tokens.accent,
       icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
     );
   }

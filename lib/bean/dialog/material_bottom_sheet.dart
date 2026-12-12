@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
-const EdgeInsets materialBottomSheetContentPadding =
-    EdgeInsets.fromLTRB(24, 0, 24, 24);
+const EdgeInsets materialBottomSheetContentPadding = EdgeInsets.fromLTRB(
+  24,
+  0,
+  24,
+  24,
+);
 
-const EdgeInsets materialBottomSheetTabsPadding =
-    EdgeInsets.fromLTRB(24, 0, 24, 16);
+const EdgeInsets materialBottomSheetTabsPadding = EdgeInsets.fromLTRB(
+  24,
+  0,
+  24,
+  16,
+);
 
 class MaterialBottomSheetHeader extends StatelessWidget {
   const MaterialBottomSheetHeader({
@@ -27,7 +36,7 @@ class MaterialBottomSheetHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(24, 0, 24, compact ? 8 : 16),
@@ -48,8 +57,9 @@ class MaterialBottomSheetHeader extends StatelessWidget {
                   child: Text(
                     title,
                     style: theme.textTheme.titleLarge?.copyWith(
-                      color: colorScheme.onSurface,
+                      color: tokens.textPrimary,
                       fontWeight: FontWeight.w700,
+                      letterSpacing: 0.15,
                     ),
                   ),
                 ),
@@ -62,7 +72,13 @@ class MaterialBottomSheetHeader extends StatelessWidget {
                 IconButton(
                   onPressed: onClose,
                   tooltip: '关闭',
-                  icon: const Icon(Icons.close_rounded),
+                  style: IconButton.styleFrom(
+                    backgroundColor: tokens.surface2,
+                    foregroundColor: tokens.textSecondary,
+                    minimumSize: const Size(36, 36),
+                    padding: const EdgeInsets.all(6),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 19),
                 ),
               ],
             ],
@@ -72,7 +88,7 @@ class MaterialBottomSheetHeader extends StatelessWidget {
             Text(
               description!,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+                color: tokens.textSecondary,
               ),
             ),
           ],

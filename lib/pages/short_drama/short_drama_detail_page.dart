@@ -2,15 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import 'package:kazumi/bean/appbar/sys_app_bar.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// 红果短剧详情与选集页：实时回源全集可播线路、分段选集网格、断点续播与官方网页外链兜底入口。
+/// 红果短剧详情与选集页：精品剧照横幅、多源线路胶囊切换、紧凑选集矩阵与红果官网外链兜底卡片。
 class ShortDramaDetailPage extends StatefulWidget {
   const ShortDramaDetailPage({
     super.key,
@@ -131,8 +133,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
 
         return Scaffold(
           backgroundColor: tokens.canvas,
-          appBar: AppBar(
-            backgroundColor: tokens.surface1,
+          appBar: SysAppBar(
             title: Text(
               item.title,
               maxLines: 1,
@@ -157,7 +158,9 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                   );
                 },
                 icon: Icon(
-                  isFav ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                  isFav
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
                   color: isFav ? tokens.accent : tokens.textSecondary,
                 ),
               ),
@@ -169,9 +172,9 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
             ],
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              _buildHeader(
+              _buildHeroHeader(
                 context,
                 tokens,
                 coverUrl: displayCover,
@@ -179,16 +182,33 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 progress: progress,
                 currentLine: currentLine,
                 isFav: isFav,
+                onToggleFav: () async {
+                  await repo.toggleFavorite(item);
+                  if (!context.mounted) return;
+                  KazumiDialog.showToast(
+                    message: repo.isFavorite(item.id)
+                        ? '已加入追剧：${item.title}'
+                        : '已取消追剧',
+                  );
+                },
               ),
               const SizedBox(height: 18),
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 40),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 38),
+                  decoration: BoxDecoration(
+                    color: tokens.surface1,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: tokens.hairline),
+                  ),
                   child: Column(
                     children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 12),
-                      Text('正在从公开短剧库匹配全集线路…'),
+                      CircularProgressIndicator(color: tokens.accent),
+                      const SizedBox(height: 14),
+                      Text(
+                        '正在从公开短剧库匹配全集线路…',
+                        style: TextStyle(color: tokens.textSecondary),
+                      ),
                     ],
                   ),
                 )
@@ -196,6 +216,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 _buildNoticeBox(
                   context,
                   tokens,
+                  icon: Icons.error_outline_rounded,
                   title: '检索出错',
                   message: _error!,
                   actionLabel: '重试检索',
@@ -205,6 +226,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 _buildNoticeBox(
                   context,
                   tokens,
+                  icon: Icons.cloud_sync_outlined,
                   title: '公开全集源同步中',
                   message: hongguoUrl != null
                       ? '这部剧可能是红果最新独播剧集，公开无加密短剧源暂未收录全集。您可以稍后重试检索、前往红果官网查看试看与官方入口，或在短剧源管理中添加更多源。'
@@ -220,7 +242,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
                 )
               else ...[
                 _buildSourceSelector(context, tokens),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 _buildEpisodeGrid(context, tokens, currentLine!, progress),
               ],
             ],
@@ -230,7 +252,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     );
   }
 
-  Widget _buildHeader(
+  Widget _buildHeroHeader(
     BuildContext context,
     KazumiThemeTokens tokens, {
     required String coverUrl,
@@ -238,6 +260,7 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     required ShortDramaWatchProgress? progress,
     required ShortDramaResolvedLine? currentLine,
     required bool isFav,
+    required VoidCallback onToggleFav,
   }) {
     final item = widget.item;
     final canPlay = currentLine != null && currentLine.episodes.isNotEmpty;
@@ -245,111 +268,151 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
         ? progress.episodeIndex.clamp(0, currentLine.episodes.length - 1)
         : 0;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 118,
-          height: 176,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 700;
+        final posterW = wide ? 144.0 : 108.0;
+        final posterH = posterW * 4 / 3;
+
+        return Container(
+          padding: EdgeInsets.all(wide ? 18 : 14),
           decoration: BoxDecoration(
-            color: tokens.surface1,
-            borderRadius: BorderRadius.circular(10),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tokens.surface2, tokens.surface1],
+            ),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: tokens.hairline),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: coverUrl.isNotEmpty
-              ? NetworkImgLayer(
-                  src: coverUrl,
-                  width: 118,
-                  height: 176,
-                  borderRadius: BorderRadius.zero,
-                )
-              : Center(
-                  child: Icon(
-                    Icons.ondemand_video_rounded,
-                    size: 32,
-                    color: tokens.accent,
-                  ),
-                ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                item.title,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
+              Container(
+                width: posterW,
+                height: posterH,
+                decoration: BoxDecoration(
+                  color: tokens.surface3,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tokens.hairline),
                 ),
+                clipBehavior: Clip.antiAlias,
+                child: coverUrl.isNotEmpty
+                    ? NetworkImgLayer(
+                        src: coverUrl,
+                        width: posterW,
+                        height: posterH,
+                        borderRadius: BorderRadius.zero,
+                      )
+                    : Center(
+                        child: Icon(
+                          Icons.theaters_rounded,
+                          size: 36,
+                          color: tokens.accent,
+                        ),
+                      ),
               ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _badge(tokens, item.originLabel, highlight: true),
-                  if (item.rank != null)
-                    _badge(tokens, 'TOP ${item.rank}', highlight: true),
-                  if (item.heatText.isNotEmpty) _badge(tokens, item.heatText),
-                  if (item.episodeCount != null && item.episodeCount! > 0)
-                    _badge(tokens, '全 ${item.episodeCount} 集'),
-                  for (final tag in item.tags.take(3)) _badge(tokens, tag),
-                ],
-              ),
-              if (intro.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  intro,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: tokens.textSecondary,
-                    height: 1.4,
-                  ),
+              SizedBox(width: wide ? 18 : 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      style:
+                          (wide
+                                  ? Theme.of(context).textTheme.headlineSmall
+                                  : Theme.of(context).textTheme.titleLarge)
+                              ?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _badge(tokens, item.originLabel, highlight: true),
+                        if (item.rank != null)
+                          _badge(tokens, 'TOP ${item.rank}', highlight: true),
+                        if (item.heatText.isNotEmpty)
+                          _badge(tokens, item.heatText),
+                        if (item.episodeCount != null && item.episodeCount! > 0)
+                          _badge(tokens, '全 ${item.episodeCount} 集'),
+                        for (final tag in item.tags.take(3))
+                          _badge(tokens, tag),
+                      ],
+                    ),
+                    if (intro.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        intro,
+                        maxLines: wide ? 4 : 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: tokens.textSecondary,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        if (!canPlay && !_loading && item.hongguoWebUrl != null)
+                          FilledButton.tonalIcon(
+                            onPressed: () =>
+                                unawaited(_openHongguoWeb(item.hongguoWebUrl!)),
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('前往红果官网'),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: canPlay
+                                ? () => _openPlayer(episodeIndex: resumeEpIdx)
+                                : null,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(
+                              progress != null && canPlay
+                                  ? '继续 · ${progress.episodeTitle}'
+                                  : '立即播放',
+                            ),
+                          ),
+                        if (progress != null && canPlay)
+                          OutlinedButton.icon(
+                            onPressed: () => _openPlayer(
+                              episodeIndex: 0,
+                              startFromBeginning: true,
+                            ),
+                            icon: const Icon(Icons.replay_rounded, size: 17),
+                            label: const Text('从第 1 集看'),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: onToggleFav,
+                          icon: Icon(
+                            isFav
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            size: 17,
+                            color: isFav ? tokens.accent : tokens.textSecondary,
+                          ),
+                          label: Text(isFav ? '已在追剧' : '加入追剧'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  if (!canPlay && !_loading && item.hongguoWebUrl != null)
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          unawaited(_openHongguoWeb(item.hongguoWebUrl!)),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                      label: const Text('前往红果官网'),
-                    )
-                  else
-                    FilledButton.icon(
-                      onPressed: canPlay
-                          ? () => _openPlayer(episodeIndex: resumeEpIdx)
-                          : null,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text(
-                        progress != null && canPlay
-                            ? '继续 · ${progress.episodeTitle}'
-                            : '立即播放',
-                      ),
-                    ),
-                  if (progress != null && canPlay)
-                    OutlinedButton.icon(
-                      onPressed: () => _openPlayer(
-                        episodeIndex: 0,
-                        startFromBeginning: true,
-                      ),
-                      icon: const Icon(Icons.replay_rounded, size: 17),
-                      label: const Text('从第 1 集看'),
-                    ),
-                ],
               ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -359,13 +422,13 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     bool highlight = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: highlight ? tokens.accentSoft : tokens.surface2,
-        borderRadius: BorderRadius.circular(5),
+        color: highlight ? tokens.accentSoft : tokens.surface3,
+        borderRadius: BorderRadius.circular(999),
         border: Border.all(
           color: highlight
-              ? tokens.accent.withValues(alpha: 0.45)
+              ? tokens.accent.withValues(alpha: 0.48)
               : tokens.hairline,
         ),
       ),
@@ -384,49 +447,89 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     BuildContext context,
     KazumiThemeTokens tokens,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '可用全集线路 (${_lines.length})',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: tokens.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              for (var i = 0; i < _lines.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: TvFocusFrame(
-                    radius: 8,
-                    child: ChoiceChip(
-                      label: Text(
-                        [
-                          _lines[i].displayName,
-                          _lines[i].isMergedCollection
-                              ? '(合全集)'
-                              : '(${_lines[i].episodes.length}集)',
-                          if (_lines[i].requiresWebviewSniff) '· 嗅探',
-                        ].join(' '),
-                      ),
-                      selected: i == _selectedLineIndex,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() {
-                        _selectedLineIndex = i;
-                        _chunkIndex = 0;
-                      }),
-                    ),
-                  ),
+              Icon(Icons.hub_rounded, size: 16, color: tokens.accent),
+              const SizedBox(width: 6),
+              Text(
+                '可用全集线路 (${_lines.length})',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w800,
                 ),
+              ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < _lines.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TvFocusFrame(
+                      radius: 999,
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          _lines[i].requiresWebviewSniff
+                              ? Icons.travel_explore_rounded
+                              : Icons.bolt_rounded,
+                          size: 14,
+                          color: i == _selectedLineIndex
+                              ? tokens.accent
+                              : tokens.textMuted,
+                        ),
+                        label: Text(
+                          [
+                            _lines[i].displayName,
+                            _lines[i].isMergedCollection
+                                ? '(合全集)'
+                                : '(${_lines[i].episodes.length}集)',
+                            if (_lines[i].requiresWebviewSniff) '· 嗅探',
+                          ].join(' '),
+                        ),
+                        selected: i == _selectedLineIndex,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        backgroundColor: tokens.surface2,
+                        selectedColor: tokens.accentSoft,
+                        side: BorderSide(
+                          color: i == _selectedLineIndex
+                              ? tokens.accent.withValues(alpha: 0.72)
+                              : tokens.hairline,
+                        ),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: i == _selectedLineIndex
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: i == _selectedLineIndex
+                              ? tokens.accent
+                              : tokens.textSecondary,
+                        ),
+                        onSelected: (_) => setState(() {
+                          _selectedLineIndex = i;
+                          _chunkIndex = 0;
+                        }),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -443,114 +546,161 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     final end = (start + _chunkSize).clamp(0, eps.length);
     final visible = eps.sublist(start, end);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              line.isMergedCollection ? '正片合集' : '分集选集 (共 ${eps.length} 集)',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (line.remarks.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Text(
-                line.remarks,
-                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-              ),
-            ],
-          ],
-        ),
-        if (chunkCount > 1) ...[
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var idx = 0; idx < chunkCount; idx++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(
-                        '${idx * _chunkSize + 1}–${((idx + 1) * _chunkSize).clamp(1, eps.length)}',
-                      ),
-                      selected: idx == _chunkIndex,
-                      showCheckmark: false,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _chunkIndex = idx),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 140,
-            mainAxisExtent: 44,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
-          ),
-          itemCount: visible.length,
-          itemBuilder: (context, i) {
-            final ep = visible[i];
-            final epZeroIdx = ep.index - 1;
-            final isLastWatched =
-                progress != null && progress.episodeIndex == epZeroIdx;
-            return TvAction(
-              label: ep.title,
-              radius: 8,
-              onPressed: () => _openPlayer(episodeIndex: epZeroIdx),
-              child: Material(
-                color: isLastWatched ? tokens.accentSoft : tokens.surface1,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: BorderSide(
-                    color: isLastWatched
-                        ? tokens.accent.withValues(alpha: 0.7)
-                        : tokens.hairline,
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.grid_view_rounded, size: 16, color: tokens.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  line.isMergedCollection ? '正片合集' : '分集选集 (共 ${eps.length} 集)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _openPlayer(episodeIndex: epZeroIdx),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        ep.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: isLastWatched
+              ),
+              if (line.remarks.isNotEmpty)
+                Text(
+                  line.remarks,
+                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                ),
+            ],
+          ),
+          if (chunkCount > 1) ...[
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var idx = 0; idx < chunkCount; idx++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          '${idx * _chunkSize + 1}–${((idx + 1) * _chunkSize).clamp(1, eps.length)}',
+                        ),
+                        selected: idx == _chunkIndex,
+                        showCheckmark: false,
+                        shape: const StadiumBorder(),
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor: tokens.surface2,
+                        selectedColor: tokens.accentSoft,
+                        side: BorderSide(
+                          color: idx == _chunkIndex
+                              ? tokens.accent.withValues(alpha: 0.7)
+                              : tokens.hairline,
+                        ),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: idx == _chunkIndex
                               ? FontWeight.w700
                               : FontWeight.w500,
-                          color: isLastWatched
+                          color: idx == _chunkIndex
                               ? tokens.accent
-                              : tokens.textPrimary,
+                              : tokens.textSecondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        onSelected: (_) => setState(() => _chunkIndex = idx),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 120,
+              mainAxisExtent: 44,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+            ),
+            itemCount: visible.length,
+            itemBuilder: (context, i) {
+              final ep = visible[i];
+              final epZeroIdx = ep.index - 1;
+              final isLastWatched =
+                  progress != null && progress.episodeIndex == epZeroIdx;
+              return TvAction(
+                label: ep.title,
+                radius: 10,
+                onPressed: () => _openPlayer(episodeIndex: epZeroIdx),
+                child: Material(
+                  color: isLastWatched ? tokens.accentSoft : tokens.surface2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: isLastWatched
+                          ? tokens.accent.withValues(alpha: 0.78)
+                          : tokens.hairline,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    canRequestFocus: !PlatformEnvironmentService.isTelevision,
+                    onTap: () => _openPlayer(episodeIndex: epZeroIdx),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (isLastWatched) ...[
+                              Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 13,
+                                color: tokens.accent,
+                              ),
+                              const SizedBox(width: 3),
+                            ],
+                            Flexible(
+                              child: Text(
+                                ep.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: isLastWatched
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: isLastWatched
+                                      ? tokens.accent
+                                      : tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildNoticeBox(
     BuildContext context,
     KazumiThemeTokens tokens, {
+    required IconData icon,
     required String title,
     required String message,
     required String actionLabel,
@@ -561,30 +711,46 @@ class _ShortDramaDetailPageState extends State<ShortDramaDetailPage> {
     VoidCallback? onSecondary,
   }) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: tokens.surface1,
-        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surface2, tokens.surface1],
+        ),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairline),
       ),
       child: Column(
         children: [
-          Icon(Icons.info_outline_rounded, size: 34, color: tokens.accent),
-          const SizedBox(height: 10),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 26, color: tokens.accent),
+          ),
+          const SizedBox(height: 12),
           Text(
             title,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
               color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+            style: TextStyle(
+              fontSize: 13,
+              color: tokens.textSecondary,
+              height: 1.45,
+            ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Wrap(
             spacing: 10,
             runSpacing: 8,

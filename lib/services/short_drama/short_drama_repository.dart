@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/short_drama/short_drama_models.dart';
+import 'package:kazumi/services/storage/disk_payload_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 
 /// 红果短剧独立本机持久化存储（完全隔离点播四表、直播、F1 与动漫 WebDAV 同步）。
@@ -136,8 +137,10 @@ class ShortDramaRepository extends ChangeNotifier {
   final Box<String>? _injectedStateBox;
   late Box<String> _sourcesBox;
   late Box<String> _stateBox;
+  DiskPayloadCache? _sourcesPayloads;
 
   bool _initialized = false;
+  Future<void>? _initFuture;
   final _writes = AsyncSerialQueue();
 
   List<ShortDramaSourceConfig> _sources = [];
@@ -151,14 +154,55 @@ class ShortDramaRepository extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
 
+  Future<void> ensureInitialized() => init();
+
+  Future<bool> tryEnsureInitialized() async {
+    if (_initialized) return true;
+    try {
+      await ensureInitialized();
+      return _initialized;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> init({bool forceReinit = false}) async {
     if (_initialized && !forceReinit) return;
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      if (!forceReinit) {
+        await inFlight;
+        return;
+      }
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+    late final Future<void> future;
+    future = _performInit().whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+    _initFuture = future;
+    await future;
+  }
+
+  Future<void> _performInit() async {
     _sourcesBox =
         _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
     _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
+    _sourcesPayloads = DiskPayloadCache.forBox(
+      _sourcesBox,
+      namespace: 'short_drama_sources',
+    );
+    await _sourcesPayloads!.evacuateLegacyPayloads(
+      prefixes: [_boardCachePrefix],
+    );
     await _loadSourcesAndSeed();
     _loadState();
     _initialized = true;
+    notifyListeners();
   }
 
   static Future<Box<String>> _openRecoverableBox(String name) async {
@@ -329,32 +373,39 @@ class ShortDramaRepository extends ChangeNotifier {
     );
   }
 
-  Future<void> upsertSource(ShortDramaSourceConfig config) =>
-      _writes.run(() async {
-        final idx = _sources.indexWhere((s) => s.id == config.id);
-        if (idx >= 0) {
-          _sources[idx] = config;
-        } else {
-          _sources.add(config);
-        }
-        _sources.sort((a, b) => a.priority.compareTo(b.priority));
-        await _persistSources();
-        notifyListeners();
-      });
-
-  Future<void> setSourceEnabled(String id, bool enabled) async {
-    final idx = _sources.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    await upsertSource(_sources[idx].copyWith(enabled: enabled));
+  Future<void> _upsertSourceUnlocked(ShortDramaSourceConfig config) async {
+    await ensureInitialized();
+    final idx = _sources.indexWhere((s) => s.id == config.id);
+    if (idx >= 0) {
+      _sources[idx] = config;
+    } else {
+      _sources.add(config);
+    }
+    _sources.sort((a, b) => a.priority.compareTo(b.priority));
+    await _persistSources();
+    notifyListeners();
   }
 
+  Future<void> upsertSource(ShortDramaSourceConfig config) =>
+      _writes.run(() => _upsertSourceUnlocked(config));
+
+  Future<void> setSourceEnabled(String id, bool enabled) =>
+      _writes.run(() async {
+        await ensureInitialized();
+        final idx = _sources.indexWhere((s) => s.id == id);
+        if (idx < 0) return;
+        await _upsertSourceUnlocked(_sources[idx].copyWith(enabled: enabled));
+      });
+
   Future<void> removeSource(String id) => _writes.run(() async {
+    await ensureInitialized();
     _sources.removeWhere((s) => s.id == id);
     await _persistSources();
     notifyListeners();
   });
 
   Future<void> toggleFavorite(ShortDramaItem item) => _writes.run(() async {
+    await ensureInitialized();
     if (_favorites.containsKey(item.id)) {
       _favorites.remove(item.id);
     } else {
@@ -378,6 +429,7 @@ class ShortDramaRepository extends ChangeNotifier {
     required int durationMs,
     String preferredSourceId = '',
   }) => _writes.run(() async {
+    await ensureInitialized();
     final safeDuration = durationMs > 0 ? durationMs : 0;
     final safePosition = safeDuration > 0
         ? positionMs.clamp(0, safeDuration)
@@ -409,6 +461,7 @@ class ShortDramaRepository extends ChangeNotifier {
   });
 
   Future<void> removeProgress(String dramaId) => _writes.run(() async {
+    await ensureInitialized();
     if (_progress.remove(dramaId) == null) return;
     await _stateBox.put(
       _progressKey,
@@ -421,6 +474,7 @@ class ShortDramaRepository extends ChangeNotifier {
 
   Future<void> setPinnedSourceId(String dramaId, String? sourceId) =>
       _writes.run(() async {
+        await ensureInitialized();
         if (sourceId == null || sourceId.isEmpty) {
           _pinnedSources.remove(dramaId);
         } else {
@@ -433,7 +487,10 @@ class ShortDramaRepository extends ChangeNotifier {
   ({List<ShortDramaItem> items, DateTime? fetchedAt}) loadCachedBoard(
     HongguoBoard board,
   ) {
-    final raw = _sourcesBox.get('$_boardCachePrefix${board.name}');
+    if (!_initialized) {
+      return (items: const [], fetchedAt: null);
+    }
+    final raw = _sourcesPayloads?.readSync('$_boardCachePrefix${board.name}');
     if (raw == null || raw.isEmpty) {
       return (items: const [], fetchedAt: null);
     }
@@ -458,15 +515,16 @@ class ShortDramaRepository extends ChangeNotifier {
     HongguoBoard board,
     List<ShortDramaItem> items, {
     DateTime? fetchedAt,
-  }) => _writes.run(
-    () => _sourcesBox.put(
+  }) => _writes.run(() async {
+    if (!await tryEnsureInitialized()) return;
+    await _sourcesPayloads!.write(
       '$_boardCachePrefix${board.name}',
       jsonEncode({
         'fetchedAt': (fetchedAt ?? DateTime.now()).toIso8601String(),
         'items': [for (final item in items.take(90)) item.toJson()],
       }),
-    ),
-  );
+    );
+  });
 
   // === 线路健康与延迟遥测（内存态）===
 

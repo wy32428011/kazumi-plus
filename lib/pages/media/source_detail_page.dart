@@ -857,7 +857,8 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
   }
 
   Widget _buildHeroHeader(BuildContext context, KazumiThemeTokens tokens) {
-    final compact = MediaQuery.sizeOf(context).width < 560;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final compact = screenWidth < 560;
     final collection = _library.collectionForCluster(_cluster);
     final collected = collection != null;
     final collectionStatus = collection != null
@@ -877,6 +878,9 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     final genres = _detail?.genres.isNotEmpty == true
         ? _detail!.genres
         : _cluster.genres;
+    final posterSrc = _displayMedia.posterUrl.isNotEmpty
+        ? _displayMedia.posterUrl
+        : _cluster.posterUrl;
 
     final primaryLabel = resume != null && history != null
         ? '继续观看 · ${history.episodeTitle} (${_duration(history.positionMs)})'
@@ -890,254 +894,350 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
             MediaKind.tv || MediaKind.anime => '智能播放 · 第 1 集',
           };
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: compact ? 108 : 164,
-          height: compact ? 160 : 242,
-          decoration: BoxDecoration(
-            color: tokens.surface1,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: tokens.hairline),
+    final posterWidget = Container(
+      width: compact ? 104 : 168,
+      height: compact ? 154 : 248,
+      decoration: BoxDecoration(
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: tokens.accent.withValues(alpha: 0.28),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: NetworkImgLayer(
-            src: _displayMedia.posterUrl.isNotEmpty
-                ? _displayMedia.posterUrl
-                : _cluster.posterUrl,
-            width: compact ? 108 : 164,
-            height: compact ? 160 : 242,
-            borderRadius: BorderRadius.zero,
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: NetworkImgLayer(
+        src: posterSrc,
+        width: compact ? 104 : 168,
+        height: compact ? 154 : 248,
+        borderRadius: BorderRadius.zero,
+      ),
+    );
+
+    final metaChips = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        _MiniTag(
+          text: _displayMedia.ref.kind.label,
+          color: tokens.accent,
+          background: tokens.accentSoft,
+          borderColor: tokens.accent.withValues(alpha: 0.38),
+        ),
+        if (rating.isNotEmpty)
+          _MiniTag(
+            text: '★ $rating',
+            color: tokens.accent,
+            background: tokens.accentSoft,
+            borderColor: tokens.accent.withValues(alpha: 0.42),
+          ),
+        if (_displayMedia.year.isNotEmpty)
+          _MiniTag(
+            text: _displayMedia.year,
+            color: tokens.textSecondary,
+            background: tokens.surface2,
+          ),
+        if (_displayMedia.region.isNotEmpty)
+          _MiniTag(
+            text: _displayMedia.region,
+            color: tokens.textSecondary,
+            background: tokens.surface2,
+          ),
+        if (_displayMedia.statusText.isNotEmpty)
+          _MiniTag(
+            text: _displayMedia.statusText,
+            color: tokens.textPrimary,
+            background: tokens.surface3,
+          ),
+        for (final g in genres.take(3))
+          _MiniTag(
+            text: g,
+            color: tokens.textMuted,
+            background: tokens.surface2,
+          ),
+      ],
+    );
+
+    final sourcePill = TvFocusFrame(
+      radius: 12,
+      child: Material(
+        color: tokens.surface2.withValues(alpha: 0.92),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: tokens.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _openSourcePickerSheet,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: tokens.accent,
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    [
+                      '优选片源：${_activeMedia.sourceName}',
+                      if (verifiedBadge.isNotEmpty) verifiedBadge,
+                      if (activeCand?.ttfbMs != null && activeCand!.ttfbMs! > 0)
+                        '${activeCand.ttfbMs}ms',
+                    ].join('  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  _enriching
+                      ? '${_cluster.sourceCount} 源 · 补源中'
+                      : '切换 (${_cluster.sourceCount} 源)',
+                  style: TextStyle(
+                    color: tokens.accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: tokens.accent,
+                ),
+              ],
+            ),
           ),
         ),
-        SizedBox(width: compact ? 14 : 22),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _displayMedia.title,
-                style:
-                    (compact
-                            ? Theme.of(context).textTheme.titleLarge
-                            : Theme.of(context).textTheme.headlineSmall)
-                        ?.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          height: 1.2,
-                        ),
+      ),
+    );
+
+    final collectControl = PlatformEnvironmentService.isTelevision
+        ? TvSelect<CollectType>(
+            label: '片单',
+            value: collectionStatus,
+            options: [
+              for (final status in CollectType.values)
+                (status, status == CollectType.none ? '未加入' : status.label),
+            ],
+            onChanged: _saving ? null : _setCollection,
+          )
+        : PopupMenuButton<CollectType>(
+            enabled: !_saving,
+            tooltip: '设置片单状态',
+            onSelected: _setCollection,
+            itemBuilder: (_) => CollectType.values
+                .map(
+                  (status) => PopupMenuItem(
+                    value: status,
+                    child: Text(
+                      status == CollectType.none ? '移出片单' : status.label,
+                    ),
+                  ),
+                )
+                .toList(),
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              decoration: BoxDecoration(
+                color: collected ? tokens.accentSoft : tokens.surface2,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: collected
+                      ? tokens.accent.withValues(alpha: 0.68)
+                      : tokens.hairline,
+                ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (rating.isNotEmpty)
-                    _MiniTag(
-                      text: '评分 $rating',
-                      color: tokens.accent,
-                      background: tokens.accentSoft,
+                  Icon(
+                    collected
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    size: 18,
+                    color: collected ? tokens.accent : tokens.textPrimary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _saving
+                        ? '保存中'
+                        : collected
+                        ? collectionStatus.label
+                        : '加入片单',
+                    style: TextStyle(
+                      color: collected ? tokens.accent : tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
                     ),
-                  if (_displayMedia.year.isNotEmpty)
-                    _MiniTag(
-                      text: _displayMedia.year,
-                      color: tokens.textSecondary,
-                      background: tokens.surface2,
-                    ),
-                  if (_displayMedia.region.isNotEmpty)
-                    _MiniTag(
-                      text: _displayMedia.region,
-                      color: tokens.textSecondary,
-                      background: tokens.surface2,
-                    ),
-                  if (_displayMedia.statusText.isNotEmpty)
-                    _MiniTag(
-                      text: _displayMedia.statusText,
-                      color: tokens.textSecondary,
-                      background: tokens.surface2,
-                    ),
-                  for (final g in genres.take(3))
-                    _MiniTag(
-                      text: g,
-                      color: tokens.textMuted,
-                      background: tokens.surface1,
-                    ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 14),
-              // 动态自动优选片源胶囊（非强制选源，可一键透明查看/切换/固定）
-              TvFocusFrame(
-                radius: 8,
-                child: Material(
-                  color: tokens.surface1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(color: tokens.hairline),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _openSourcePickerSheet,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 15,
-                            color: tokens.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              [
-                                '优选片源：${_activeMedia.sourceName}',
-                                if (verifiedBadge.isNotEmpty) verifiedBadge,
-                                if (activeCand?.ttfbMs != null &&
-                                    activeCand!.ttfbMs! > 0)
-                                  '${activeCand.ttfbMs}ms',
-                              ].join('  '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _enriching
-                                ? '${_cluster.sourceCount} 源 · 补源中'
-                                : '切换 (${_cluster.sourceCount} 源)',
-                            style: TextStyle(
-                              color: tokens.accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
-                            color: tokens.accent,
-                          ),
-                        ],
-                      ),
+            ),
+          );
+
+    final playButton = TvFocusFrame(
+      radius: 12,
+      child: FilledButton.icon(
+        autofocus: PlatformEnvironmentService.isTelevision,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onPressed: canPlay && !_loading
+            ? () => _play(
+                resume?.$1 ?? firstPlayableRoad,
+                resume?.$2 ?? 0,
+                initialResumeMs: resume?.$3,
+              )
+            : null,
+        icon: const Icon(Icons.play_arrow_rounded, size: 22),
+        label: Text(
+          primaryLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          if (posterSrc.isNotEmpty)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.14,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => NetworkImgLayer(
+                      src: posterSrc,
+                      width: constraints.maxWidth,
+                      height: constraints.maxHeight,
+                      borderRadius: BorderRadius.zero,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              // 主行动按钮区：高对比钨丝金「智能播放 / 继续观看」+ 片单 + 下载
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  TvFocusFrame(
-                    radius: 10,
-                    child: FilledButton.icon(
-                      autofocus: PlatformEnvironmentService.isTelevision,
-                      onPressed: canPlay && !_loading
-                          ? () => _play(
-                              resume?.$1 ?? firstPlayableRoad,
-                              resume?.$2 ?? 0,
-                              initialResumeMs: resume?.$3,
-                            )
-                          : null,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                      label: Text(
-                        primaryLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+            ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      tokens.surface1.withValues(alpha: 0.94),
+                      tokens.surface1.withValues(alpha: 0.84),
+                      tokens.canvas.withValues(alpha: 0.96),
+                    ],
                   ),
-                  if (PlatformEnvironmentService.isTelevision)
-                    TvSelect<CollectType>(
-                      label: '片单',
-                      value: collectionStatus,
-                      options: [
-                        for (final status in CollectType.values)
-                          (
-                            status,
-                            status == CollectType.none ? '未加入' : status.label,
-                          ),
-                      ],
-                      onChanged: _saving ? null : _setCollection,
-                    )
-                  else
-                    PopupMenuButton<CollectType>(
-                      enabled: !_saving,
-                      tooltip: '设置片单状态',
-                      onSelected: _setCollection,
-                      itemBuilder: (_) => CollectType.values
-                          .map(
-                            (status) => PopupMenuItem(
-                              value: status,
-                              child: Text(
-                                status == CollectType.none
-                                    ? '移出片单'
-                                    : status.label,
-                              ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(compact ? 16 : 24),
+            child: compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          posterWidget,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _displayMedia.title,
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color: tokens.textPrimary,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1.22,
+                                      ),
+                                ),
+                                const SizedBox(height: 10),
+                                metaChips,
+                              ],
                             ),
-                          )
-                          .toList(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: collected ? tokens.accentSoft : tokens.surface1,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: collected
-                                ? tokens.accent.withValues(alpha: 0.65)
-                                : tokens.hairline,
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      sourcePill,
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [playButton, collectControl],
+                      ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      posterWidget,
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              collected
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                              size: 18,
-                              color: collected
-                                  ? tokens.accent
-                                  : tokens.textPrimary,
-                            ),
-                            const SizedBox(width: 6),
                             Text(
-                              _saving
-                                  ? '保存中'
-                                  : collected
-                                  ? collectionStatus.label
-                                  : '加入片单',
-                              style: TextStyle(
-                                color: collected
-                                    ? tokens.accent
-                                    : tokens.textPrimary,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
-                              ),
+                              _displayMedia.title,
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.2,
+                                  ),
+                            ),
+                            const SizedBox(height: 12),
+                            metaChips,
+                            const SizedBox(height: 16),
+                            sourcePill,
+                            const SizedBox(height: 18),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 10,
+                              children: [playButton, collectControl],
                             ),
                           ],
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ],
+                    ],
+                  ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1306,10 +1406,10 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
     final visibleIndices = orderedIndices.sublist(start, end);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: tokens.surface1,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairline),
       ),
       child: Column(
@@ -1317,6 +1417,15 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
         children: [
           Row(
             children: [
+              Container(
+                width: 3.5,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 9),
               Expanded(
                 child: Text(
                   isMovie ? '播放版本与线路' : '选集播放（共 $totalEpisodes 集）',
@@ -1328,7 +1437,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
               ),
               if (!isMovie && totalEpisodes > 1)
                 TvFocusFrame(
-                  radius: 8,
+                  radius: 20,
                   child: TextButton.icon(
                     onPressed: () => setState(
                       () => _reverseEpisodes = !_reverseEpisodes,
@@ -1344,7 +1453,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
                 ),
               if (canDownload)
                 TvFocusFrame(
-                  radius: 8,
+                  radius: 20,
                   child: TextButton.icon(
                     onPressed: () => showAdaptiveBottomSheet<void>(
                       context: context,
@@ -1360,7 +1469,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
             ],
           ),
           if (roads.length > 1) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1369,13 +1478,29 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: TvFocusFrame(
-                        radius: 8,
+                        radius: 20,
                         child: ChoiceChip(
                           label: Text(
                             '${roads[i].name} (${roads[i].episodes.length})',
                           ),
                           selected: i == safeRoadIndex,
                           showCheckmark: false,
+                          shape: const StadiumBorder(),
+                          backgroundColor: tokens.surface2,
+                          selectedColor: tokens.accentSoft,
+                          side: BorderSide(
+                            color: i == safeRoadIndex
+                                ? tokens.accent.withValues(alpha: 0.68)
+                                : tokens.hairline,
+                          ),
+                          labelStyle: TextStyle(
+                            color: i == safeRoadIndex
+                                ? tokens.accent
+                                : tokens.textSecondary,
+                            fontWeight: i == safeRoadIndex
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                           onSelected: (_) => setState(() {
                             _roadIndex = i;
                             _episodeSegment = 0;
@@ -1397,14 +1522,31 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: TvFocusFrame(
-                        radius: 8,
+                        radius: 20,
                         child: ChoiceChip(
                           label: Text(
                             '${seg * _episodePageSize + 1}-${((seg + 1) * _episodePageSize).clamp(1, totalEpisodes)}',
                           ),
                           selected: seg == safeSegment,
                           showCheckmark: false,
+                          shape: const StadiumBorder(),
                           visualDensity: VisualDensity.compact,
+                          backgroundColor: tokens.surface2,
+                          selectedColor: tokens.accentSoft,
+                          side: BorderSide(
+                            color: seg == safeSegment
+                                ? tokens.accent.withValues(alpha: 0.65)
+                                : tokens.hairline,
+                          ),
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            color: seg == safeSegment
+                                ? tokens.accent
+                                : tokens.textSecondary,
+                            fontWeight: seg == safeSegment
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
                           onSelected: (_) =>
                               setState(() => _episodeSegment = seg),
                         ),
@@ -1414,7 +1556,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
               ),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           if (road.episodes.isEmpty)
             Text(
               '当前线路暂无可用剧集。',
@@ -1456,30 +1598,43 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: tokens.surface1,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (cleanDesc.isNotEmpty) ...[
-            Text(
-              '剧情简介',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Container(
+                  width: 3.5,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Text(
+                  '剧情简介',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             if (PlatformEnvironmentService.isTelevision)
               Text(
                 cleanDesc,
                 style: TextStyle(
                   color: tokens.textSecondary,
-                  height: 1.55,
+                  height: 1.6,
                   fontSize: 14,
                 ),
               )
@@ -1488,7 +1643,7 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
                 cleanDesc,
                 style: TextStyle(
                   color: tokens.textSecondary,
-                  height: 1.55,
+                  height: 1.6,
                   fontSize: 14,
                 ),
               ),
@@ -1499,19 +1654,29 @@ class _SourceDetailPageState extends State<SourceDetailPage> {
             const SizedBox(height: 16),
           ],
           if (castText.isNotEmpty) ...[
-            Text(
-              '演职员',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Icon(
+                  Icons.groups_2_outlined,
+                  size: 17,
+                  color: tokens.accent,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  '演职员',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               castText,
               style: TextStyle(
                 color: tokens.textSecondary,
-                height: 1.45,
+                height: 1.5,
                 fontSize: 13.5,
               ),
             ),
@@ -1527,18 +1692,21 @@ class _MiniTag extends StatelessWidget {
     required this.text,
     required this.color,
     required this.background,
+    this.borderColor,
   });
 
   final String text;
   final Color color;
   final Color background;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
     decoration: BoxDecoration(
       color: background,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(20),
+      border: borderColor != null ? Border.all(color: borderColor!) : null,
     ),
     child: Text(
       text,
@@ -1570,6 +1738,7 @@ class _DetailEpisodeActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
     final active = isEpisodeDownloadActive(download);
+    final completed = download?.status == DownloadStatus.completed;
     final tooltip = switch (download?.status) {
       DownloadStatus.completed => '已缓存',
       DownloadStatus.downloading ||
@@ -1587,42 +1756,61 @@ class _DetailEpisodeActions extends StatelessWidget {
       DownloadStatus.failed => Icons.refresh_rounded,
       _ => Icons.download_rounded,
     };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TvFocusFrame(
-          radius: 8,
-          child: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              backgroundColor: tokens.surface2,
-              foregroundColor: tokens.textPrimary,
-              side: BorderSide(color: tokens.hairline),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            onPressed: enabled ? onPlay : null,
-            child: Text(title),
-          ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: completed
+              ? tokens.healthy.withValues(alpha: 0.45)
+              : tokens.hairline,
         ),
-        if (onDownload != null)
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           TvFocusFrame(
-            radius: 8,
-            child: IconButton(
-              tooltip: '$tooltip $title',
-              visualDensity: VisualDensity.compact,
-              onPressed: enabled && !active ? onDownload : null,
-              icon: Icon(
-                icon,
-                size: 18,
-                color: download?.status == DownloadStatus.completed
-                    ? tokens.healthy
-                    : tokens.textSecondary,
+            radius: 10,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: enabled ? onPlay : null,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    10,
+                    onDownload != null ? 8 : 14,
+                    10,
+                  ),
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: enabled ? tokens.textPrimary : tokens.textMuted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-      ],
+          if (onDownload != null)
+            TvFocusFrame(
+              radius: 10,
+              child: IconButton(
+                tooltip: '$tooltip $title',
+                visualDensity: VisualDensity.compact,
+                onPressed: enabled && !active ? onDownload : null,
+                icon: Icon(
+                  icon,
+                  size: 17,
+                  color: completed ? tokens.healthy : tokens.textSecondary,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

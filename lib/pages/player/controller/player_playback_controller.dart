@@ -15,8 +15,10 @@ import 'package:kazumi/pages/player/controller/player_super_resolution.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/utils/constants.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/services/memory/app_memory_governor.dart';
 import 'package:kazumi/services/network/proxy_routing_service.dart';
 import 'package:kazumi/services/player/hls_proxy_service.dart';
+import 'package:kazumi/services/player/media_kit_bootstrap.dart';
 import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/player/playback_cache_policy.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
@@ -68,6 +70,13 @@ final class _OwnedPlayer {
   final Player player;
   final String? hlsProxySessionId;
   Future<void>? _disposeFuture;
+  bool _enteredMemoryGovernor = false;
+
+  void bindMemoryGovernor() {
+    if (_enteredMemoryGovernor) return;
+    _enteredMemoryGovernor = true;
+    AppMemoryGovernor.instance.enterPlaybackMode();
+  }
 
   // 设置与尺寸刷新沿用最新选择，即使前一次原生写入还未完成。
   SuperResolutionMode requestedMode;
@@ -93,6 +102,10 @@ final class _OwnedPlayer {
   }
 
   Future<void> _dispose() async {
+    if (_enteredMemoryGovernor) {
+      _enteredMemoryGovernor = false;
+      AppMemoryGovernor.instance.exitPlaybackMode();
+    }
     if (hlsProxySessionId != null) {
       HlsProxyService.instance.closeSession(hlsProxySessionId);
     }
@@ -127,7 +140,9 @@ abstract class _PlayerPlaybackController with Store {
     isLocalPlayback: isLocalPlayback,
     currentPlayer: () => mediaPlayer,
     isPrefetchSuspended: () => _prefetchSuspendWanted,
-    isLivePlayback: () => currentMediaKind == MediaKind.live,
+    isLivePlayback: () =>
+        currentMediaKind == MediaKind.live ||
+        currentMediaKind == MediaKind.sportsLive,
     onConstrainedChanged: (constrained) {
       HlsProxyService.instance.setConstrained(
         _ownedPlayer?.hlsProxySessionId,
@@ -385,7 +400,8 @@ abstract class _PlayerPlaybackController with Store {
     }
 
     final rawVideoUrl = videoUrl();
-    final isLive = mediaKind == MediaKind.live;
+    final isLive =
+        mediaKind == MediaKind.live || mediaKind == MediaKind.sportsLive;
     final isHls =
         videoSourceFormat == VideoSourceFormat.hls ||
         Uri.tryParse(rawVideoUrl)?.path.toLowerCase().endsWith('.m3u8') == true;
@@ -464,6 +480,7 @@ abstract class _PlayerPlaybackController with Store {
     }
     _activeVideoRenderer = videoRenderer;
 
+    MediaKitBootstrap.ensureInitialized();
     final candidate = _OwnedPlayer(
       Player(
         configuration: buildMediaPlayerConfiguration(
@@ -483,6 +500,7 @@ abstract class _PlayerPlaybackController with Store {
       return null;
     }
     _ownedPlayer = candidate;
+    candidate.bindMemoryGovernor();
     cachePolicy.startWatching();
 
     try {
@@ -994,6 +1012,10 @@ abstract class _PlayerPlaybackController with Store {
       }
       if (!listEquals(owner.appliedShaders, plan.shaderFiles)) {
         final shaders = plan.shaderFiles;
+        if (shaders.isNotEmpty) {
+          await shaderAssetService.ensureReady();
+          if (!isCurrent()) return;
+        }
         await pp.command([
           'change-list',
           'glsl-shaders',

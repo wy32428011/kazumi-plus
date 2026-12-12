@@ -58,6 +58,9 @@ class LiveSourceService extends ChangeNotifier {
   void _onRepositoryChanged() {
     if (_cacheLoaded) {
       _rebuildAggregatedChannels();
+      notifyListeners();
+    } else if (hasListeners && _repository.isInitialized) {
+      loadFromCache();
     }
   }
 
@@ -82,6 +85,7 @@ class LiveSourceService extends ChangeNotifier {
   }
 
   Future<void> ensureReady({bool forceRefresh = false}) async {
+    await _repository.tryEnsureInitialized();
     if (!_cacheLoaded) {
       loadFromCache();
     }
@@ -92,8 +96,19 @@ class LiveSourceService extends ChangeNotifier {
     }
   }
 
+  /// 释放非活跃状态下的内存频道列表；磁盘按需缓存保留，再次进入频道时毫秒级恢复。
+  void trimMemory() {
+    if (_loading || (_channels.isEmpty && !_cacheLoaded)) return;
+    _channels = const [];
+    _channelsById.clear();
+    _discoveredEpgUrls.clear();
+    _cacheLoaded = false;
+    notifyListeners();
+  }
+
   Future<void> refreshAll({bool force = false}) {
     return _refreshFlight.run(() async {
+      await _repository.tryEnsureInitialized();
       final targets = _repository.subscriptions
           .where((s) => s.enabled && !s.isLocalFile)
           .toList(growable: false);
@@ -149,6 +164,7 @@ class LiveSourceService extends ChangeNotifier {
   }
 
   Future<void> refreshSubscription(String subscriptionId) async {
+    await _repository.tryEnsureInitialized();
     final sub = _repository.subscriptions
         .where((s) => s.id == subscriptionId)
         .firstOrNull;
@@ -161,6 +177,7 @@ class LiveSourceService extends ChangeNotifier {
       _lastError = err;
     } finally {
       _loading = false;
+      _cacheLoaded = true;
       notifyListeners();
     }
   }
@@ -220,6 +237,7 @@ class LiveSourceService extends ChangeNotifier {
       throw const FormatException('该订阅链接未解析到任何可播放频道');
     }
 
+    await _repository.tryEnsureInitialized();
     final sub = LiveSubscription(
       id: 'custom.${DateTime.now().millisecondsSinceEpoch}',
       name: name.trim().isEmpty ? uri.host : name.trim(),
@@ -238,6 +256,7 @@ class LiveSourceService extends ChangeNotifier {
     await _repository.savePlaylistCache(sub.id, raw);
     await _repository.upsertSubscription(sub);
     _rebuildAggregatedChannels();
+    _cacheLoaded = true;
     notifyListeners();
     return sub;
   }
@@ -251,6 +270,7 @@ class LiveSourceService extends ChangeNotifier {
     if (parsed.entries.isEmpty) {
       throw const FormatException('本地文件中未解析到任何可播放直播频道');
     }
+    await _repository.tryEnsureInitialized();
     final sub = LiveSubscription(
       id: 'local.${DateTime.now().millisecondsSinceEpoch}',
       name: name.trim().isEmpty ? '本地直播列表' : name.trim(),
@@ -267,6 +287,7 @@ class LiveSourceService extends ChangeNotifier {
     await _repository.savePlaylistCache(sub.id, content);
     await _repository.upsertSubscription(sub);
     _rebuildAggregatedChannels();
+    _cacheLoaded = true;
     notifyListeners();
     return sub;
   }
@@ -308,6 +329,7 @@ class LiveSourceService extends ChangeNotifier {
 
   void rebuildAggregation() {
     _rebuildAggregatedChannels();
+    _cacheLoaded = true;
     notifyListeners();
   }
 

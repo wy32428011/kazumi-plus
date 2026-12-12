@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
 
 class PaletteCard extends StatefulWidget {
@@ -16,43 +17,55 @@ class PaletteCard extends StatefulWidget {
 }
 
 class _PaletteCardState extends State<PaletteCard> {
+  bool _hovered = false;
+
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final Hct hct = Hct.fromInt(widget.color.toARGB32());
-    final primary = Color(Hct.from(hct.hue, 20.0, 90.0).toInt());
-    final tertiary = Color(Hct.from(hct.hue + 50, 20.0, 85.0).toInt());
-    final primaryContainer = Color(Hct.from(hct.hue, 30.0, 50.0).toInt());
-    final checkbox = Color(Hct.from(hct.hue, 30.0, 40.0).toInt());
-    return SizedBox(
-      width: 70,
-      height: 70,
-      child: Stack(
-        children: [
-          Card(
-            elevation: 0,
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              child: ClipOval(
+    final primary = Color(Hct.from(hct.hue, 24.0, 88.0).toInt());
+    final tertiary = Color(Hct.from(hct.hue + 48, 22.0, 82.0).toInt());
+    final primaryContainer = Color(Hct.from(hct.hue, 36.0, 52.0).toInt());
+    final checkbox = Color(Hct.from(hct.hue, 40.0, 38.0).toInt());
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: SizedBox(
+        width: 72,
+        height: 72,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? tokens.accentSoft
+                : (_hovered ? tokens.surface2 : tokens.surface1),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: widget.selected
+                  ? widget.color
+                  : (_hovered ? tokens.hairlineStrong : tokens.hairline),
+              width: widget.selected ? 1.8 : 1.0,
+            ),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              ClipOval(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Expanded(
-                      child: Container(
-                        color: primary,
-                      ),
-                    ),
+                    Expanded(child: ColoredBox(color: primary, child: const SizedBox.expand())),
                     Expanded(
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
+                          Expanded(child: ColoredBox(color: tertiary, child: const SizedBox.expand())),
                           Expanded(
-                            child: Container(
-                              color: tertiary,
-                            ),
-                          ),
-                          Expanded(
-                            child: Container(
+                            child: ColoredBox(
                               color: primaryContainer,
+                              child: const SizedBox.expand(),
                             ),
                           ),
                         ],
@@ -61,25 +74,27 @@ class _PaletteCardState extends State<PaletteCard> {
                   ],
                 ),
               ),
-            ),
+              if (widget.selected)
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: checkbox,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      width: 1.4,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.check_rounded,
+                    color: Colors.white,
+                    size: 14,
+                  ),
+                ),
+            ],
           ),
-          if (widget.selected)
-            Center(
-              child: Container(
-                width: 25,
-                height: 25,
-                decoration: BoxDecoration(
-                  color: checkbox,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.check_rounded,
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  size: 12,
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }

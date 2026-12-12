@@ -1637,10 +1637,32 @@ class _PlayerItemState extends State<PlayerItem>
                       ),
                       (playerController.playback.isBuffering ||
                               videoPageController.loading)
-                          ? const Positioned.fill(
-                              child: Center(child: CircularProgressIndicator()),
+                          ? Positioned.fill(
+                              child: IgnorePointer(
+                                child: Center(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xDE0E1117),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: const Color(0xFF2A3242),
+                                      ),
+                                    ),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(13),
+                                      child: SizedBox.square(
+                                        dimension: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: Color(0xFFE5B45B),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             )
-                          : Container(),
+                          : const SizedBox.shrink(),
                       GestureDetector(
                         onTapDown: (details) {
                           _lastTapPointerKind = details.kind;
@@ -2142,7 +2164,27 @@ class _PlayerItemState extends State<PlayerItem>
               ),
             if (playerController.playback.isBuffering ||
                 videoPageController.loading)
-              const Center(child: CircularProgressIndicator()),
+              IgnorePointer(
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xDE0E1117),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFF2A3242)),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Color(0xFFE5B45B),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (videoPageController.sourceSwitchingFeatures
                 case final sourceFeatures?)
               Positioned.fill(

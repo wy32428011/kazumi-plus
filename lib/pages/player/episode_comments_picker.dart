@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/modules/bangumi/episode_item.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class EpisodeCommentsPicker extends StatelessWidget {
   const EpisodeCommentsPicker({
@@ -13,12 +14,15 @@ class EpisodeCommentsPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final type = Theme.of(context).textTheme;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      backgroundColor: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      backgroundColor: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tokens.hairline),
+      ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480, maxHeight: 600),
@@ -27,69 +31,96 @@ class EpisodeCommentsPicker extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('选择讨论分集',
-                      style: type.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Text('切换想看的讨论，视频会继续播放。',
-                      style: type.bodyMedium
-                          ?.copyWith(color: colors.onSurfaceVariant)),
+                  Text(
+                    '选择讨论分集',
+                    style: type.titleLarge?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '切换想看的讨论，视频会继续播放。',
+                    style: type.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
                 ],
               ),
             ),
+            Divider(height: 1, color: tokens.hairline),
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                 itemCount: episodes.length,
-                separatorBuilder: (context, index) => const SizedBox(height: 3),
+                separatorBuilder: (context, index) => const SizedBox(height: 6),
                 itemBuilder: (context, index) {
                   final info = episodes[index];
-                  final title =
-                      info.nameCn.isNotEmpty ? info.nameCn : info.name;
+                  final title = info.nameCn.isNotEmpty
+                      ? info.nameCn
+                      : info.name;
                   final selected = index + 1 == selectedEpisode;
+                  final badge = '${info.readType().toUpperCase()} ${info.episode}'
+                      .trim();
                   return Material(
-                    color: selected
-                        ? colors.primaryContainer
-                        : colors.surfaceContainerHighest,
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(index == 0 ? 20 : 4),
-                      bottom: Radius.circular(
-                          index == episodes.length - 1 ? 20 : 4),
+                    color: selected ? tokens.accentSoft : tokens.surface2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: selected ? tokens.accent : tokens.hairline,
+                        width: selected ? 1.2 : 1,
+                      ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: ListTile(
                       selected: selected,
-                      selectedColor: colors.onPrimaryContainer,
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
-                      title: Text(
-                        '${info.readType().toUpperCase()} ${info.episode}'
-                            .trim(),
-                        style: type.labelLarge?.copyWith(
-                          color: selected
-                              ? colors.onPrimaryContainer
-                              : colors.primary,
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      leading: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected ? tokens.accent : tokens.surface3,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            color: selected
+                                ? tokens.onAccent
+                                : tokens.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
-                      subtitle: title.isEmpty
-                          ? null
-                          : Text(title,
-                              style: type.bodyLarge?.copyWith(
-                                color: selected
-                                    ? colors.onPrimaryContainer
-                                    : colors.onSurface,
-                              )),
+                      title: Text(
+                        title.isEmpty ? '第 ${info.episode} 集' : title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.bodyMedium?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
                       trailing: Icon(
                         selected
                             ? Icons.check_circle_rounded
                             : Icons.chevron_right_rounded,
-                        color:
-                            selected ? colors.primary : colors.onSurfaceVariant,
+                        size: 20,
+                        color: selected ? tokens.accent : tokens.textMuted,
                       ),
                       onTap: () => Navigator.pop(context, index + 1),
                     ),
@@ -97,13 +128,14 @@ class EpisodeCommentsPicker extends StatelessWidget {
                 },
               ),
             ),
+            Divider(height: 1, color: tokens.hairline),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
                   onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                  style: TextButton.styleFrom(minimumSize: const Size(64, 42)),
                   child: const Text('取消'),
                 ),
               ),

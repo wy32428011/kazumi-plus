@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:kazumi/bean/settings/settings_list.dart';
-import 'package:kazumi/bean/widget/content_section.dart';
-import 'package:kazumi/bean/widget/state_presentation.dart';
-import 'package:kazumi/modules/my/watch_stats.dart';
 import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/modules/my/watch_stats.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
-import 'package:material_new_shapes/material_new_shapes.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 enum MyDestination {
   theme,
@@ -20,8 +17,6 @@ enum MyDestination {
   storage,
   about,
 }
-
-const _tileRadius = BorderRadius.all(Radius.circular(28));
 
 /// 影视按来源历史条目计数，不混入原动漫集数或推算累计观看时长。
 class _SourceFootprint {
@@ -38,7 +33,8 @@ class _SourceFootprint {
     SourceHistory? latest;
     for (final history in histories) {
       final ref = history.media.ref;
-      if (ref.kind == MediaKind.anime || !MediaKind.vodValues.contains(ref.kind)) {
+      if (ref.kind == MediaKind.anime ||
+          !MediaKind.vodValues.contains(ref.kind)) {
         continue;
       }
       if (seen.add(ref.key)) {
@@ -50,6 +46,9 @@ class _SourceFootprint {
     }
     return _SourceFootprint(counts, latest);
   }
+
+  int get totalSourceItems =>
+      counts.values.fold<int>(0, (sum, item) => sum + item);
 
   String historyCaption(WatchStats anime) {
     if (latest == null) {
@@ -69,38 +68,46 @@ class MySpaceView extends StatelessWidget {
     required this.stats,
     required this.onOpen,
     this.sourceHistories = const [],
+    this.syncStatusLabel,
+    this.sourceCollectionCount,
   });
 
   final WatchStats stats;
   final List<SourceHistory> sourceHistories;
   final ValueChanged<MyDestination> onOpen;
+  final String? syncStatusLabel;
+  final int? sourceCollectionCount;
 
   @override
   Widget build(BuildContext context) {
     final source = _SourceFootprint.from(sourceHistories);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final inset = constraints.maxWidth < 600 ? 16.0 : 32.0;
-        final width = constraints.maxWidth - inset * 2;
+        final inset = constraints.maxWidth < 600 ? 16.0 : 28.0;
+        final width = (constraints.maxWidth - inset * 2).clamp(0.0, 1200.0);
         final largeText = MediaQuery.textScalerOf(context).scale(16) > 24;
-        final wide = width >= 840 && !largeText;
+        final wide = width >= 820 && !largeText;
         return SingleChildScrollView(
           key: const PageStorageKey('my-space'),
           padding: EdgeInsets.fromLTRB(inset, 12, inset, 32),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
+              constraints: const BoxConstraints(maxWidth: 1140),
               child: wide
                   ? _WideSpaceLayout(
                       stats: stats,
                       source: source,
+                      syncStatusLabel: syncStatusLabel,
+                      sourceCollectionCount: sourceCollectionCount,
                       onOpen: onOpen,
                     )
                   : _CompactSpaceLayout(
                       stats: stats,
                       source: source,
+                      syncStatusLabel: syncStatusLabel,
+                      sourceCollectionCount: sourceCollectionCount,
                       onOpen: onOpen,
-                      stackTools: width < 280 || largeText,
+                      stackTools: width < 310 || largeText,
                     ),
             ),
           ),
@@ -115,92 +122,138 @@ class _WideSpaceLayout extends StatelessWidget {
     required this.stats,
     required this.source,
     required this.onOpen,
+    this.syncStatusLabel,
+    this.sourceCollectionCount,
   });
 
   final WatchStats stats;
   final _SourceFootprint source;
   final ValueChanged<MyDestination> onOpen;
+  final String? syncStatusLabel;
+  final int? sourceCollectionCount;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _AdaptivePair(
-          gap: 20,
-          first: const _SpaceHeading(),
-          second: _WatchStatsPanel(
-            bangumiCount: stats.watchedBangumiCount,
-            episodeCount: stats.watchedEpisodeCount,
-            source: source,
-          ),
+        _HeroOverviewBanner(
+          syncStatusLabel: syncStatusLabel ?? '本机独立媒体库',
+          sourceCollectionCount: sourceCollectionCount,
+          onOpenSync: () => onOpen(MyDestination.sync),
+          onOpenHealth: () => onOpen(MyDestination.sourceHealth),
         ),
-        const SizedBox(height: 28),
-        _AdaptivePair(
-          first: _RulesTile(onTap: () => onOpen(MyDestination.rules)),
-          second: _AdaptivePair(
-            first: _ToolTile(
-              icon: Icons.history_rounded,
-              title: '历史记录',
-              caption: source.historyCaption(stats),
-              color: colors.secondaryContainer,
-              foreground: colors.onSecondaryContainer,
-              onTap: () => onOpen(MyDestination.history),
-            ),
-            second: _ToolTile(
-              icon: Icons.download_rounded,
-              title: '离线下载',
-              caption: stats.downloadTaskCount == 0
-                  ? '管理离线内容'
-                  : '${stats.downloadTaskCount} 集下载任务',
-              color: colors.tertiaryContainer,
-              foreground: colors.onTertiaryContainer,
-              onTap: () => onOpen(MyDestination.downloads),
-            ),
-          ),
+        const SizedBox(height: 16),
+        _WatchStatsPanel(
+          bangumiCount: stats.watchedBangumiCount,
+          episodeCount: stats.watchedEpisodeCount,
+          source: source,
+        ),
+        const SizedBox(height: 20),
+        _SectionHeading(
+          title: '快捷工作台',
+          subtitle: '跨频道媒体记录、离线缓存与片源规则中枢',
         ),
         const SizedBox(height: 12),
-        _AdaptivePair(
-          first: _PreferencesPanel(onOpen: onOpen),
-          second: _AdaptivePair(
-            first: _ToolTile(
-              icon: Icons.cloud_sync_rounded,
+        _AdaptiveGridRow(
+          gap: 14,
+          children: [
+            _DashboardFeatureCard(
+              icon: Icons.history_rounded,
+              accentColor: tokens.accent,
+              title: '历史记录',
+              badgeText:
+                  '${stats.watchedBangumiCount + source.totalSourceItems}',
+              caption: source.historyCaption(stats),
+              onTap: () => onOpen(MyDestination.history),
+            ),
+            _DashboardFeatureCard(
+              icon: Icons.download_rounded,
+              accentColor: const Color(0xFF38BDF8),
+              title: '离线下载',
+              badgeText: stats.downloadTaskCount > 0
+                  ? '${stats.downloadTaskCount}'
+                  : null,
+              caption: stats.downloadTaskCount == 0
+                  ? '管理离线缓存内容'
+                  : '${stats.downloadTaskCount} 集下载任务',
+              onTap: () => onOpen(MyDestination.downloads),
+            ),
+            _DashboardFeatureCard(
+              icon: Icons.extension_rounded,
+              accentColor: const Color(0xFFA78BFA),
+              title: '规则设置',
+              caption: '管理动漫、影视与短剧片源规则',
+              onTap: () => onOpen(MyDestination.rules),
+            ),
+            _DashboardFeatureCard(
+              icon: Icons.monitor_heart_rounded,
+              accentColor: tokens.healthy,
+              title: '片源健康与智能选源',
+              caption: '节点延迟评分与自动容灾策略',
+              onTap: () => onOpen(MyDestination.sourceHealth),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _SectionHeading(
+          title: '影音偏好与系统维护',
+          subtitle: '定制暗房放映视觉、播放解码、弹幕屏蔽与云端备份',
+        ),
+        const SizedBox(height: 12),
+        _AdaptiveGridRow(
+          gap: 14,
+          children: [
+            _CompactSettingCard(
+              icon: Icons.palette_outlined,
+              accentColor: tokens.accent,
+              title: '外观设置',
+              subtitle: '曜石暗色、OLED 纯黑与强调色',
+              onTap: () => onOpen(MyDestination.theme),
+            ),
+            _CompactSettingCard(
+              icon: Icons.play_circle_outline_rounded,
+              accentColor: const Color(0xFF60A5FA),
+              title: '播放设置',
+              subtitle: '超分增强、硬解渲染与片头跳过',
+              onTap: () => onOpen(MyDestination.player),
+            ),
+            _CompactSettingCard(
+              icon: Icons.subtitles_outlined,
+              accentColor: const Color(0xFFF472B6),
+              title: '弹幕设置',
+              subtitle: '弹幕样式、来源匹配与屏蔽规则',
+              onTap: () => onOpen(MyDestination.danmaku),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _AdaptiveGridRow(
+          gap: 14,
+          children: [
+            _CompactSettingCard(
+              icon: Icons.cloud_sync_outlined,
+              accentColor: tokens.healthy,
               title: '同步备份',
-              caption: '跨设备同步数据',
-              color: colors.surfaceContainer,
-              foreground: colors.onSurface,
+              subtitle: 'WebDAV 云端与 Bangumi 追番同步',
               onTap: () => onOpen(MyDestination.sync),
             ),
-            second: _ToolTile(
-              icon: Icons.cleaning_services_rounded,
+            _CompactSettingCard(
+              icon: Icons.cleaning_services_outlined,
+              accentColor: tokens.warning,
               title: '存储管理',
-              caption: '缓存与日志',
-              color: colors.surfaceContainer,
-              foreground: colors.onSurface,
+              subtitle: '图片磁盘缓存、播放缓存与运行日志',
               onTap: () => onOpen(MyDestination.storage),
             ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Align(
-          alignment: Alignment.center,
-          child: _ExpressiveAction(
-            color: colors.surfaceContainerLow,
-            foreground: colors.onSurfaceVariant,
-            onTap: () => onOpen(MyDestination.about),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 20),
-                  SizedBox(width: 8),
-                  Flexible(child: Text('关于 Kazumi Plus')),
-                ],
-              ),
+            _CompactSettingCard(
+              icon: Icons.info_outline_rounded,
+              accentColor: tokens.textSecondary,
+              title: '关于 Kazumi Plus',
+              subtitle: '版本更新、项目源码与开源许可',
+              onTap: () => onOpen(MyDestination.about),
             ),
-          ),
+          ],
         ),
       ],
     );
@@ -213,19 +266,31 @@ class _CompactSpaceLayout extends StatelessWidget {
     required this.source,
     required this.onOpen,
     required this.stackTools,
+    this.syncStatusLabel,
+    this.sourceCollectionCount,
   });
 
   final WatchStats stats;
   final _SourceFootprint source;
   final ValueChanged<MyDestination> onOpen;
   final bool stackTools;
+  final String? syncStatusLabel;
+  final int? sourceCollectionCount;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _HeroOverviewBanner(
+          compact: true,
+          syncStatusLabel: syncStatusLabel ?? '本机独立媒体库',
+          sourceCollectionCount: sourceCollectionCount,
+          onOpenSync: () => onOpen(MyDestination.sync),
+          onOpenHealth: () => onOpen(MyDestination.sourceHealth),
+        ),
+        const SizedBox(height: 12),
         _WatchStatsPanel(
           bangumiCount: stats.watchedBangumiCount,
           episodeCount: stats.watchedEpisodeCount,
@@ -235,70 +300,278 @@ class _CompactSpaceLayout extends StatelessWidget {
         const SizedBox(height: 12),
         _AdaptivePair(
           stack: stackTools,
-          first: _ToolTile(
+          gap: 10,
+          first: _DashboardFeatureCard(
             icon: Icons.history_rounded,
+            accentColor: tokens.accent,
             title: '历史记录',
             caption: source.historyCaption(stats),
-            color: colors.secondaryContainer,
-            foreground: colors.onSecondaryContainer,
             compact: true,
             onTap: () => onOpen(MyDestination.history),
           ),
-          second: _ToolTile(
+          second: _DashboardFeatureCard(
             icon: Icons.download_rounded,
+            accentColor: const Color(0xFF38BDF8),
             title: '离线下载',
             caption: stats.downloadTaskCount == 0
                 ? '管理离线内容'
                 : '${stats.downloadTaskCount} 集下载任务',
-            color: colors.secondaryContainer,
-            foreground: colors.onSecondaryContainer,
             compact: true,
             onTap: () => onOpen(MyDestination.downloads),
           ),
         ),
-        const SizedBox(height: 24),
-        ContentSection.group(
+        const SizedBox(height: 20),
+        _MobileMenuGroup(
           title: '内容与偏好',
-          children: [
-            _entry(
-              '片源健康与智能选源',
-              Icons.monitor_heart_rounded,
-              MyDestination.sourceHealth,
+          entries: [
+            _MobileMenuEntry(
+              title: '片源健康与智能选源',
+              subtitle: '测速评分、冷却状态与选源偏好',
+              icon: Icons.monitor_heart_rounded,
+              accentColor: tokens.healthy,
+              onTap: () => onOpen(MyDestination.sourceHealth),
             ),
-            _entry('规则设置', Icons.extension_rounded, MyDestination.rules),
-            _entry('外观设置', Icons.palette_rounded, MyDestination.theme),
-            _entry('播放设置', Icons.play_circle_rounded, MyDestination.player),
-            _entry('弹幕设置', Icons.subtitles_rounded, MyDestination.danmaku),
+            _MobileMenuEntry(
+              title: '规则设置',
+              subtitle: '管理各频道的片源与在线仓库',
+              icon: Icons.extension_rounded,
+              accentColor: const Color(0xFFA78BFA),
+              onTap: () => onOpen(MyDestination.rules),
+            ),
+            _MobileMenuEntry(
+              title: '外观设置',
+              subtitle: '深邃暗房、OLED 模式与主题配色',
+              icon: Icons.palette_rounded,
+              accentColor: tokens.accent,
+              onTap: () => onOpen(MyDestination.theme),
+            ),
+            _MobileMenuEntry(
+              title: '播放设置',
+              subtitle: '解码超分、倍速手势与跳过片头',
+              icon: Icons.play_circle_rounded,
+              accentColor: const Color(0xFF60A5FA),
+              onTap: () => onOpen(MyDestination.player),
+            ),
+            _MobileMenuEntry(
+              title: '弹幕设置',
+              subtitle: '弹幕字号透明度与关键词屏蔽',
+              icon: Icons.subtitles_rounded,
+              accentColor: const Color(0xFFF472B6),
+              onTap: () => onOpen(MyDestination.danmaku),
+            ),
           ],
         ),
-        const SizedBox(height: 24),
-        ContentSection.group(
+        const SizedBox(height: 18),
+        _MobileMenuGroup(
           title: '数据与应用',
-          children: [
-            _entry('同步备份', Icons.cloud_sync_rounded, MyDestination.sync),
-            _entry(
-              '存储管理',
-              Icons.cleaning_services_rounded,
-              MyDestination.storage,
+          entries: [
+            _MobileMenuEntry(
+              title: '同步备份',
+              subtitle: 'WebDAV 跨端同步与 Bangumi 关联',
+              icon: Icons.cloud_sync_rounded,
+              accentColor: tokens.healthy,
+              onTap: () => onOpen(MyDestination.sync),
             ),
-            _entry(
-              '关于 Kazumi Plus',
-              Icons.info_outline_rounded,
-              MyDestination.about,
+            _MobileMenuEntry(
+              title: '存储管理',
+              subtitle: '缓存释放、离线目录与诊断日志',
+              icon: Icons.cleaning_services_rounded,
+              accentColor: tokens.warning,
+              onTap: () => onOpen(MyDestination.storage),
+            ),
+            _MobileMenuEntry(
+              title: '关于 Kazumi Plus',
+              subtitle: '检查版本更新、致谢与开源协议',
+              icon: Icons.info_outline_rounded,
+              accentColor: tokens.textSecondary,
+              onTap: () => onOpen(MyDestination.about),
             ),
           ],
         ),
       ],
     );
   }
+}
 
-  Widget _entry(String title, IconData icon, MyDestination destination) =>
-      SettingsTile(
-        title: Text(title),
-        leading: icon,
-        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-        onPressed: (_) => onOpen(destination),
-      );
+class _HeroOverviewBanner extends StatelessWidget {
+  const _HeroOverviewBanner({
+    required this.syncStatusLabel,
+    required this.onOpenSync,
+    required this.onOpenHealth,
+    this.sourceCollectionCount,
+    this.compact = false,
+  });
+
+  final String syncStatusLabel;
+  final int? sourceCollectionCount;
+  final VoidCallback onOpenSync;
+  final VoidCallback onOpenHealth;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tokens.accent.withValues(alpha: isDark ? 0.30 : 0.24),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              tokens.accent.withValues(alpha: isDark ? 0.14 : 0.10),
+              tokens.surface2,
+            ),
+            tokens.surface1,
+          ],
+        ),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 16 : 22,
+        vertical: compact ? 14 : 18,
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: compact ? 40 : 46,
+                height: compact ? 40 : 46,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: tokens.accent.withValues(alpha: 0.40),
+                  ),
+                ),
+                child: Icon(
+                  Icons.movie_filter_rounded,
+                  color: tokens.accent,
+                  size: compact ? 22 : 25,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '个人中心',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: (compact
+                              ? textTheme.titleMedium
+                              : textTheme.titleLarge)
+                          ?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      sourceCollectionCount != null &&
+                              sourceCollectionCount! > 0
+                          ? '$syncStatusLabel · 本机影视片单 $sourceCollectionCount 部'
+                          : '$syncStatusLabel · 八大频道进度独立守护',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _BannerPillButton(
+                icon: Icons.cloud_done_outlined,
+                label: syncStatusLabel,
+                accentColor: tokens.accent,
+                onTap: onOpenSync,
+              ),
+              _BannerPillButton(
+                icon: Icons.bolt_rounded,
+                label: '片源诊断',
+                accentColor: tokens.healthy,
+                onTap: onOpenHealth,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BannerPillButton extends StatelessWidget {
+  const _BannerPillButton({
+    required this.icon,
+    required this.label,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return TvFocusFrame(
+      radius: 999,
+      child: Material(
+        color: tokens.surface1.withValues(alpha: 0.85),
+        shape: StadiumBorder(
+          side: BorderSide(color: accentColor.withValues(alpha: 0.35)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: accentColor),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _WatchStatsPanel extends StatelessWidget {
@@ -316,111 +589,148 @@ class _WatchStatsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: compact ? colors.primaryContainer : colors.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(compact ? 28 : 48),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (compact)
-              Row(
-                children: [
-                  _ShapeIcon(
-                    shape: _SpaceShape.sun,
-                    icon: Icons.sentiment_satisfied_alt_rounded,
-                    size: 32,
-                    color: colors.primary,
-                    foreground: colors.onPrimary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        '观看足迹',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                '观看统计',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.surface1,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tokens.hairline),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 16 : 22,
+        vertical: compact ? 14 : 18,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.insights_rounded,
+                  size: 16,
+                  color: tokens.accent,
                 ),
               ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _StatCount(
-                    value: bangumiCount,
-                    label: '动漫历史条目',
-                    foreground: compact ? colors.onPrimaryContainer : null,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    compact ? '观看足迹' : '观看统计',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleSmall?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                if (compact)
-                  SizedBox(
-                    height: 32,
-                    child: VerticalDivider(
-                      width: 24,
-                      color: colors.onPrimaryContainer.withValues(alpha: .16),
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      color: colors.primary,
-                      size: 20,
-                    ),
-                  ),
-                Expanded(
-                  child: _StatCount(
-                    value: episodeCount,
-                    label: '动漫记录集数',
-                    foreground: compact ? colors.onPrimaryContainer : null,
+              ),
+              Flexible(
+                child: Text(
+                  '同一作品在不同片源的记录分别计数',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: tokens.textMuted,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Divider(
-              color: compact
-                  ? colors.onPrimaryContainer.withValues(alpha: .16)
-                  : null,
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                for (final entry in source.counts.entries)
-                  Expanded(
-                    child: _StatCount(
-                      value: entry.value,
-                      label: '${entry.key.label}历史条目',
-                      foreground: compact ? colors.onPrimaryContainer : null,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text('同一作品在不同片源的记录分别计数', style: Theme.of(context).textTheme.bodySmall),
-            if (source.latest != null) ...[
-              const SizedBox(height: 6),
-              _LatestSourceHistory(history: source.latest!),
+              ),
             ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final allMetrics = <(int, String, bool)>[
+                (bangumiCount, '动漫历史条目', true),
+                (episodeCount, '动漫记录集数', false),
+                for (final entry in source.counts.entries)
+                  (entry.value, '${entry.key.label}历史条目', false),
+              ];
+              if (constraints.maxWidth >= 640) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < allMetrics.length; i++) ...[
+                      if (i > 0)
+                        Container(
+                          width: 1,
+                          height: 44,
+                          margin: const EdgeInsets.symmetric(horizontal: 8),
+                          color: tokens.hairline,
+                        ),
+                      Expanded(
+                        child: _StatCount(
+                          value: allMetrics[i].$1,
+                          label: allMetrics[i].$2,
+                          highlight: allMetrics[i].$3,
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _StatCount(
+                          value: bangumiCount,
+                          label: '动漫历史条目',
+                          highlight: true,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 36,
+                        margin: const EdgeInsets.symmetric(horizontal: 8),
+                        color: tokens.hairline,
+                      ),
+                      Expanded(
+                        child: _StatCount(
+                          value: episodeCount,
+                          label: '动漫记录集数',
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(height: 1, color: tokens.hairline),
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final entry in source.counts.entries)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: _StatCount(
+                              value: entry.value,
+                              label: '${entry.key.label}历史条目',
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+          if (source.latest != null) ...[
+            const SizedBox(height: 14),
+            _LatestSourceHistory(history: source.latest!),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -433,52 +743,81 @@ class _LatestSourceHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final local = history.updatedAt.toLocal();
     final date = MaterialLocalizations.of(context).formatShortDate(local);
     final time = TimeOfDay.fromDateTime(local).format(context);
     final position = Duration(milliseconds: history.positionMs);
     final progress =
         '${position.inMinutes}:${(position.inSeconds % 60).toString().padLeft(2, '0')}';
-    return Text(
-      '最近观看 · ${history.media.ref.kind.label} · $date $time\n${history.media.title} · ${history.episodeTitle} · 进度 $progress',
-      maxLines: 3,
-      overflow: TextOverflow.ellipsis,
-      textAlign: TextAlign.center,
-      style: Theme.of(context).textTheme.bodySmall,
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: tokens.surface2,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.play_circle_fill_rounded, size: 18, color: tokens.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '最近观看 · ${history.media.ref.kind.label} · $date $time\n'
+              '${history.media.title} · ${history.episodeTitle} · 进度 $progress',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _StatCount extends StatelessWidget {
-  const _StatCount({required this.value, required this.label, this.foreground});
+  const _StatCount({
+    required this.value,
+    required this.label,
+    this.highlight = false,
+  });
 
   final int value;
   final String label;
-  final Color? foreground;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final theme = Theme.of(context);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        // Scale large totals without shrinking their labels.
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
             '$value',
-            style: theme.textTheme.displaySmall?.copyWith(
-              color: foreground ?? theme.colorScheme.onSurface,
+            style: theme.textTheme.headlineMedium?.copyWith(
+              color: highlight ? tokens.accent : tokens.textPrimary,
               fontWeight: FontWeight.w800,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 3),
         Text(
           label,
           textAlign: TextAlign.center,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: foreground ?? theme.colorScheme.onSurfaceVariant,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: tokens.textSecondary,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],
@@ -486,267 +825,452 @@ class _StatCount extends StatelessWidget {
   }
 }
 
-class _SpaceHeading extends StatelessWidget {
-  const _SpaceHeading();
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
     return Row(
       children: [
-        Expanded(
-          child: Text(
-            '个人中心',
-            style: Theme.of(context).textTheme.displaySmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: colors.onSurface,
-              height: 1.2,
-            ),
+        Container(
+          width: 3,
+          height: 16,
+          margin: const EdgeInsets.only(right: 8),
+          decoration: BoxDecoration(
+            color: tokens.accent,
+            borderRadius: BorderRadius.circular(2),
           ),
         ),
-        const SizedBox(width: 12),
-        _ShapeIcon(
-          shape: _SpaceShape.sun,
-          icon: Icons.sentiment_satisfied_alt_rounded,
-          size: 64,
-          color: colors.tertiaryContainer,
-          foreground: colors.onTertiaryContainer,
+        Expanded(
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: textTheme.titleMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Text(
+                subtitle,
+                style: textTheme.bodySmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 }
 
-class _RulesTile extends StatelessWidget {
-  const _RulesTile({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return _ExpressiveAction(
-      color: colors.primary,
-      foreground: colors.onPrimary,
-      radius: const BorderRadius.only(
-        topLeft: Radius.circular(28),
-        topRight: Radius.circular(64),
-        bottomLeft: Radius.circular(28),
-        bottomRight: Radius.circular(28),
-      ),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '规则设置',
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.onPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '管理各频道的片源',
-                    style: text.bodyMedium?.copyWith(color: colors.onPrimary),
-                  ),
-                  const SizedBox(height: 20),
-                  _ArrowCue(
-                    color: colors.onPrimary,
-                    foreground: colors.primary,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            _ShapeIcon(
-              shape: _SpaceShape.clover,
-              icon: Icons.extension_rounded,
-              size: 80,
-              color: colors.primaryContainer,
-              foreground: colors.onPrimaryContainer,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolTile extends StatelessWidget {
-  const _ToolTile({
+class _DashboardFeatureCard extends StatefulWidget {
+  const _DashboardFeatureCard({
     required this.icon,
+    required this.accentColor,
     required this.title,
     required this.caption,
-    required this.color,
-    required this.foreground,
     required this.onTap,
+    this.badgeText,
     this.compact = false,
   });
 
   final IconData icon;
+  final Color accentColor;
   final String title;
   final String caption;
-  final Color color;
-  final Color foreground;
+  final String? badgeText;
   final VoidCallback onTap;
   final bool compact;
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return _ExpressiveAction(
-      color: color,
-      foreground: foreground,
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.all(compact ? 16 : 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: compact ? 24 : 30),
-                const Spacer(),
-                const Icon(Icons.arrow_forward_rounded, size: 20),
-              ],
-            ),
-            SizedBox(height: compact ? 12 : 26),
-            Text(
-              title,
-              style: text.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: foreground,
-              ),
-            ),
-            SizedBox(height: compact ? 4 : 6),
-            Text(
-              caption,
-              style: text.bodySmall?.copyWith(color: foreground, height: 1.4),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  State<_DashboardFeatureCard> createState() => _DashboardFeatureCardState();
 }
 
-class _PreferencesPanel extends StatelessWidget {
-  const _PreferencesPanel({required this.onOpen});
-
-  final ValueChanged<MyDestination> onOpen;
-
-  static const _entries = [
-    ('选源', Icons.monitor_heart_rounded, MyDestination.sourceHealth),
-    ('外观', Icons.palette_rounded, MyDestination.theme),
-    ('播放', Icons.play_circle_rounded, MyDestination.player),
-    ('弹幕', Icons.subtitles_rounded, MyDestination.danmaku),
-  ];
+class _DashboardFeatureCardState extends State<_DashboardFeatureCard> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: _tileRadius,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                '偏好设置',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: colors.onSurface,
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final borderColor = _hovered
+        ? widget.accentColor.withValues(alpha: 0.55)
+        : tokens.hairline;
+
+    return TvFocusFrame(
+      radius: 16,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          decoration: BoxDecoration(
+            color: _hovered ? tokens.surface2 : tokens.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: widget.onTap,
+                child: Padding(
+                  padding: EdgeInsets.all(widget.compact ? 14 : 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: widget.compact ? 36 : 40,
+                            height: widget.compact ? 36 : 40,
+                            decoration: BoxDecoration(
+                              color: widget.accentColor.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color:
+                                    widget.accentColor.withValues(alpha: 0.30),
+                              ),
+                            ),
+                            child: Icon(
+                              widget.icon,
+                              size: widget.compact ? 19 : 21,
+                              color: widget.accentColor,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (widget.badgeText != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    widget.accentColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                widget.badgeText!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: widget.accentColor,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Icon(
+                            Icons.arrow_outward_rounded,
+                            size: 17,
+                            color: _hovered
+                                ? widget.accentColor
+                                : tokens.textMuted,
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: widget.compact ? 12 : 18),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            widget.caption,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: tokens.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < _entries.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 4),
-                    Expanded(child: _button(i)),
-                  ],
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
-
-  Widget _button(int index) {
-    final (label, icon, destination) = _entries[index];
-    return _PreferenceAction(
-      icon: icon,
-      label: label,
-      first: index == 0,
-      last: index == _entries.length - 1,
-      onTap: () => onOpen(destination),
-    );
-  }
 }
 
-class _PreferenceAction extends StatelessWidget {
-  const _PreferenceAction({
+class _CompactSettingCard extends StatefulWidget {
+  const _CompactSettingCard({
     required this.icon,
-    required this.label,
-    required this.first,
-    required this.last,
+    required this.accentColor,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
   final IconData icon;
-  final String label;
-  final bool first;
-  final bool last;
+  final Color accentColor;
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
   @override
+  State<_CompactSettingCard> createState() => _CompactSettingCardState();
+}
+
+class _CompactSettingCardState extends State<_CompactSettingCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return _ExpressiveAction(
-      color: colors.secondaryContainer,
-      foreground: colors.onSecondaryContainer,
-      radius: BorderRadius.horizontal(
-        left: Radius.circular(first ? 24 : 8),
-        right: Radius.circular(last ? 24 : 8),
-      ),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 28),
-            const SizedBox(height: 10),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: colors.onSecondaryContainer,
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return TvFocusFrame(
+      radius: 14,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          decoration: BoxDecoration(
+            color: _hovered ? tokens.surface2 : tokens.surface1,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _hovered
+                  ? widget.accentColor.withValues(alpha: 0.45)
+                  : tokens.hairline,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: widget.accentColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        size: 20,
+                        color: widget.accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleSmall?.copyWith(
+                              color: tokens.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: tokens.textMuted,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _MobileMenuEntry {
+  const _MobileMenuEntry({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+}
+
+class _MobileMenuGroup extends StatelessWidget {
+  const _MobileMenuGroup({
+    required this.title,
+    required this.entries,
+  });
+
+  final String title;
+  final List<_MobileMenuEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: textTheme.labelLarge?.copyWith(
+                color: tokens.textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: tokens.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (var i = 0; i < entries.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    indent: 62,
+                    endIndent: 16,
+                    color: tokens.hairline,
+                  ),
+                TvFocusFrame(
+                  radius: 12,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: entries[i].onTap,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: entries[i].accentColor.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                entries[i].icon,
+                                size: 19,
+                                color: entries[i].accentColor,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    entries[i].title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodyLarge?.copyWith(
+                                      color: tokens.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    entries[i].subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: tokens.textMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -758,169 +1282,63 @@ class MySettingsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Tooltip(
       message: '全部设置',
-      child: FilledButton.tonalIcon(
-        style: StateActionButton.styleOf(context).copyWith(
-          backgroundColor: WidgetStatePropertyAll(colors.surfaceContainerHigh),
-          foregroundColor: WidgetStatePropertyAll(colors.onSurface),
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          ),
-        ),
-        onPressed: onTap,
-        icon: const Icon(Icons.tune_rounded, size: 20),
-        label: const Text('设置'),
-      ),
-    );
-  }
-}
-
-class _ArrowCue extends StatelessWidget {
-  const _ArrowCue({required this.color, required this.foreground});
-
-  final Color color;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: 52,
-      height: 32,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Icon(Icons.arrow_forward_rounded, color: foreground, size: 20),
-    ),
-  );
-}
-
-enum _SpaceShape { sun, clover }
-
-class _ShapeIcon extends StatelessWidget {
-  const _ShapeIcon({
-    required this.shape,
-    required this.icon,
-    required this.size,
-    required this.color,
-    required this.foreground,
-  });
-
-  final _SpaceShape shape;
-  final IconData icon;
-  final double size;
-  final Color color;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: ClipPath(
-      clipper: _SpaceShapeClipper(shape),
-      child: ColoredBox(
-        color: color,
-        child: SizedBox.square(
-          dimension: size,
-          child: Icon(icon, color: foreground, size: size * .44),
-        ),
-      ),
-    ),
-  );
-}
-
-class _SpaceShapeClipper extends CustomClipper<Path> {
-  const _SpaceShapeClipper(this.shape);
-
-  final _SpaceShape shape;
-  static final _paths = {
-    _SpaceShape.sun: MaterialShapes.sunny.toPath(),
-    _SpaceShape.clover: MaterialShapes.clover4Leaf.toPath(),
-  };
-
-  @override
-  Path getClip(Size size) => _paths[shape]!.transform(
-    Matrix4.diagonal3Values(size.width, size.height, 1).storage,
-  );
-
-  @override
-  bool shouldReclip(_SpaceShapeClipper oldClipper) => oldClipper.shape != shape;
-}
-
-class _ExpressiveAction extends StatefulWidget {
-  const _ExpressiveAction({
-    required this.color,
-    required this.foreground,
-    required this.onTap,
-    required this.child,
-    this.radius = _tileRadius,
-  });
-
-  final Color color;
-  final Color foreground;
-  final VoidCallback onTap;
-  final Widget child;
-  final BorderRadius radius;
-
-  @override
-  State<_ExpressiveAction> createState() => _ExpressiveActionState();
-}
-
-class _ExpressiveActionState extends State<_ExpressiveAction> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final duration = reducedMotion
-        ? Duration.zero
-        : Duration(milliseconds: _pressed ? 150 : 300);
-    final content = Semantics(
-      button: true,
-      child: AnimatedScale(
-        scale: _pressed && !reducedMotion ? .97 : 1,
-        duration: duration,
-        curve: _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
-        child: AnimatedContainer(
-          duration: duration,
-          curve: Curves.easeOutCubic,
+      child: TvFocusFrame(
+        radius: 999,
+        child: Material(
+          color: tokens.surface2,
+          shape: StadiumBorder(side: BorderSide(color: tokens.hairline)),
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: widget.color,
-            borderRadius: _pressed ? BorderRadius.circular(16) : widget.radius,
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: widget.onTap,
-              onHighlightChanged: (value) => setState(() => _pressed = value),
-              overlayColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.pressed)) {
-                  return widget.foreground.withValues(alpha: .10);
-                }
-                if (states.contains(WidgetState.focused)) {
-                  return widget.foreground.withValues(alpha: .12);
-                }
-                if (states.contains(WidgetState.hovered)) {
-                  return widget.foreground.withValues(alpha: .08);
-                }
-                return null;
-              }),
-              child: IconTheme.merge(
-                data: IconThemeData(color: widget.foreground),
-                child: DefaultTextStyle.merge(
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelLarge?.copyWith(color: widget.foreground),
-                  child: widget.child,
-                ),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.tune_rounded, size: 18, color: tokens.accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    '设置',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       ),
     );
-    return TvFocusFrame(radius: widget.radius.topLeft.x, child: content);
+  }
+}
+
+class _AdaptiveGridRow extends StatelessWidget {
+  const _AdaptiveGridRow({
+    required this.children,
+    this.gap = 14,
+  });
+
+  final List<Widget> children;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) SizedBox(width: gap),
+            Expanded(child: children[i]),
+          ],
+        ],
+      ),
+    );
   }
 }
 

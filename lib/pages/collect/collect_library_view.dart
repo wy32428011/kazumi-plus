@@ -8,6 +8,8 @@ import 'package:kazumi/modules/collect/collect_layout.dart';
 import 'package:kazumi/modules/collect/collect_module.dart';
 import 'package:kazumi/modules/collect/collect_type.dart';
 import 'package:kazumi/pages/collect/collect_library_query.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 part 'collect_library_card.dart';
 part 'collect_library_controls.dart';
@@ -50,7 +52,6 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _libraryFocus = FocusNode();
-  // Keep tab animations alive when the category scroll view is replaced.
   final _categoriesKey = GlobalKey();
   late TabController _tabController;
   bool? _disableAnimations;
@@ -99,7 +100,6 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
   }
 
   void _resetResults() {
-    // Reset saved offsets for unmounted categories too.
     _resultsStorage = PageStorageBucket();
     for (final controller in _scrollControllers.values) {
       if (controller.hasClients) controller.jumpTo(0);
@@ -157,49 +157,59 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
       child: Focus(
         focusNode: _libraryFocus,
         autofocus: true,
-        child: LayoutBuilder(builder: (context, constraints) {
-          final compact = constraints.maxWidth < 600;
-          final paged = mobile &&
-              MediaQuery.orientationOf(context) == Orientation.portrait &&
-              constraints.maxHeight > 320;
-          final width = constraints.maxWidth.clamp(0.0, 1560.0);
-          final inset =
-              (constraints.maxWidth - width) / 2 + (compact ? 16.0 : 32.0);
-          final header = _header(query, compact: compact);
-          return PageStorage(
-            bucket: _resultsStorage,
-            child: paged
-                ? Column(
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: inset),
-                        child: header,
-                      ),
-                      Expanded(
-                        child: TabBarView(
-                          controller: _tabController,
-                          children: [
-                            for (final type in _collectCategories)
-                              HeroMode(
-                                enabled: type == _selectedType,
-                                child: _results(query, type, inset: inset),
-                              ),
-                          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxWidth < 600;
+            final paged =
+                mobile &&
+                MediaQuery.orientationOf(context) == Orientation.portrait &&
+                constraints.maxHeight > 320;
+            final width = constraints.maxWidth.clamp(0.0, 1560.0);
+            final inset =
+                (constraints.maxWidth - width) / 2 + (compact ? 16.0 : 28.0);
+            final header = _header(query, compact: compact);
+            return PageStorage(
+              bucket: _resultsStorage,
+              child: paged
+                  ? Column(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: inset),
+                          child: header,
                         ),
-                      ),
-                    ],
-                  )
-                : _results(query, _selectedType, inset: inset, header: header),
-          );
-        }),
+                        Expanded(
+                          child: TabBarView(
+                            controller: _tabController,
+                            children: [
+                              for (final type in _collectCategories)
+                                HeroMode(
+                                  enabled: type == _selectedType,
+                                  child: _results(query, type, inset: inset),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : _results(
+                      query,
+                      _selectedType,
+                      inset: inset,
+                      header: header,
+                    ),
+            );
+          },
+        ),
       ),
     );
   }
 
   Widget _header(CollectLibraryQuery query, {required bool compact}) {
+    final tokens = KazumiThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 4),
         Row(
           children: [
             Expanded(
@@ -211,17 +221,30 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
             ),
             if (!compact)
               Padding(
-                padding: const EdgeInsetsDirectional.only(start: 16),
-                child: Text(
-                  '${query.count(_selectedType)} 部',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                padding: const EdgeInsetsDirectional.only(start: 14),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surface1,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  child: Text(
+                    '${query.count(_selectedType)} 部',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Row(
           children: [
             if (!compact)
@@ -241,11 +264,12 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                    color: tokens.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             _CollectSortMenu(
               value: _sort,
               showLabel: !compact,
@@ -254,15 +278,30 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
                 _resetResults();
               }),
             ),
-            if (compact)
+            if (compact) ...[
+              const SizedBox(width: 4),
               IconButton(
                 tooltip: _searchExpanded ? '收起搜索' : '搜索收藏',
                 isSelected: _searchExpanded,
-                selectedIcon: const Icon(Icons.search_off_rounded),
-                icon: const Icon(Icons.search_rounded),
+                style: IconButton.styleFrom(
+                  backgroundColor: _searchExpanded
+                      ? tokens.accentSoft
+                      : tokens.surface1,
+                  foregroundColor: _searchExpanded
+                      ? tokens.accent
+                      : tokens.textSecondary,
+                  side: BorderSide(
+                    color: _searchExpanded
+                        ? tokens.accent.withValues(alpha: 0.45)
+                        : tokens.hairline,
+                  ),
+                ),
+                selectedIcon: const Icon(Icons.search_off_rounded, size: 20),
+                icon: const Icon(Icons.search_rounded, size: 20),
                 onPressed: _searchExpanded ? _closeSearch : _focusSearch,
               ),
-            const SizedBox(width: 8),
+            ],
+            const SizedBox(width: 6),
             _CollectLayoutSwitch(
               value: widget.layout,
               onChanged: widget.onLayoutChanged,
@@ -270,104 +309,143 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
           ],
         ),
         if (compact && _searchExpanded) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _searchBar(),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
       ],
     );
   }
 
-  Widget _searchBar() => Semantics(
-        label: '搜索收藏',
-        child: SearchBar(
-          controller: _searchController,
-          focusNode: _searchFocus,
-          leading: const Icon(Icons.search_rounded, size: 22),
-          trailing: [
-            if (_query.isNotEmpty)
-              IconButton(
-                tooltip: '清除搜索',
-                onPressed: () {
-                  _searchController.clear();
-                  _search('');
-                },
-                icon: const Icon(Icons.close_rounded),
-              ),
-          ],
-          elevation: const WidgetStatePropertyAll(0),
-          backgroundColor: WidgetStatePropertyAll(
-              Theme.of(context).colorScheme.surfaceContainerLow),
-          padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 16)),
-          constraints: const BoxConstraints(minHeight: 48),
-          onChanged: _search,
-          onSubmitted: (_) => _libraryFocus.requestFocus(),
-        ),
-      );
-
-  Widget _results(CollectLibraryQuery query, CollectType? type,
-      {required double inset, Widget? header}) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final entries = query.results(type, _sort);
-      final contentWidth = constraints.maxWidth - inset * 2;
-      return ScrollbarTheme(
-        data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: 0),
-        child: CustomScrollView(
-          key: PageStorageKey('collect-results-${type?.value ?? 'all'}'),
-          controller: _scrollControllers[type],
-          semanticChildCount: entries.length,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            if (header != null)
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: inset),
-                sliver: SliverToBoxAdapter(child: header),
-              ),
-            if (entries.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset),
-                  child: _emptyState(query.count(null), type: type),
+  Widget _searchBar() {
+    final tokens = KazumiThemeTokens.of(context);
+    return Semantics(
+      label: '搜索收藏',
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocus,
+        onChanged: _search,
+        onSubmitted: (_) => _libraryFocus.requestFocus(),
+        style: Theme.of(
+          context,
+        ).textTheme.bodyMedium?.copyWith(color: tokens.textPrimary),
+        decoration: InputDecoration(
+          hintText: '搜索番剧名称或原名',
+          hintStyle: TextStyle(color: tokens.textMuted),
+          isDense: true,
+          filled: true,
+          fillColor: tokens.surface1,
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: tokens.textMuted,
+          ),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: '清除搜索',
+                  onPressed: () {
+                    _searchController.clear();
+                    _search('');
+                  },
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: tokens.textSecondary,
+                  ),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                    inset, 0, inset, 24 + MediaQuery.paddingOf(context).bottom),
-                sliver: widget.layout == CollectLayout.cards
-                    ? _grid(entries, contentWidth, type: type)
-                    : _list(entries, contentWidth),
-              ),
-          ],
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 11,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: tokens.accent, width: 1.5),
+          ),
         ),
-      );
-    });
+      ),
+    );
+  }
+
+  Widget _results(
+    CollectLibraryQuery query,
+    CollectType? type, {
+    required double inset,
+    Widget? header,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final entries = query.results(type, _sort);
+        final contentWidth = constraints.maxWidth - inset * 2;
+        return ScrollbarTheme(
+          data: ScrollbarTheme.of(context).copyWith(crossAxisMargin: 0),
+          child: CustomScrollView(
+            key: PageStorageKey('collect-results-${type?.value ?? 'all'}'),
+            controller: _scrollControllers[type],
+            semanticChildCount: entries.length,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              if (header != null)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  sliver: SliverToBoxAdapter(child: header),
+                ),
+              if (entries.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: inset),
+                    child: _emptyState(query.count(null), type: type),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    0,
+                    inset,
+                    24 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  sliver: widget.layout == CollectLayout.cards
+                      ? _grid(entries, contentWidth, type: type)
+                      : _list(entries, contentWidth),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _list(List<CollectedBangumi> entries, double contentWidth) {
     const spacing = 12.0;
-    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14)
-        .clamp(1.0, double.infinity);
+    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+      1.0,
+      double.infinity,
+    );
     final minWidth = 300 + 160 * (textScale - 1);
     final preferredWidth = 400 + 160 * (textScale - 1);
-    final maxColumns =
-        ((contentWidth + spacing) / (minWidth + spacing)).floor().clamp(1, 12);
+    final maxColumns = ((contentWidth + spacing) / (minWidth + spacing))
+        .floor()
+        .clamp(1, 12);
     final columns = ((contentWidth + spacing) / (preferredWidth + spacing))
         .ceil()
         .clamp(1, maxColumns);
 
     Widget tile(int index) => IndexedSemantics(
-          index: index,
-          child: _CollectListTile(
-            key: ValueKey('collect-${entries[index].bangumiItem.id}'),
-            entry: entries[index],
-            showRating: widget.showRating,
-            onOpen: () => widget.onOpen(entries[index].bangumiItem),
-            onChangeType: _changeTypeFor(entries[index]),
-          ),
-        );
+      index: index,
+      child: _CollectListTile(
+        key: ValueKey('collect-${entries[index].bangumiItem.id}'),
+        entry: entries[index],
+        showRating: widget.showRating,
+        onOpen: () => widget.onOpen(entries[index].bangumiItem),
+        onChangeType: _changeTypeFor(entries[index]),
+      ),
+    );
 
     return SliverList.builder(
       itemCount: (entries.length + columns - 1) ~/ columns,
@@ -399,19 +477,22 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
 
   ValueChanged<CollectType>? _changeTypeFor(CollectedBangumi entry) =>
       widget.canEdit(entry.bangumiItem)
-          ? (type) => widget.onChangeType(entry.bangumiItem, type)
-          : null;
+      ? (type) => widget.onChangeType(entry.bangumiItem, type)
+      : null;
 
-  Widget _grid(List<CollectedBangumi> entries, double contentWidth,
-      {required CollectType? type}) {
+  Widget _grid(
+    List<CollectedBangumi> entries,
+    double contentWidth, {
+    required CollectType? type,
+  }) {
     final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
-    final spacing = portrait ? (contentWidth < 600 ? 8.0 : 12.0) : 16.0;
+    final spacing = portrait ? (contentWidth < 600 ? 10.0 : 12.0) : 14.0;
     final scaler = MediaQuery.textScalerOf(context);
     final textScale = (scaler.scale(14) / 14).clamp(1.0, double.infinity);
     final minWidth =
         (contentWidth < 600 ? 136.0 : 172.0) + 32 * (textScale - 1);
     final columns = portrait
-        ? 3
+        ? (contentWidth < 310 ? 2 : 3)
         : ((contentWidth + spacing) / (minWidth + spacing)).floor().clamp(1, 6);
     final width = (contentWidth - spacing * (columns - 1)) / columns;
     return SliverGrid.builder(
@@ -419,8 +500,12 @@ class _CollectLibraryViewState extends State<CollectLibraryView>
         crossAxisCount: columns,
         crossAxisSpacing: spacing,
         mainAxisSpacing: portrait ? 12 : spacing,
-        mainAxisExtent: _CollectPosterCard.extent(width, scaler,
-            showRating: widget.showRating, showStatus: type == null),
+        mainAxisExtent: _CollectPosterCard.extent(
+          width,
+          scaler,
+          showRating: widget.showRating,
+          showStatus: type == null,
+        ),
       ),
       itemCount: entries.length,
       itemBuilder: (context, index) => _CollectPosterCard(

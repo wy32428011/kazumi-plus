@@ -45,6 +45,12 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
   PluginsController? get _pluginsController =>
       widget.pluginsController ?? _sourceService.pluginsController;
 
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_sourceService.repository.tryEnsureInitialized());
+  }
+
   Future<void> _showAddMacCmsDialog() async {
     final nameCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
@@ -92,7 +98,9 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
           ),
           actions: [
             TextButton(
-              onPressed: submitting ? null : () => Navigator.of(dialogCtx).pop(),
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.of(dialogCtx).pop(),
               child: const Text('取消'),
             ),
             FilledButton(
@@ -351,6 +359,8 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
             for (final p in controller.pluginList)
               if (ShortDramaSourceService.isShortDramaPlugin(p)) p,
           ];
+          final enabledCount = plugins.where((p) => p.enabled).length;
+
           return SettingsDetailScaffold(
             title: const Text('红果短剧规则管理'),
             actions: [
@@ -364,6 +374,65 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.surface2, tokens.surface1],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _pill(
+                            tokens,
+                            '启用 $enabledCount / ${plugins.length} 条规则',
+                            highlight: true,
+                          ),
+                          _pill(tokens, '兼容 API 直链与 XPath 嗅探'),
+                          _pill(tokens, '自动剔除擦边分类'),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () =>
+                                unawaited(_showImportRuleSheet(controller)),
+                            icon: const Icon(Icons.download_rounded, size: 17),
+                            label: const Text('导入短剧规则'),
+                          ),
+                          if (!PlatformEnvironmentService.isTelevision)
+                            FilledButton.tonalIcon(
+                              onPressed: () => context.pushNamed(
+                                '/settings/plugin/editor',
+                                arguments:
+                                    Plugin.fromShortDramaXPathTemplate(),
+                              ),
+                              icon: const Icon(Icons.code_rounded, size: 17),
+                              label: const Text('新建 XPath 嗅探规则'),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: _showAddMacCmsDialog,
+                            icon: const Icon(Icons.add_link_rounded, size: 17),
+                            label: const Text('快捷添加 MacCMS'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
                 ContentSection(
                   title: '短剧播放与目录规则池（兼容 API 与 XPath 网页嗅探）',
                   description:
@@ -372,39 +441,6 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: () =>
-                                  unawaited(_showImportRuleSheet(controller)),
-                              icon: const Icon(Icons.download_rounded, size: 17),
-                              label: const Text('导入短剧规则'),
-                            ),
-                            if (!PlatformEnvironmentService.isTelevision)
-                              FilledButton.tonalIcon(
-                                onPressed: () => context.pushNamed(
-                                  '/settings/plugin/editor',
-                                  arguments:
-                                      Plugin.fromShortDramaXPathTemplate(),
-                                ),
-                                icon: const Icon(Icons.code_rounded, size: 17),
-                                label: const Text('新建 XPath 嗅探规则'),
-                              ),
-                            OutlinedButton.icon(
-                              onPressed: _showAddMacCmsDialog,
-                              icon: const Icon(
-                                Icons.add_link_rounded,
-                                size: 17,
-                              ),
-                              label: const Text('快捷添加 MacCMS'),
-                            ),
-                          ],
-                        ),
-                      ),
                       if (plugins.isEmpty)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 20),
@@ -416,74 +452,11 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
                       for (final plugin in plugins)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Material(
-                            color: tokens.surface1,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              side: BorderSide(color: tokens.hairline),
-                            ),
-                            child: ListTile(
-                              onTap: () => context.pushNamed(
-                                '/settings/plugin/editor',
-                                arguments: plugin,
-                              ),
-                              title: Text(
-                                plugin.name,
-                                style: TextStyle(
-                                  color: tokens.textPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                _pluginSubtitle(plugin),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: '测试规则',
-                                    onPressed: () => context.pushNamed(
-                                      '/settings/plugin/test',
-                                      arguments: plugin,
-                                    ),
-                                    icon: const Icon(
-                                      Icons.science_outlined,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '分享规则',
-                                    onPressed: () => unawaited(
-                                      showRuleShareDialog(context, plugin),
-                                    ),
-                                    icon: const Icon(
-                                      Icons.ios_share_rounded,
-                                      size: 19,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '删除',
-                                    onPressed: () => unawaited(
-                                      _confirmDeletePlugin(controller, plugin),
-                                    ),
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  Switch(
-                                    value: plugin.enabled,
-                                    onChanged: (v) => unawaited(
-                                      _togglePlugin(controller, plugin, v),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                          child: _buildPluginCard(
+                            context,
+                            tokens,
+                            controller,
+                            plugin,
                           ),
                         ),
                     ],
@@ -533,7 +506,7 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
                         child: Material(
                           color: tokens.surface1,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(14),
                             side: BorderSide(color: tokens.hairline),
                           ),
                           child: ListTile(
@@ -541,7 +514,7 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
                               s.name,
                               style: TextStyle(
                                 color: tokens.textPrimary,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             subtitle: Text(
@@ -564,7 +537,7 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
                                       unawaited(_confirmDeleteLegacy(s)),
                                   icon: const Icon(Icons.delete_outline),
                                 ),
-                                Switch(
+                                Switch.adaptive(
                                   value: s.enabled,
                                   onChanged: (v) => unawaited(
                                     _sourceService.repository.setSourceEnabled(
@@ -585,6 +558,123 @@ class _ShortDramaSourcesPageState extends State<ShortDramaSourcesPage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildPluginCard(
+    BuildContext context,
+    KazumiThemeTokens tokens,
+    PluginsController controller,
+    Plugin plugin,
+  ) {
+    final isXPath =
+        plugin.searchMode == RuleMode.xpath ||
+        plugin.chapterMode == RuleMode.xpath;
+    return Material(
+      color: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        onTap: () => context.pushNamed(
+          '/settings/plugin/editor',
+          arguments: plugin,
+        ),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: isXPath ? tokens.accentSoft : tokens.surface2,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isXPath
+                  ? tokens.accent.withValues(alpha: 0.45)
+                  : tokens.hairline,
+            ),
+          ),
+          child: Icon(
+            isXPath ? Icons.travel_explore_rounded : Icons.bolt_rounded,
+            size: 19,
+            color: isXPath ? tokens.accent : tokens.healthy,
+          ),
+        ),
+        title: Text(
+          plugin.name,
+          style: TextStyle(
+            color: tokens.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            _pluginSubtitle(plugin),
+            style: TextStyle(
+              fontSize: 12,
+              color: tokens.textSecondary,
+            ),
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '测试规则',
+              onPressed: () => context.pushNamed(
+                '/settings/plugin/test',
+                arguments: plugin,
+              ),
+              icon: const Icon(Icons.science_outlined, size: 20),
+            ),
+            IconButton(
+              tooltip: '分享规则',
+              onPressed: () => unawaited(showRuleShareDialog(context, plugin)),
+              icon: const Icon(Icons.ios_share_rounded, size: 19),
+            ),
+            IconButton(
+              tooltip: '删除',
+              onPressed: () =>
+                  unawaited(_confirmDeletePlugin(controller, plugin)),
+              icon: const Icon(Icons.delete_outline, size: 20),
+            ),
+            Switch.adaptive(
+              value: plugin.enabled,
+              onChanged: (v) =>
+                  unawaited(_togglePlugin(controller, plugin, v)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(
+    KazumiThemeTokens tokens,
+    String label, {
+    bool highlight = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: highlight ? tokens.accentSoft : tokens.surface2,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: highlight
+              ? tokens.accent.withValues(alpha: 0.5)
+              : tokens.hairline,
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+          color: highlight ? tokens.accent : tokens.textSecondary,
+        ),
+      ),
     );
   }
 }

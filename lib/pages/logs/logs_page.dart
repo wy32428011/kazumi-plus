@@ -10,6 +10,7 @@ import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
 import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/error_widget.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class LogsPage extends StatefulWidget {
   const LogsPage({super.key});
@@ -21,13 +22,15 @@ class LogsPage extends StatefulWidget {
 class _LogsPageState extends State<LogsPage> {
   final List<String> _logLines = [];
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _filterController = TextEditingController();
 
   bool _isLoading = true;
   bool _hasError = false;
   String _fullContent = '';
+  String _keyword = '';
 
-  static const int _initialLoadCount = 50;
-  static const int _loadMoreCount = 100;
+  static const int _initialLoadCount = 80;
+  static const int _loadMoreCount = 120;
   int _displayedLines = 0;
   List<String> _allLines = [];
 
@@ -42,19 +45,20 @@ class _LogsPageState extends State<LogsPage> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _filterController.dispose();
     super.dispose();
   }
 
   void _onScroll() {
-    if (!mounted || _displayedLines >= _allLines.length) {
+    if (!mounted ||
+        _keyword.isNotEmpty ||
+        _displayedLines >= _allLines.length) {
       return;
     }
 
     final maxScroll = _scrollController.position.maxScrollExtent;
     final currentScroll = _scrollController.position.pixels;
-    final threshold = maxScroll * 0.8;
-
-    if (currentScroll >= threshold) {
+    if (currentScroll >= maxScroll * 0.8) {
       _loadMoreLines();
     }
   }
@@ -74,7 +78,10 @@ class _LogsPageState extends State<LogsPage> {
         final content = await file.readAsString();
         if (!mounted) return;
 
-        _allLines = content.split('\n');
+        _allLines = content
+            .split('\n')
+            .where((line) => line.trim().isNotEmpty)
+            .toList();
         _fullContent = content;
 
         final initialCount = _allLines.length < _initialLoadCount
@@ -82,14 +89,18 @@ class _LogsPageState extends State<LogsPage> {
             : _initialLoadCount;
 
         setState(() {
-          _logLines.clear();
-          _logLines.addAll(_allLines.take(initialCount));
+          _logLines
+            ..clear()
+            ..addAll(_allLines.take(initialCount));
           _displayedLines = initialCount;
           _isLoading = false;
         });
       } else {
-        if (!mounted) return;
         setState(() {
+          _logLines.clear();
+          _allLines = [];
+          _fullContent = '';
+          _displayedLines = 0;
           _isLoading = false;
         });
       }
@@ -103,19 +114,14 @@ class _LogsPageState extends State<LogsPage> {
   }
 
   void _loadMoreLines() {
-    if (_displayedLines >= _allLines.length) {
-      return;
-    }
-
+    if (_displayedLines >= _allLines.length) return;
     Future.microtask(() {
       if (!mounted) return;
-
       final remainingLines = _allLines.length - _displayedLines;
-      final linesToLoad =
-          remainingLines < _loadMoreCount ? remainingLines : _loadMoreCount;
-
+      final linesToLoad = remainingLines < _loadMoreCount
+          ? remainingLines
+          : _loadMoreCount;
       final newLines = _allLines.skip(_displayedLines).take(linesToLoad);
-
       setState(() {
         _logLines.addAll(newLines);
         _displayedLines += linesToLoad;
@@ -125,22 +131,23 @@ class _LogsPageState extends State<LogsPage> {
 
   Future<File> _getLogsFile() async {
     final directory = await getApplicationSupportDirectory();
-    final path = directory.path;
-    return File('$path/logs/kazumi_logs.log');
+    return File('${directory.path}/logs/kazumi_logs.log');
   }
 
   Future<void> _clearLogs() async {
     try {
       final file = await _getLogsFile();
-      await file.writeAsString('');
+      if (await file.exists()) {
+        await file.writeAsString('');
+      }
       if (!mounted) return;
-
       setState(() {
         _logLines.clear();
         _allLines.clear();
         _fullContent = '';
         _displayedLines = 0;
       });
+      KazumiDialog.showToast(message: '日志已清空');
     } catch (e) {
       if (!mounted) return;
       KazumiDialog.showToast(message: '清空失败: $e');
@@ -158,20 +165,56 @@ class _LogsPageState extends State<LogsPage> {
     }
   }
 
+  Color _lineColor(String line, KazumiThemeTokens tokens) {
+    final upper = line.toUpperCase();
+    if (upper.contains('[ERROR]') ||
+        upper.contains(' ERROR ') ||
+        upper.contains('EXCEPTION')) {
+      return tokens.danger;
+    }
+    if (upper.contains('[WARN') || upper.contains(' WARNING ')) {
+      return tokens.warning;
+    }
+    return tokens.textPrimary;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return SettingsDetailScaffold(
       title: const Text('日志'),
+      actions: [
+        IconButton(
+          tooltip: '刷新日志',
+          onPressed: _isLoading ? null : _loadLogs,
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+        IconButton(
+          tooltip: '复制日志',
+          onPressed: _fullContent.isEmpty ? null : _copyLogs,
+          icon: const Icon(Icons.copy_rounded, size: 19),
+        ),
+        IconButton(
+          tooltip: '清空日志',
+          onPressed: _allLines.isEmpty ? null : _clearLogs,
+          icon: Icon(
+            Icons.delete_sweep_outlined,
+            size: 20,
+            color: _allLines.isEmpty ? null : tokens.danger,
+          ),
+        ),
+        const SizedBox(width: 8),
+      ],
       body: _buildBody(),
-      floatingActionButton: _buildFloatingButtons(),
     );
   }
 
   Widget _buildBody() {
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
     if (_isLoading) {
-      return const Center(
-        child: LoadingIndicator(),
-      );
+      return const Center(child: LoadingIndicator());
     }
 
     if (_hasError) {
@@ -183,61 +226,163 @@ class _LogsPageState extends State<LogsPage> {
       );
     }
 
-    if (_logLines.isEmpty) {
+    if (_allLines.isEmpty) {
       return const GeneralEmptyState(
         icon: Icons.receipt_long_rounded,
         title: '还没有日志记录',
       );
     }
 
-    return SelectionArea(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: MediaQuery.of(context).size.width.clamp(600, double.infinity),
-          child: ListView.builder(
-            controller: _scrollController,
-            padding: const EdgeInsets.all(16.0),
-            shrinkWrap: false,
-            itemCount: _logLines.length,
-            itemBuilder: (context, index) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 4.0),
-                child: Text(
-                  _logLines[index],
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
+    final query = _keyword.trim().toLowerCase();
+    final visibleLines = query.isEmpty
+        ? _logLines
+        : _allLines
+              .where((line) => line.toLowerCase().contains(query))
+              .take(300)
+              .toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _filterController,
+                  onChanged: (value) => setState(() => _keyword = value),
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '过滤日志关键字（如 Error、Danmaku、Rule）',
+                    hintStyle: TextStyle(color: tokens.textMuted),
+                    isDense: true,
+                    filled: true,
+                    fillColor: tokens.surface1,
+                    prefixIcon: Icon(
+                      Icons.manage_search_rounded,
+                      size: 20,
+                      color: tokens.textMuted,
+                    ),
+                    suffixIcon: _keyword.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除筛选',
+                            onPressed: () {
+                              _filterController.clear();
+                              setState(() => _keyword = '');
+                            },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: tokens.hairline),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: tokens.accent, width: 1.5),
+                    ),
                   ),
                 ),
-              );
-            },
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface1,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: tokens.hairline),
+                ),
+                child: Text(
+                  query.isEmpty
+                      ? '${_logLines.length}/${_allLines.length} 行'
+                      : '${visibleLines.length} 命中',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: tokens.textSecondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: tokens.surface1,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: tokens.hairline),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: visibleLines.isEmpty
+                  ? Center(
+                      child: Text(
+                        '没有匹配该关键字的日志行',
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    )
+                  : SelectionArea(
+                      child: Scrollbar(
+                        controller: _scrollController,
+                        child: ListView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(12),
+                          itemCount: visibleLines.length,
+                          itemBuilder: (context, index) {
+                            final line = visibleLines[index];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 38,
+                                    child: Text(
+                                      '${index + 1}',
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 11,
+                                        color: tokens.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      line,
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 12,
+                                        height: 1.4,
+                                        color: _lineColor(line, tokens),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
-    );
-  }
-
-  Widget _buildFloatingButtons() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        FloatingActionButton(
-          heroTag: null,
-          onPressed: _clearLogs,
-          tooltip: '清空日志',
-          child: const Icon(Icons.clear_all),
-        ),
-        const SizedBox(width: 15),
-        FloatingActionButton(
-          heroTag: null,
-          onPressed: _copyLogs,
-          tooltip: '复制日志',
-          child: const Icon(Icons.copy),
-        ),
-      ],
     );
   }
 }

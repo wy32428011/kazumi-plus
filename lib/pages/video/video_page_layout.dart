@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 typedef VideoPlayerLayout = ({bool fillsWindow, bool hasSidePanel});
 
@@ -17,49 +18,62 @@ class VideoPageLayout extends StatelessWidget {
   final bool fullscreen;
   final bool isPip;
   final Widget Function(BuildContext context, VideoPlayerLayout layout)
-      playerBuilder;
+  playerBuilder;
   final Widget tabs;
   final Widget? sidePanel;
   final double playerAspectRatio;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final fillsWindow =
-          fullscreen || isPip || constraints.maxWidth > constraints.maxHeight;
-      final hasSidePanel = fillsWindow && !isPip && sidePanel != null;
-      return SafeArea(
-        top: !fillsWindow,
-        bottom: !fillsWindow,
-        left: !fillsWindow,
-        right: !fillsWindow,
-        child: Stack(
-          alignment: Alignment.centerRight,
-          children: [
-            Column(
+    final tokens = KazumiThemeTokens.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fillsWindow =
+            fullscreen || isPip || constraints.maxWidth > constraints.maxHeight;
+        final hasSidePanel = fillsWindow && !isPip && sidePanel != null;
+        return ColoredBox(
+          color: fillsWindow ? Colors.black : tokens.canvas,
+          child: SafeArea(
+            top: !fillsWindow,
+            bottom: !fillsWindow,
+            left: !fillsWindow,
+            right: !fillsWindow,
+            child: Stack(
+              alignment: Alignment.centerRight,
               children: [
-                Flexible(
-                  flex: fillsWindow ? 1 : 0,
-                  child: SizedBox(
-                    height: fillsWindow ? double.infinity : null,
-                    width: double.infinity,
-                    child: AspectRatio(
-                      aspectRatio: playerAspectRatio,
-                      child: Builder(
-                          builder: (context) => playerBuilder(context, (
+                Column(
+                  children: [
+                    Flexible(
+                      flex: fillsWindow ? 1 : 0,
+                      child: SizedBox(
+                        height: fillsWindow ? double.infinity : null,
+                        width: double.infinity,
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: AspectRatio(
+                            aspectRatio: playerAspectRatio,
+                            child: Builder(
+                              builder: (context) => playerBuilder(context, (
                                 fillsWindow: fillsWindow,
-                                hasSidePanel: hasSidePanel
-                              ))),
+                                hasSidePanel: hasSidePanel,
+                              )),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    if (!fillsWindow) ...[
+                      Container(height: 1, color: tokens.hairline),
+                      Expanded(child: tabs),
+                    ],
+                  ],
                 ),
-                if (!fillsWindow) Expanded(child: tabs),
+                if (hasSidePanel) sidePanel!,
               ],
             ),
-            if (hasSidePanel) sidePanel!,
-          ],
-        ),
-      );
-    });
+          ),
+        );
+      },
+    );
   }
 }

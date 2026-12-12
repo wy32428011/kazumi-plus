@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/live/live_models.dart';
 import 'package:kazumi/modules/sports_live/sports_live_models.dart';
+import 'package:kazumi/services/storage/disk_payload_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 
 /// 体育赛事直播独立本机持久化存储（完全隔离点播四表、通用直播两表、F1 与动漫 WebDAV 目录）。
@@ -149,8 +150,10 @@ class SportsLiveRepository extends ChangeNotifier {
   final Box<String>? _injectedStateBox;
   late Box<String> _sourcesBox;
   late Box<String> _stateBox;
+  DiskPayloadCache? _sourcesPayloads;
 
   bool _initialized = false;
+  Future<void>? _initFuture;
   final _writes = AsyncSerialQueue();
 
   List<LiveSubscription> _subscriptions = [];
@@ -165,14 +168,56 @@ class SportsLiveRepository extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
 
+  Future<void> ensureInitialized() => init();
+
+  Future<bool> tryEnsureInitialized() async {
+    if (_initialized) return true;
+    try {
+      await ensureInitialized();
+      return _initialized;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> init({bool forceReinit = false}) async {
     if (_initialized && !forceReinit) return;
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      if (!forceReinit) {
+        await inFlight;
+        return;
+      }
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+    late final Future<void> future;
+    future = _performInit().whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+    _initFuture = future;
+    await future;
+  }
+
+  Future<void> _performInit() async {
     _sourcesBox =
         _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
     _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
+    _sourcesPayloads = DiskPayloadCache.forBox(
+      _sourcesBox,
+      namespace: 'sports_live_sources',
+    );
+    await _sourcesPayloads!.evacuateLegacyPayloads(
+      prefixes: [_playlistCachePrefix],
+      exactKeys: [_scheduleCacheKey],
+    );
     _loadSubscriptionsAndSeed();
     _loadState();
     _initialized = true;
+    notifyListeners();
   }
 
   static Future<Box<String>> _openRecoverableBox(String name) async {
@@ -295,19 +340,25 @@ class SportsLiveRepository extends ChangeNotifier {
   bool isFavorite(String channelId) => _favoriteChannelIds.contains(channelId);
   String? pinnedLineUrl(String channelId) => _pinnedLines[channelId];
 
-  String? cachedPlaylistText(String subscriptionId) =>
-      _sourcesBox.get('$_playlistCachePrefix$subscriptionId');
+  String? cachedPlaylistText(String subscriptionId) {
+    if (!_initialized) return null;
+    return _sourcesPayloads?.readSync('$_playlistCachePrefix$subscriptionId');
+  }
 
   Future<void> savePlaylistCache(String subscriptionId, String rawContent) =>
-      _writes.run(
-        () => _sourcesBox.put(
+      _writes.run(() async {
+        if (!await tryEnsureInitialized()) return;
+        await _sourcesPayloads!.write(
           '$_playlistCachePrefix$subscriptionId',
           rawContent,
-        ),
-      );
+        );
+      });
 
   ({List<SportsMatchItem> items, DateTime? fetchedAt}) loadCachedSchedule() {
-    final raw = _sourcesBox.get(_scheduleCacheKey);
+    if (!_initialized) {
+      return (items: const [], fetchedAt: null);
+    }
+    final raw = _sourcesPayloads?.readSync(_scheduleCacheKey);
     final tsRaw = _sourcesBox.get(_scheduleFetchedAtKey);
     final fetchedAt = tsRaw != null ? DateTime.tryParse(tsRaw) : null;
     if (raw == null || raw.isEmpty) {
@@ -331,7 +382,8 @@ class SportsLiveRepository extends ChangeNotifier {
     List<SportsMatchItem> items, {
     DateTime? fetchedAt,
   }) => _writes.run(() async {
-    await _sourcesBox.put(
+    if (!await tryEnsureInitialized()) return;
+    await _sourcesPayloads!.write(
       _scheduleCacheKey,
       jsonEncode([for (final item in items.take(240)) item.toJson()]),
     );
@@ -348,33 +400,44 @@ class SportsLiveRepository extends ChangeNotifier {
     );
   }
 
-  Future<void> upsertSubscription(LiveSubscription subscription) =>
-      _writes.run(() async {
-        final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
-        if (idx >= 0) {
-          _subscriptions[idx] = subscription;
-        } else {
-          _subscriptions.add(subscription);
-        }
-        _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
-        await _persistSubscriptions();
-        notifyListeners();
-      });
-
-  Future<void> setSubscriptionEnabled(String id, bool enabled) async {
-    final idx = _subscriptions.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    await upsertSubscription(_subscriptions[idx].copyWith(enabled: enabled));
+  Future<void> _upsertSubscriptionUnlocked(
+    LiveSubscription subscription,
+  ) async {
+    await ensureInitialized();
+    final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
+    if (idx >= 0) {
+      _subscriptions[idx] = subscription;
+    } else {
+      _subscriptions.add(subscription);
+    }
+    _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
+    await _persistSubscriptions();
+    notifyListeners();
   }
 
+  Future<void> upsertSubscription(LiveSubscription subscription) =>
+      _writes.run(() => _upsertSubscriptionUnlocked(subscription));
+
+  Future<void> setSubscriptionEnabled(String id, bool enabled) =>
+      _writes.run(() async {
+        await ensureInitialized();
+        final idx = _subscriptions.indexWhere((s) => s.id == id);
+        if (idx < 0) return;
+        await _upsertSubscriptionUnlocked(
+          _subscriptions[idx].copyWith(enabled: enabled),
+        );
+      });
+
   Future<void> removeSubscription(String id) => _writes.run(() async {
+    await ensureInitialized();
     _subscriptions.removeWhere((s) => s.id == id);
-    await _sourcesBox.delete('$_playlistCachePrefix$id');
+    await _sourcesPayloads!.delete('$_playlistCachePrefix$id');
     await _persistSubscriptions();
     notifyListeners();
   });
 
   Future<void> toggleFavorite(String channelId) => _writes.run(() async {
+    await ensureInitialized();
     if (!_favoriteChannelIds.add(channelId)) {
       _favoriteChannelIds.remove(channelId);
     }
@@ -386,6 +449,7 @@ class SportsLiveRepository extends ChangeNotifier {
   });
 
   Future<void> recordRecent(String channelId) => _writes.run(() async {
+    await ensureInitialized();
     _recentChannelIds.remove(channelId);
     _recentChannelIds.insert(0, channelId);
     if (_recentChannelIds.length > maxRecentEntries) {
@@ -397,6 +461,7 @@ class SportsLiveRepository extends ChangeNotifier {
 
   Future<void> setPinnedLineUrl(String channelId, String? url) =>
       _writes.run(() async {
+        await ensureInitialized();
         if (url == null || url.isEmpty) {
           _pinnedLines.remove(channelId);
         } else {

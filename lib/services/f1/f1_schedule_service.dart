@@ -8,6 +8,7 @@ import 'package:kazumi/request/core/dio_factory.dart';
 import 'package:kazumi/request/core/network_config.dart';
 import 'package:kazumi/services/f1/f1_repository.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/utils/async_single_flight.dart';
 
 /// 官方 F1 赛季赛历服务（基于公开免费的 Jolpica Ergast F1 JSON API，带本地缓存与中文译名）。
 class F1ScheduleService extends ChangeNotifier {
@@ -53,6 +54,7 @@ class F1ScheduleService extends ChangeNotifier {
 
   final Map<int, List<F1RaceWeekend>> _bySeason = {};
   final Set<int> _loadingSeasons = {};
+  final Map<int, AsyncSingleFlight<void>> _seasonFlights = {};
   String? _lastError;
 
   List<F1RaceWeekend> racesForSeason(int season) =>
@@ -60,6 +62,12 @@ class F1ScheduleService extends ChangeNotifier {
 
   bool isLoadingSeason(int season) => _loadingSeasons.contains(season);
   String? get lastError => _lastError;
+
+  void trimMemory() {
+    if (_loadingSeasons.isNotEmpty || _bySeason.isEmpty) return;
+    _bySeason.clear();
+    notifyListeners();
+  }
 
   /// 获取当前或最近一场焦点分站（优先正在进行的比赛周末 -> 下一场待开赛 -> 本赛季收官站）。
   F1RaceWeekend? featuredWeekend(int season, {DateTime? now}) {
@@ -76,41 +84,49 @@ class F1ScheduleService extends ChangeNotifier {
   }
 
   Future<void> ensureSeasonLoaded(int season, {bool force = false}) async {
+    await _repository.tryEnsureInitialized();
     if (!force && _bySeason[season]?.isNotEmpty == true) return;
-    if (_loadingSeasons.contains(season)) return;
 
-    // 先命中本机缓存，做到零等待首屏展示。
-    if (!force) {
-      final cached = _repository.cachedScheduleJson(season);
-      if (cached != null && cached.isNotEmpty) {
-        final parsed = parseJolpicaSchedule(cached);
-        if (parsed.isNotEmpty) {
-          _bySeason[season] = parsed;
-          notifyListeners();
-          return;
+    final flight = _seasonFlights.putIfAbsent(
+      season,
+      AsyncSingleFlight<void>.new,
+    );
+    await flight.run(() async {
+      if (!force && _bySeason[season]?.isNotEmpty == true) return;
+
+      // 先命中本机缓存，做到零等待首屏展示。
+      if (!force) {
+        final cached = _repository.cachedScheduleJson(season);
+        if (cached != null && cached.isNotEmpty) {
+          final parsed = parseJolpicaSchedule(cached);
+          if (parsed.isNotEmpty) {
+            _bySeason[season] = parsed;
+            notifyListeners();
+            return;
+          }
         }
       }
-    }
 
-    _loadingSeasons.add(season);
-    _lastError = null;
-    notifyListeners();
-
-    try {
-      final url = 'https://api.jolpi.ca/ergast/f1/$season.json';
-      final raw = await _fetchText(url);
-      final parsed = parseJolpicaSchedule(raw);
-      if (parsed.isNotEmpty) {
-        _bySeason[season] = parsed;
-        await _repository.saveScheduleCache(season, raw);
-      }
-    } catch (err) {
-      _lastError = '加载 $season 赛季赛历失败';
-      KazumiLogger().w('F1ScheduleService: 拉取 $season 赛历失败', error: err);
-    } finally {
-      _loadingSeasons.remove(season);
+      _loadingSeasons.add(season);
+      _lastError = null;
       notifyListeners();
-    }
+
+      try {
+        final url = 'https://api.jolpi.ca/ergast/f1/$season.json';
+        final raw = await _fetchText(url);
+        final parsed = parseJolpicaSchedule(raw);
+        if (parsed.isNotEmpty) {
+          _bySeason[season] = parsed;
+          await _repository.saveScheduleCache(season, raw);
+        }
+      } catch (err) {
+        _lastError = '加载 $season 赛季赛历失败';
+        KazumiLogger().w('F1ScheduleService: 拉取 $season 赛历失败', error: err);
+      } finally {
+        _loadingSeasons.remove(season);
+        notifyListeners();
+      }
+    });
   }
 
   /// 解析 Jolpica Ergast F1 JSON 响应。

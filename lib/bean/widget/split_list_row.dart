@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
-
 import 'package:kazumi/bean/widget/tonal_card.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 const double splitListOuterRadius = tonalCardRadius;
-const double splitListInnerRadius = 4;
-const double splitListRowGap = 4;
+const double splitListInnerRadius = 5;
+const double splitListRowGap = 3;
 
-const Duration splitListMotionDuration = Duration(milliseconds: 250);
-const Curve splitListMotionCurve = Curves.easeInOutCubic;
+const Duration splitListMotionDuration = Duration(milliseconds: 220);
+const Curve splitListMotionCurve = Curves.easeOutCubic;
 
 class SplitListRow extends StatefulWidget {
   const SplitListRow({
@@ -39,13 +39,14 @@ class SplitListRow extends StatefulWidget {
 
 class _SplitListRowState extends State<SplitListRow> {
   bool _pressed = false;
+  bool _hovered = false;
 
   void _reportPress(bool pressed) => setState(() => _pressed = pressed);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final child = widget.onTap == null
         ? widget.child
         : InkWell(
@@ -53,34 +54,54 @@ class _SplitListRowState extends State<SplitListRow> {
             onHighlightChanged: _reportPress,
             child: widget.child,
           );
-    // Animate color as well as shape; Material alone snaps color changes.
-    return AnimatedContainer(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : splitListMotionDuration,
-      curve: splitListMotionCurve,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(
-              _pressed ? widget.pressedRadius : widget.topRadius),
-          bottom: Radius.circular(
-              _pressed ? widget.pressedRadius : widget.bottomRadius),
-        ),
+    final borderRadius = BorderRadius.vertical(
+      top: Radius.circular(_pressed ? widget.pressedRadius : widget.topRadius),
+      bottom: Radius.circular(
+        _pressed ? widget.pressedRadius : widget.bottomRadius,
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTileTheme(
-          data: theme.listTileTheme.copyWith(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            titleTextStyle:
-                theme.textTheme.bodyLarge?.copyWith(color: colors.onSurface),
-            subtitleTextStyle: theme.textTheme.bodyMedium
-                ?.copyWith(color: colors.onSurfaceVariant),
+    );
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : splitListMotionDuration,
+        curve: splitListMotionCurve,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: _pressed
+              ? tokens.surface2
+              : (_hovered
+                    ? Color.lerp(tokens.surface1, tokens.surface2, 0.55)!
+                    : tokens.surface1),
+          borderRadius: borderRadius,
+          border: Border.all(
+            color: _pressed
+                ? tokens.accentBorder
+                : (_hovered ? tokens.hairlineStrong : tokens.hairline),
+            width: 1,
           ),
-          child: _SplitRowScope(onPressChanged: _reportPress, child: child),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTileTheme(
+            data: theme.listTileTheme.copyWith(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 4,
+              ),
+              titleTextStyle: theme.textTheme.bodyLarge?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
+              subtitleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+            child: _SplitRowScope(onPressChanged: _reportPress, child: child),
+          ),
         ),
       ),
     );
@@ -117,8 +138,9 @@ class SplitListGroup extends StatelessWidget {
           if (i > 0) const SizedBox(height: splitListRowGap),
           SplitListRow(
             topRadius: i == 0 ? outerRadius : splitListInnerRadius,
-            bottomRadius:
-                i == children.length - 1 ? outerRadius : splitListInnerRadius,
+            bottomRadius: i == children.length - 1
+                ? outerRadius
+                : splitListInnerRadius,
             pressedRadius: outerRadius,
             child: children[i],
           ),

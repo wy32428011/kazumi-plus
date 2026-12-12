@@ -190,7 +190,7 @@ class _SourceSheetViewState extends State<_SourceSheetView> {
 
   Widget _buildSourceGroup(_SourceSearchGroup group) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final display = _display[group.name] ?? _SourceDisplay.collapsed;
     final collapsed = display == _SourceDisplay.collapsed;
     final duration = MediaQuery.disableAnimationsOf(context)
@@ -202,156 +202,212 @@ class _SourceSheetViewState extends State<_SourceSheetView> {
       collapsed ? _SourceDisplay.preview : _SourceDisplay.collapsed,
     );
 
+    final statusDotColor = group.hasResults
+        ? tokens.healthy
+        : group.isSearching
+        ? tokens.accent
+        : group.status == PluginSearchStatus.captcha || group.isCircuitOpen
+        ? tokens.warning
+        : tokens.textMuted;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         KeyedSubtree(
           key: _headerKeys.putIfAbsent(group.name, GlobalKey.new),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  button: true,
-                  expanded: !collapsed,
-                  label: '来源规则：${group.name}，${group.statusLabel}',
-                  onTap: toggle,
-                  excludeSemantics: true,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      autofocus:
-                          PlatformEnvironmentService.isTelevision &&
-                          widget.groups.isNotEmpty &&
-                          widget.groups.first.name == group.name,
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: toggle,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Text(
-                                      group.name,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(
-                                            color: KazumiThemeTokens.of(
-                                              context,
-                                            ).textPrimary,
-                                            fontWeight: FontWeight.w600,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: !collapsed ? tokens.surface2 : tokens.surface1,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: !collapsed && group.hasResults
+                    ? tokens.accent.withValues(alpha: 0.48)
+                    : tokens.hairline,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    button: true,
+                    expanded: !collapsed,
+                    label: '来源规则：${group.name}，${group.statusLabel}',
+                    onTap: toggle,
+                    excludeSemantics: true,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        autofocus:
+                            PlatformEnvironmentService.isTelevision &&
+                            widget.groups.isNotEmpty &&
+                            widget.groups.first.name == group.name,
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: toggle,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 50),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: statusDotColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        group.name,
+                                        style: theme.textTheme.labelLarge
+                                            ?.copyWith(
+                                              color: tokens.textPrimary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                      if (group.verifiedBadge.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
                                           ),
-                                    ),
-                                    if (group.verifiedBadge.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 1.5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: KazumiThemeTokens.of(
-                                            context,
-                                          ).accentSoft,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
+                                          decoration: BoxDecoration(
+                                            color: tokens.accentSoft,
+                                            borderRadius: BorderRadius.circular(
+                                              5,
+                                            ),
+                                            border: Border.all(
+                                              color: tokens.accent.withValues(
+                                                alpha: 0.38,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            group.verifiedBadge,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: tokens.accent,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
                                           ),
                                         ),
-                                        child: Text(
-                                          group.verifiedBadge,
+                                      if (group.ttfbMs != null &&
+                                          group.ttfbMs! > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: tokens.surface3,
+                                            borderRadius: BorderRadius.circular(
+                                              5,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '${group.ttfbMs}ms',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: tokens.textSecondary,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      if (group.isCircuitOpen)
+                                        Text(
+                                          '近期故障',
                                           style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: KazumiThemeTokens.of(
-                                              context,
-                                            ).accent,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
+                                            fontSize: 11,
+                                            color: tokens.warning,
                                           ),
                                         ),
-                                      ),
-                                    if (group.ttfbMs != null &&
-                                        group.ttfbMs! > 0)
-                                      Text(
-                                        '${group.ttfbMs}ms',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: KazumiThemeTokens.of(
-                                            context,
-                                          ).textMuted,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    if (group.isCircuitOpen)
-                                      Text(
-                                        '近期故障',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: KazumiThemeTokens.of(
-                                            context,
-                                          ).warning,
-                                        ),
-                                      ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                group.statusLabel,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: ShapeDecoration(
+                                    color: group.hasResults
+                                        ? tokens.accentSoft
+                                        : tokens.surface2,
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(
+                                    group.statusLabel,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: group.hasResults
+                                          ? tokens.accent
+                                          : tokens.textSecondary,
+                                      fontWeight: group.hasResults
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              AnimatedRotation(
-                                turns: collapsed ? 0 : 0.5,
-                                duration: duration,
-                                curve: splitListMotionCurve,
-                                child: Icon(
-                                  Icons.expand_more_rounded,
-                                  size: 20,
-                                  color: colors.onSurfaceVariant,
+                                const SizedBox(width: 6),
+                                AnimatedRotation(
+                                  turns: collapsed ? 0 : 0.5,
+                                  duration: duration,
+                                  curve: splitListMotionCurve,
+                                  child: Icon(
+                                    Icons.expand_more_rounded,
+                                    size: 20,
+                                    color: tokens.textSecondary,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              _buildSourceMenu(group),
-            ],
+                _buildSourceMenu(group),
+              ],
+            ),
           ),
         ),
         if (!collapsed && group.keyword != widget.keyword)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
             child: Text(
               '检索词：${group.keyword}',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+                color: tokens.textSecondary,
               ),
             ),
           ),
         _animateSize(
           collapsed
               ? const SizedBox.shrink()
-              : _buildSourceBody(
-                  group,
-                  showAll: display == _SourceDisplay.expanded,
+              : Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: _buildSourceBody(
+                    group,
+                    showAll: display == _SourceDisplay.expanded,
+                  ),
                 ),
         ),
       ],
@@ -479,6 +535,7 @@ class _SourceSheetViewState extends State<_SourceSheetView> {
 
   Widget _buildResult(_SourceSearchGroup group, int index) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
     final result = group.results[index];
     return TvFocusFrame(
       child: SplitListRow(
@@ -492,23 +549,36 @@ class _SourceSheetViewState extends State<_SourceSheetView> {
           label: '播放 ${result.name}，来源 ${group.name}',
           excludeSemantics: true,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
+            constraints: const BoxConstraints(minHeight: 62),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       result.name,
                       style: theme.textTheme.bodyLarge?.copyWith(
-                        color: theme.colorScheme.onSurface,
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    color: theme.colorScheme.primary,
+                  const SizedBox(width: 14),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: tokens.accent.withValues(alpha: 0.42),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      size: 19,
+                      color: tokens.accent,
+                    ),
                   ),
                 ],
               ),

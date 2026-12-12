@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 /// Shrink-wraps in slivers and scrolls within bounded viewports.
 class GeneralEmptyState extends StatelessWidget {
@@ -19,54 +20,68 @@ class GeneralEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = theme.textTheme;
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StateIconBadge(
+          icon: icon,
+          size: compact ? 52 : 76,
+          iconSize: compact ? 26 : 34,
+          backgroundColor: tokens.accentSoft,
+          foregroundColor: tokens.accent,
+        ),
+        SizedBox(height: compact ? 14 : 20),
+        Semantics(
+          header: true,
+          liveRegion: true,
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: (compact ? textTheme.titleMedium : textTheme.titleLarge)
+                ?.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ),
+        if (actions.isNotEmpty) ...[
+          SizedBox(height: compact ? 14 : 22),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
+            children: actions,
+          ),
+        ],
+      ],
+    );
 
     return Center(
       child: SingleChildScrollView(
         primary: false,
         padding: compact
             ? const EdgeInsets.all(16)
-            : const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              StateIconBadge(
-                icon: icon,
-                size: compact ? 56 : 88,
-                iconSize: compact ? 28 : 36,
-                backgroundColor: colorScheme.secondaryContainer,
-                foregroundColor: colorScheme.onSecondaryContainer,
-              ),
-              SizedBox(height: compact ? 16 : 24),
-              Semantics(
-                header: true,
-                liveRegion: true,
-                child: Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style:
-                      (compact ? textTheme.titleMedium : textTheme.titleLarge)
-                          ?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: FontWeight.w700,
+          child: compact
+              ? content
+              : Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 30,
                   ),
+                  decoration: BoxDecoration(
+                    gradient: tokens.cardSheenGradient,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: tokens.hairline, width: 1),
+                  ),
+                  child: content,
                 ),
-              ),
-              if (actions.isNotEmpty) ...[
-                SizedBox(height: compact ? 16 : 24),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: actions,
-                ),
-              ],
-            ],
-          ),
         ),
       ),
     );

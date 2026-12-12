@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/dialog/material_bottom_sheet.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/constants.dart';
 
 class AnimeFilterResult {
@@ -79,24 +80,47 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
     );
   }
 
-  Widget _buildSectionTitle(String title, {String? subtitle}) {
+  Widget _buildSectionTitle(
+    KazumiThemeTokens tokens,
+    String title, {
+    String? subtitle,
+  }) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.only(top: 16, bottom: 10),
       child: Row(
         children: [
+          Container(
+            width: 3,
+            height: 14,
+            decoration: BoxDecoration(
+              color: tokens.accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 8),
           Text(
             title,
             style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.bold,
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w700,
             ),
           ),
           if (subtitle != null && subtitle.isNotEmpty) ...[
             const SizedBox(width: 8),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.primary,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: ShapeDecoration(
+                color: tokens.accentSoft,
+                shape: const StadiumBorder(),
+              ),
+              child: Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.accent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -105,8 +129,36 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
     );
   }
 
+  Widget _pillChip(
+    KazumiThemeTokens tokens, {
+    required String label,
+    required bool selected,
+    required ValueChanged<bool> onSelected,
+  }) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      shape: const StadiumBorder(),
+      backgroundColor: tokens.surface2,
+      selectedColor: tokens.accentSoft,
+      side: BorderSide(
+        color: selected
+            ? tokens.accent.withValues(alpha: 0.68)
+            : tokens.hairline,
+      ),
+      labelStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected ? tokens.accent : tokens.textSecondary,
+      ),
+      onSelected: onSelected,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
@@ -120,19 +172,21 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
           Flexible(
             child: ListView(
               shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
               children: [
                 _buildSectionTitle(
+                  tokens,
                   '排序方式',
                   subtitle: animeSortOptions[_draftSort],
                 ),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 8,
                   children: [
                     for (final entry in animeSortOptions.entries)
-                      ChoiceChip(
-                        label: Text(entry.value),
+                      _pillChip(
+                        tokens,
+                        label: entry.value,
                         selected: _draftSort == entry.key,
                         onSelected: (selected) {
                           if (selected) {
@@ -143,15 +197,17 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
                   ],
                 ),
                 _buildSectionTitle(
+                  tokens,
                   '年份时间',
                   subtitle: _draftYear.isEmpty ? '全部年份' : _draftYear,
                 ),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 8,
                   children: [
-                    ChoiceChip(
-                      label: const Text('全部年份'),
+                    _pillChip(
+                      tokens,
+                      label: '全部年份',
                       selected: _draftYear.isEmpty,
                       onSelected: (selected) {
                         if (selected) {
@@ -160,8 +216,9 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
                       },
                     ),
                     for (final year in animeYearOptions)
-                      ChoiceChip(
-                        label: Text(year),
+                      _pillChip(
+                        tokens,
+                        label: year,
                         selected: _draftYear == year,
                         onSelected: (selected) {
                           setState(() => _draftYear = selected ? year : '');
@@ -170,15 +227,17 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
                   ],
                 ),
                 _buildSectionTitle(
+                  tokens,
                   '题材标签',
                   subtitle: _draftTag.isEmpty ? '全部题材' : _draftTag,
                 ),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 8,
                   children: [
-                    ChoiceChip(
-                      label: const Text('全部题材'),
+                    _pillChip(
+                      tokens,
+                      label: '全部题材',
                       selected: _draftTag.isEmpty,
                       onSelected: (selected) {
                         if (selected) {
@@ -187,8 +246,9 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
                       },
                     ),
                     for (final tag in defaultAnimeTags)
-                      ChoiceChip(
-                        label: Text(tag),
+                      _pillChip(
+                        tokens,
+                        label: tag,
                         selected: _draftTag == tag,
                         onSelected: (selected) {
                           setState(() => _draftTag = selected ? tag : '');
@@ -196,18 +256,24 @@ class _AnimeFilterSheetState extends State<AnimeFilterSheet> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 22),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    TextButton(
+                    OutlinedButton.icon(
                       onPressed: _reset,
-                      child: const Text('重置'),
+                      icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                      label: const Text('重置'),
                     ),
                     const SizedBox(width: 12),
-                    FilledButton(
-                      onPressed: _apply,
-                      child: const Text('完成筛选'),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        onPressed: _apply,
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('完成筛选'),
+                      ),
                     ),
                   ],
                 ),

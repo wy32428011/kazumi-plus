@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/services/platform/desktop_window_config.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/utils/device.dart';
 
@@ -28,6 +29,7 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final desktop = isDesktop();
+    final tokens = KazumiThemeTokens.of(context);
     final appBarActions = <Widget>[...?actions];
     if (desktop) {
       appBarActions.add(const SizedBox(width: 8));
@@ -37,7 +39,8 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
         ((ModalRoute.of(context)?.impliesAppBarDismissal ?? false)
             ? IconButton(
                 onPressed: () => context.maybePop(),
-                icon: const Icon(Icons.arrow_back),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                icon: const Icon(Icons.arrow_back_rounded),
               )
             : null);
 
@@ -46,10 +49,18 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
       child: AppBar(
         toolbarHeight: preferredSize.height,
         scrolledUnderElevation: 0.0,
+        surfaceTintColor: Colors.transparent,
         title: title != null
             ? EmbeddedNativeControlArea(
                 requireOffset: needTopOffset,
-                child: title!,
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.15,
+                  ),
+                  child: title!,
+                ),
               )
             : null,
         centerTitle: Platform.isIOS,
@@ -65,7 +76,7 @@ class SysAppBar extends StatelessWidget implements PreferredSizeWidget {
                 child: appBarLeading,
               )
             : null,
-        backgroundColor: backgroundColor,
+        backgroundColor: backgroundColor ?? tokens.canvas,
         automaticallyImplyLeading: false,
         systemOverlayStyle: SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,

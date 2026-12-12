@@ -15,17 +15,19 @@ import 'package:kazumi/services/player/playback_audio_track.dart';
 import 'package:kazumi/services/player/playback_quality.dart';
 import 'package:kazumi/television/tv_focus.dart';
 
-/// 暗房放映厅调色板（严禁使用 BackdropFilter/ImageFilter.blur）。
+/// 曜石流光（Obsidian Cinema v2）暗房放映厅调色板（严禁使用 BackdropFilter/ImageFilter.blur）。
 class _DarkroomPalette {
-  static const bg = Color(0xFF121316);
-  static const surface = Color(0xFF191C22);
-  static const surfaceElevated = Color(0xFF21252D);
-  static const hairline = Color(0xFF2B303A);
-  static const tungsten = Color(0xFFD8A85B);
-  static const tungstenTint = Color(0x24D8A85B);
-  static const textPrimary = Color(0xFFF3F4F6);
-  static const textSecondary = Color(0xFFA1A7B3);
-  static const textMuted = Color(0xFF6B7280);
+  static const bg = Color(0xFF0C0E14);
+  static const surface = Color(0xFF131720);
+  static const surfaceElevated = Color(0xFF1A202D);
+  static const hairline = Color(0xFF283040);
+  static const tungsten = Color(0xFFE5B45B);
+  static const tungstenTint = Color(0x28E5B45B);
+  static const tungstenBorder = Color(0x88E5B45B);
+  static const onTungsten = Color(0xFF110E08);
+  static const textPrimary = Color(0xFFF4F6FA);
+  static const textSecondary = Color(0xFFA2ABB8);
+  static const textMuted = Color(0xFF6C7585);
   static const healthy = Color(0xFF4ADE80);
   static const warning = Color(0xFFF59E0B);
   static const danger = Color(0xFFEF4444);
@@ -33,8 +35,8 @@ class _DarkroomPalette {
 
 /// 统一「片源与清晰度」暗房抽屉入口。
 ///
-/// - 桌面 / 平板宽屏 / TV：右侧滑出暗房抽屉（380dp / TV 420dp，含独立 FocusScope）。
-/// - 手机窄屏：底部抽屉（72% 屏高）。
+/// - 桌面 / 平板宽屏 / TV：右侧滑出暗房抽屉（388dp / TV 428dp，含独立 FocusScope）。
+/// - 手机窄屏：底部抽屉（78% 屏高）。
 /// - 当 [sourceFeatures] 为空时平滑退化为同流清晰度轨切换面板（向后兼容）。
 Future<void> showPlayerQualitySheet(
   BuildContext context,
@@ -49,32 +51,43 @@ Future<void> showPlayerQualitySheet(
   final useSideDrawer = isTv || size.width >= 720;
 
   if (useSideDrawer) {
-    final drawerWidth = isTv ? 420.0 : 380.0;
+    final drawerWidth = isTv ? 428.0 : 388.0;
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭片源与清晰度抽屉',
-      barrierColor: Colors.black.withValues(alpha: 0.54),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.58),
+      transitionDuration: const Duration(milliseconds: 210),
       pageBuilder: (dialogContext, animation, secondaryAnimation) {
         final content = Align(
           alignment: Alignment.centerRight,
           child: SizedBox(
             width: drawerWidth,
             height: double.infinity,
-            child: Material(
-              color: _DarkroomPalette.bg,
-              shape: const Border(
-                left: BorderSide(color: _DarkroomPalette.hairline, width: 1),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x88000000),
+                    blurRadius: 28,
+                    offset: Offset(-8, 0),
+                  ),
+                ],
               ),
-              child: SafeArea(
-                child: PlayerSourceQualityPanel(
-                  controller: controller,
-                  sourceFeatures: sourceFeatures,
-                  audioFeatures: audioFeatures,
-                  controlsController: controlsController,
-                  onSuperResolutionSelected: onSuperResolutionSelected,
-                  onClose: () => Navigator.of(dialogContext).pop(),
+              child: Material(
+                color: _DarkroomPalette.bg,
+                shape: const Border(
+                  left: BorderSide(color: _DarkroomPalette.hairline, width: 1),
+                ),
+                child: SafeArea(
+                  child: PlayerSourceQualityPanel(
+                    controller: controller,
+                    sourceFeatures: sourceFeatures,
+                    audioFeatures: audioFeatures,
+                    controlsController: controlsController,
+                    onSuperResolutionSelected: onSuperResolutionSelected,
+                    onClose: () => Navigator.of(dialogContext).pop(),
+                  ),
                 ),
               ),
             ),
@@ -104,11 +117,11 @@ Future<void> showPlayerQualitySheet(
     useSafeArea: true,
     backgroundColor: _DarkroomPalette.bg,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       side: BorderSide(color: _DarkroomPalette.hairline, width: 1),
     ),
     builder: (sheetContext) => FractionallySizedBox(
-      heightFactor: 0.76,
+      heightFactor: 0.78,
       child: PlayerSourceQualityPanel(
         controller: controller,
         sourceFeatures: sourceFeatures,
@@ -138,18 +151,19 @@ class PlayerQualityDialog extends StatelessWidget {
   final PlayerAudioSwitchingFeatures? audioFeatures;
   final PlayerControlsController? controlsController;
   final Future<void> Function(SuperResolutionMode mode)?
-      onSuperResolutionSelected;
+  onSuperResolutionSelected;
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: _DarkroomPalette.bg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         side: const BorderSide(color: _DarkroomPalette.hairline, width: 1),
       ),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),
+        constraints: const BoxConstraints(maxWidth: 448, maxHeight: 580),
         child: PlayerSourceQualityPanel(
           controller: controller,
           sourceFeatures: sourceFeatures,
@@ -182,7 +196,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
   final PlayerAudioSwitchingFeatures? audioFeatures;
   final PlayerControlsController? controlsController;
   final Future<void> Function(SuperResolutionMode mode)?
-      onSuperResolutionSelected;
+  onSuperResolutionSelected;
   final bool showDragHandle;
   final VoidCallback? onClose;
   final bool embedded;
@@ -220,11 +234,11 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                   Center(
                     child: Container(
                       margin: const EdgeInsets.only(top: 10, bottom: 4),
-                      width: 36,
+                      width: 38,
                       height: 4,
                       decoration: BoxDecoration(
                         color: _DarkroomPalette.hairline,
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
                   ),
@@ -237,7 +251,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                   ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                     children: [
                       _buildTelemetryCard(features),
                       if (controlsController != null) ...[
@@ -265,7 +279,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       ],
                       if (features != null &&
                           features.availableDubVariants.length > 1) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         _buildDubVariantRow(features, audioFeatures),
                       ],
                       if (controller.tracks.length > 1 || features == null) ...[
@@ -293,12 +307,12 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                         Semantics(
                           liveRegion: true,
                           child: Container(
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: _DarkroomPalette.danger.withValues(
                                 alpha: 0.12,
                               ),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: _DarkroomPalette.danger.withValues(
                                   alpha: 0.4,
@@ -339,6 +353,21 @@ class PlayerSourceQualityPanel extends StatelessWidget {
       ),
       child: Row(
         children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: _DarkroomPalette.tungstenTint,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _DarkroomPalette.tungstenBorder),
+            ),
+            child: const Icon(
+              Icons.high_quality_rounded,
+              size: 16,
+              color: _DarkroomPalette.tungsten,
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               features != null ? '片源与清晰度' : '清晰度',
@@ -347,7 +376,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
               style: const TextStyle(
                 color: _DarkroomPalette.textPrimary,
                 fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -384,10 +413,14 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     final cdnGroup = features?.currentCdnGroup ?? '';
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _DarkroomPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF171C28), _DarkroomPalette.surface],
+        ),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _DarkroomPalette.hairline),
       ),
       child: Column(
@@ -409,8 +442,8 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                     : '当前画面：$currentQuality',
                 style: const TextStyle(
                   color: _DarkroomPalette.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               if (sourceLabel.isNotEmpty)
@@ -418,19 +451,18 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                   text: currentQuality,
                   foreground: _DarkroomPalette.tungsten,
                   background: _DarkroomPalette.tungstenTint,
-                  borderColor: _DarkroomPalette.tungsten.withValues(
-                    alpha: 0.45,
-                  ),
+                  borderColor: _DarkroomPalette.tungstenBorder,
                 ),
             ],
           ),
           if (sourceLabel.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Text(
               '当前画面：$currentQuality',
               style: const TextStyle(
                 color: _DarkroomPalette.textSecondary,
                 fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -444,7 +476,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                 '画质徽章仅采信播放器实测解码',
               ].join(' / '),
               style: const TextStyle(
-                color: _DarkroomPalette.textSecondary,
+                color: _DarkroomPalette.textMuted,
                 fontSize: 11,
               ),
             ),
@@ -463,17 +495,18 @@ class PlayerSourceQualityPanel extends StatelessWidget {
     final selected = audioTrack.selectedTrack;
     final statusLabel = selected != null
         ? audioTrackLabel(selected)
-        : (audioFeatures?.currentSourceAudioLabel ?? audioTrack.currentShortLabel);
+        : (audioFeatures?.currentSourceAudioLabel ??
+              audioTrack.currentShortLabel);
     final hasInStreamChoices = audioTrack.tracks.length > 1;
     final hasExternalChoices =
         (audioFeatures?.externalAudioOptions.length ?? 0) > 1;
     final highlight = hasInStreamChoices || hasExternalChoices;
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _DarkroomPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: highlight
               ? _DarkroomPalette.tungsten.withValues(alpha: 0.45)
@@ -521,12 +554,16 @@ class PlayerSourceQualityPanel extends StatelessWidget {
               TextButton(
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 10,
                     vertical: 4,
                   ),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   foregroundColor: _DarkroomPalette.tungsten,
+                  backgroundColor: _DarkroomPalette.tungstenTint,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
                 onPressed: () => unawaited(
                   showPlayerAudioTrackSheet(
@@ -537,13 +574,16 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                 ),
                 child: Text(
                   highlight ? '切换音轨' : '全部音轨',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
           ),
           if (hasInStreamChoices) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -554,6 +594,9 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                     selected: audioTrack.selectedTrack?.id == track.id,
                     backgroundColor: _DarkroomPalette.surfaceElevated,
                     selectedColor: _DarkroomPalette.tungstenTint,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                     side: BorderSide(
                       color: audioTrack.selectedTrack?.id == track.id
                           ? _DarkroomPalette.tungsten
@@ -564,6 +607,9 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                           ? _DarkroomPalette.tungsten
                           : _DarkroomPalette.textSecondary,
                       fontSize: 12,
+                      fontWeight: audioTrack.selectedTrack?.id == track.id
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                     ),
                     showCheckmark: false,
                     onSelected: (_) => unawaited(audioTrack.select(track)),
@@ -588,45 +634,42 @@ class PlayerSourceQualityPanel extends StatelessWidget {
         final decision = ProxyRoutingService.describeRouteForUrl(videoUrl);
         final active = decision.usesAnyProxy;
         return TvFocusFrame(
-          radius: 10,
+          radius: 14,
           child: Material(
             color: _DarkroomPalette.surface,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               side: BorderSide(
-                color:
-                    active
-                        ? _DarkroomPalette.tungsten.withValues(alpha: 0.65)
-                        : _DarkroomPalette.hairline,
+                color: active
+                    ? _DarkroomPalette.tungsten.withValues(alpha: 0.65)
+                    : _DarkroomPalette.hairline,
               ),
             ),
             child: InkWell(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               onTap: () => unawaited(
                 showPlayerProxyQuickSheet(
                   context,
                   videoUrl: videoUrl,
                   sourceName: features?.currentSourceLabel,
-                  onRetry:
-                      features != null
-                          ? () => features.refreshSources()
-                          : null,
+                  onRetry: features != null
+                      ? () => features.refreshSources()
+                      : null,
                 ),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
+                  horizontal: 14,
+                  vertical: 12,
                 ),
                 child: Row(
                   children: [
                     Icon(
                       active ? Icons.vpn_key_rounded : Icons.alt_route_rounded,
                       size: 16,
-                      color:
-                          active
-                              ? _DarkroomPalette.tungsten
-                              : _DarkroomPalette.textSecondary,
+                      color: active
+                          ? _DarkroomPalette.tungsten
+                          : _DarkroomPalette.textSecondary,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -655,12 +698,15 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      active ? '调整' : '加入代理',
-                      style: const TextStyle(
-                        color: _DarkroomPalette.tungsten,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      flex: 0,
+                      child: Text(
+                        active ? '调整' : '加入代理',
+                        style: const TextStyle(
+                          color: _DarkroomPalette.tungsten,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     const Icon(
@@ -697,13 +743,13 @@ class PlayerSourceQualityPanel extends StatelessWidget {
             : (outW > 0 && outH > 0 ? '$summary · $outW×$outH' : summary);
 
         return Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: _DarkroomPalette.surface,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isActive
-                  ? _DarkroomPalette.tungsten.withValues(alpha: 0.5)
+                  ? _DarkroomPalette.tungsten.withValues(alpha: 0.55)
                   : _DarkroomPalette.hairline,
             ),
           ),
@@ -731,12 +777,16 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                   TextButton(
                     style: TextButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 10,
                         vertical: 4,
                       ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       foregroundColor: _DarkroomPalette.tungsten,
+                      backgroundColor: _DarkroomPalette.tungstenTint,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
                     onPressed: () => unawaited(
                       showPlayerSuperResolutionSheet(
@@ -747,7 +797,10 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                     ),
                     child: const Text(
                       '详细设置',
-                      style: TextStyle(fontSize: 12),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -760,12 +813,14 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       ? _DarkroomPalette.tungsten
                       : _DarkroomPalette.textSecondary,
                   fontSize: 11,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  for (final (i, mode) in SuperResolutionMode.values.indexed) ...[
+                  for (final (i, mode)
+                      in SuperResolutionMode.values.indexed) ...[
                     if (i > 0) const SizedBox(width: 8),
                     Expanded(
                       child: _SuperResolutionSegmentButton(
@@ -786,10 +841,10 @@ class PlayerSourceQualityPanel extends StatelessWidget {
 
   Widget _buildStrategyBar(PlayerSourceSwitchingFeatures features) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _DarkroomPalette.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _DarkroomPalette.hairline),
       ),
       child: Column(
@@ -806,7 +861,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       style: TextStyle(
                         color: _DarkroomPalette.textPrimary,
                         fontSize: 13,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     SizedBox(height: 2),
@@ -837,8 +892,9 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                   child: _StrategyChip(
                     label: strategy.label,
                     selected: features.recommendationStrategy == strategy,
-                    onTap: () =>
-                        unawaited(features.setRecommendationStrategy(strategy)),
+                    onTap: () => unawaited(
+                      features.setRecommendationStrategy(strategy),
+                    ),
                   ),
                 ),
                 if (strategy != SourceRecommendationStrategy.values.last)
@@ -882,6 +938,9 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                 selected: features.selectedDubVariant == variant,
                 backgroundColor: _DarkroomPalette.surface,
                 selectedColor: _DarkroomPalette.tungstenTint,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
                 side: BorderSide(
                   color: features.selectedDubVariant == variant
                       ? _DarkroomPalette.tungsten
@@ -892,6 +951,9 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                       ? _DarkroomPalette.tungsten
                       : _DarkroomPalette.textSecondary,
                   fontSize: 12,
+                  fontWeight: features.selectedDubVariant == variant
+                      ? FontWeight.w700
+                      : FontWeight.w500,
                 ),
                 showCheckmark: false,
                 onSelected: (_) => features.selectDubVariant(variant),
@@ -925,57 +987,71 @@ class PlayerSourceQualityPanel extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           hintText,
           style: const TextStyle(
             color: _DarkroomPalette.textSecondary,
             fontSize: 12,
+            height: 1.4,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         for (final track in controller.tracks)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-            minVerticalPadding: 10,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: BorderSide(
-                color: controller.selectedId == track.id
-                    ? _DarkroomPalette.tungsten
-                    : _DarkroomPalette.hairline,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TvFocusFrame(
+              radius: 12,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 2,
+                ),
+                minVerticalPadding: 10,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: controller.selectedId == track.id
+                        ? _DarkroomPalette.tungsten
+                        : _DarkroomPalette.hairline,
+                    width: controller.selectedId == track.id ? 1.2 : 1,
+                  ),
+                ),
+                tileColor: controller.selectedId == track.id
+                    ? _DarkroomPalette.tungstenTint
+                    : _DarkroomPalette.surface,
+                selected: controller.selectedId == track.id,
+                enabled:
+                    !controller.switching &&
+                    controller.canInteract() &&
+                    controller.tracks.length > 1,
+                title: Text(
+                  videoTrackLabel(track),
+                  style: TextStyle(
+                    color: _DarkroomPalette.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: controller.selectedId == track.id
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                ),
+                subtitle: Text(
+                  '视频轨道 ${track.id}${track.codec == null ? '' : ' / ${track.codec}'}',
+                  style: const TextStyle(
+                    color: _DarkroomPalette.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+                trailing: controller.selectedId == track.id
+                    ? const Icon(
+                        Icons.check_circle_rounded,
+                        color: _DarkroomPalette.tungsten,
+                        semanticLabel: '已选择',
+                      )
+                    : null,
+                onTap: () => controller.select(track),
               ),
             ),
-            tileColor: controller.selectedId == track.id
-                ? _DarkroomPalette.tungstenTint
-                : _DarkroomPalette.surface,
-            selected: controller.selectedId == track.id,
-            enabled:
-                !controller.switching &&
-                controller.canInteract() &&
-                controller.tracks.length > 1,
-            title: Text(
-              videoTrackLabel(track),
-              style: const TextStyle(
-                color: _DarkroomPalette.textPrimary,
-                fontSize: 13,
-              ),
-            ),
-            subtitle: Text(
-              '视频轨道 ${track.id}${track.codec == null ? '' : ' / ${track.codec}'}',
-              style: const TextStyle(
-                color: _DarkroomPalette.textSecondary,
-                fontSize: 11,
-              ),
-            ),
-            trailing: controller.selectedId == track.id
-                ? const Icon(
-                    Icons.check_rounded,
-                    color: _DarkroomPalette.tungsten,
-                    semanticLabel: '已选择',
-                  )
-                : null,
-            onTap: () => controller.select(track),
           ),
       ],
     );
@@ -991,15 +1067,18 @@ class PlayerSourceQualityPanel extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(
-              '可用片源（${options.length}）',
-              style: const TextStyle(
-                color: _DarkroomPalette.textSecondary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            Expanded(
+              child: Text(
+                '可用片源（${options.length}）',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: _DarkroomPalette.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            const Spacer(),
             if (features.isDiscoveringSources)
               const Text(
                 '后台发现更多片源…',
@@ -1016,7 +1095,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: _DarkroomPalette.surface,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(color: _DarkroomPalette.hairline),
             ),
             child: const Text(
@@ -1053,13 +1132,13 @@ class PlayerSourceQualityPanel extends StatelessWidget {
         color: _DarkroomPalette.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: _DarkroomPalette.hairline),
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
           iconColor: _DarkroomPalette.textSecondary,
           collapsedIconColor: _DarkroomPalette.textSecondary,
           title: Text(
@@ -1073,7 +1152,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
           children: [
             for (final option in options)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 10),
                 child: Row(
                   children: [
                     Expanded(
@@ -1087,6 +1166,7 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                             style: const TextStyle(
                               color: _DarkroomPalette.textSecondary,
                               fontSize: 13,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -1112,10 +1192,13 @@ class PlayerSourceQualityPanel extends StatelessWidget {
                             color: _DarkroomPalette.tungsten,
                           ),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: 11,
                             vertical: 4,
                           ),
                           minimumSize: const Size(0, 32),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
                         onPressed: () => unawaited(
                           features.openCaptchaVerification(context, option.id),
@@ -1181,32 +1264,40 @@ class _StrategyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TvFocusFrame(
-      radius: 8,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: Container(
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected
-                ? _DarkroomPalette.tungstenTint
-                : _DarkroomPalette.surfaceElevated,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? _DarkroomPalette.tungsten
-                  : _DarkroomPalette.hairline,
+      radius: 999,
+      child: Material(
+        color: selected
+            ? _DarkroomPalette.tungstenTint
+            : _DarkroomPalette.surfaceElevated,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 34),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected
+                    ? _DarkroomPalette.tungsten
+                    : _DarkroomPalette.hairline,
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected
-                  ? _DarkroomPalette.tungsten
-                  : _DarkroomPalette.textSecondary,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected
+                      ? _DarkroomPalette.tungsten
+                      : _DarkroomPalette.textSecondary,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ),
@@ -1233,57 +1324,55 @@ class _SourceOptionTile extends StatelessWidget {
     final verifiedBadge = option.verifiedProfile?.uiBadgeText ?? '';
 
     return TvFocusFrame(
-      radius: 10,
+      radius: 14,
       child: Material(
         color: option.isCurrent
             ? _DarkroomPalette.tungstenTint
             : _DarkroomPalette.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(
             color: option.isCurrent
                 ? _DarkroomPalette.tungsten
                 : _DarkroomPalette.hairline,
-            width: option.isCurrent ? 1.2 : 1,
+            width: option.isCurrent ? 1.3 : 1,
           ),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(14),
           onTap: disabled || option.isCurrent ? null : onSelect,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+            padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
             child: Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Flexible(
-                            child: Text(
-                              option.sourceName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: _DarkroomPalette.textPrimary,
-                                fontSize: 14,
-                                fontWeight: option.isCurrent
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
+                          Text(
+                            option.sourceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _DarkroomPalette.textPrimary,
+                              fontSize: 14,
+                              fontWeight: option.isCurrent
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                             ),
                           ),
-                          if (option.isCurrent) ...[
-                            const SizedBox(width: 6),
+                          if (option.isCurrent)
                             const _TagPill(
                               text: '当前',
-                              foreground: _DarkroomPalette.bg,
+                              foreground: _DarkroomPalette.onTungsten,
                               background: _DarkroomPalette.tungsten,
                             ),
-                          ],
-                          if (verifiedBadge.isNotEmpty) ...[
-                            const SizedBox(width: 6),
+                          if (verifiedBadge.isNotEmpty)
                             _TagPill(
                               text: '实测 $verifiedBadge',
                               foreground: _DarkroomPalette.healthy,
@@ -1291,7 +1380,6 @@ class _SourceOptionTile extends StatelessWidget {
                                 alpha: 0.14,
                               ),
                             ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 5),
@@ -1306,6 +1394,7 @@ class _SourceOptionTile extends StatelessWidget {
                               style: const TextStyle(
                                 color: _DarkroomPalette.textSecondary,
                                 fontSize: 11,
+                                fontWeight: FontWeight.w600,
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
@@ -1379,10 +1468,10 @@ class _TagPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(999),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Text(
@@ -1390,7 +1479,7 @@ class _TagPill extends StatelessWidget {
         style: TextStyle(
           color: foreground,
           fontSize: 11,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -1410,35 +1499,40 @@ class _SuperResolutionSegmentButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? _DarkroomPalette.tungstenTint
-          : _DarkroomPalette.surfaceElevated,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? _DarkroomPalette.tungsten
-                  : _DarkroomPalette.hairline,
+    return TvFocusFrame(
+      radius: 999,
+      child: Material(
+        color: selected
+            ? _DarkroomPalette.tungstenTint
+            : _DarkroomPalette.surfaceElevated,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected
+                    ? _DarkroomPalette.tungsten
+                    : _DarkroomPalette.hairline,
+              ),
             ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: selected
-                  ? _DarkroomPalette.tungsten
-                  : _DarkroomPalette.textPrimary,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            alignment: Alignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected
+                      ? _DarkroomPalette.tungsten
+                      : _DarkroomPalette.textPrimary,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ),

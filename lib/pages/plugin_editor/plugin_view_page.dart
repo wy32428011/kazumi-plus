@@ -10,9 +10,9 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/card/rule_card.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/settings/settings_detail_scaffold.dart';
+import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
-import 'package:kazumi/bean/widget/empty_state_widget.dart';
 import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/pages/plugin_editor/plugin_update_actions.dart';
@@ -21,9 +21,11 @@ import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/logging/logger.dart';
-import 'package:kazumi/services/plugin/plugin_import_parser.dart';
+import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
+import 'package:kazumi/services/plugin/plugin_import_parser.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class PluginViewPage extends StatefulWidget {
   const PluginViewPage({super.key, required this.controller});
@@ -211,360 +213,496 @@ class _PluginViewPageState extends State<PluginViewPage> {
     }
   }
 
+  Color _channelColor(String typeName, KazumiThemeTokens tokens) =>
+      switch (typeName) {
+        'anime' => tokens.accent,
+        'tv' => const Color(0xFF38BDF8),
+        'movie' => const Color(0xFFA78BFA),
+        'sports' => tokens.healthy,
+        'shortDrama' => const Color(0xFFF472B6),
+        _ => tokens.textSecondary,
+      };
+
+  List<Widget> _buildHealthTags(Plugin plugin, KazumiThemeTokens tokens) {
+    final repo = SourceHealthRepository.instance;
+    final identityKey = SourceHealthRepository.pluginIdentityKey(plugin);
+    final now = DateTime.now();
+    int? bestTtfb;
+    String? verifiedBadge;
+    var circuitOpen = false;
+
+    for (final raw in plugin.supportedMediaTypes) {
+      final kind = _mediaKinds[raw];
+      if (kind == null) continue;
+      final h = repo.healthFor(identityKey, kind);
+      if (h == null) continue;
+      if (h.isCircuitOpen(now)) circuitOpen = true;
+      if (h.ewmaTtfbMs != null) {
+        final ms = h.ewmaTtfbMs!.round();
+        if (bestTtfb == null || ms < bestTtfb) bestTtfb = ms;
+      }
+      final badge = h.lastVerifiedProfile?.uiBadgeText ?? '';
+      if (badge.isNotEmpty && verifiedBadge == null) {
+        verifiedBadge = badge;
+      }
+    }
+
+    return [
+      if (verifiedBadge != null)
+        RuleTag(
+          label: '实测 $verifiedBadge',
+          background: tokens.accentSoft,
+          foreground: tokens.accent,
+        ),
+      if (bestTtfb != null)
+        RuleTag(
+          label: '${bestTtfb}ms',
+          background: tokens.healthy.withValues(alpha: 0.14),
+          foreground: tokens.healthy,
+        ),
+      if (circuitOpen)
+        RuleTag(
+          label: '冷却中',
+          background: tokens.danger.withValues(alpha: 0.14),
+          foreground: tokens.danger,
+        ),
+    ];
+  }
+
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_selecting,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && _selecting) _leaveSelection();
-    },
-    child: SettingsDetailScaffold(
-      title: Text(_selecting ? '已选择 ${_selected.length} 条' : '规则管理'),
-      leading: _selecting
-          ? IconButton(
-              tooltip: '退出多选',
-              onPressed: _leaveSelection,
-              icon: const Icon(Icons.close_rounded),
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selecting) _leaveSelection();
+      },
+      child: SettingsDetailScaffold(
+        title: Text(_selecting ? '已选择 ${_selected.length} 条' : '规则管理'),
+        leading: _selecting
+            ? IconButton(
+                tooltip: '退出多选',
+                onPressed: _leaveSelection,
+                icon: const Icon(Icons.close_rounded),
+              )
+            : null,
+        actions: [
+          if (_selecting)
+            IconButton(
+              tooltip: '删除所选规则',
+              onPressed: _selected.isEmpty || _deleting
+                  ? null
+                  : () => _delete(Set.of(_selected)),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: _selected.isEmpty ? null : tokens.danger,
+              ),
             )
-          : null,
-      actions: [
-        if (_selecting)
-          IconButton(
-            tooltip: '删除所选规则',
-            onPressed: _selected.isEmpty || _deleting
-                ? null
-                : () => _delete(Set.of(_selected)),
-            icon: const Icon(Icons.delete_outline_rounded),
-          )
-        else
-          IconButton(
-            tooltip: '批量选择',
-            onPressed: () => setState(() => _selecting = true),
-            icon: const Icon(Icons.checklist_rounded),
-          ),
-        const SizedBox(width: 8),
-      ],
-      body: SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
-            child: Observer(
-              builder: (context) {
-                final colors = Theme.of(context).colorScheme;
-                final all = _controller.pluginList.toList();
-                final updates = all
-                    .where(
-                      (p) =>
-                          _controller.pluginUpdateStatus(p) ==
-                          PluginUpdateAvailability.updatable,
-                    )
-                    .length;
-                final query = _search.text.trim().toLowerCase();
-                final matchedChannels = query.isEmpty
-                    ? const <MediaKind>[]
-                    : MediaKind.ruleSupportedValues
-                          .where(
-                            (kind) =>
-                                kind.label == query ||
-                                kind.name == query ||
-                                (query.length >= 2 &&
-                                    kind.label.contains(query)),
-                          )
-                          .toList(growable: false);
-                final visible = all.where((plugin) {
-                  if (_updatesOnly &&
-                      _controller.pluginUpdateStatus(plugin) !=
-                          PluginUpdateAvailability.updatable) {
-                    return false;
-                  }
-                  return plugin.name.toLowerCase().contains(query) ||
-                      plugin.baseUrl.toLowerCase().contains(query) ||
-                      matchedChannels.any(
-                        (channel) =>
-                            plugin.supportedMediaTypes.contains(channel.name),
-                      );
-                }).toList();
-                final canReorder =
-                    query.isEmpty && !_updatesOnly && !_selecting;
-                return ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  buildDefaultDragHandles: false,
-                  proxyDecorator: (child, index, animation) => Material(
-                    elevation: 0,
-                    color: Colors.transparent,
-                    child: child,
-                  ),
-                  onReorderItem: (oldIndex, newIndex) =>
-                      unawaited(_reorder(oldIndex, newIndex)),
-                  header: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      RulePageIntro(
-                        title: '我的规则',
-                        description: '拖动调整搜索顺序，点按规则查看或编辑支持的频道。',
-                        icon: Icons.extension_rounded,
-                        actions: [
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(120, 48),
-                            ),
-                            onPressed: _add,
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('添加规则'),
-                          ),
-                          FilledButton.tonalIcon(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(120, 48),
-                            ),
-                            onPressed: () =>
-                                context.pushNamed('/settings/plugin/shop'),
-                            icon: const Icon(Icons.travel_explore_rounded),
-                            label: const Text('规则仓库'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      // 电视先确认再输入，方向导航经过搜索时不会唤起键盘。
-                      if (PlatformEnvironmentService.isTelevision)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TvSearchBox(
-                                controller: _search,
-                                hint: '搜索名称、站点或频道',
-                                onSubmitted: (_) => setState(() {}),
+          else
+            IconButton(
+              tooltip: '批量选择',
+              onPressed: () => setState(() => _selecting = true),
+              icon: const Icon(Icons.checklist_rounded),
+            ),
+          const SizedBox(width: 8),
+        ],
+        body: SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1000),
+              child: Observer(
+                builder: (context) {
+                  final all = _controller.pluginList.toList();
+                  final updates = all
+                      .where(
+                        (p) =>
+                            _controller.pluginUpdateStatus(p) ==
+                            PluginUpdateAvailability.updatable,
+                      )
+                      .length;
+                  final query = _search.text.trim().toLowerCase();
+                  final matchedChannels = query.isEmpty
+                      ? const <MediaKind>[]
+                      : MediaKind.ruleSupportedValues
+                            .where(
+                              (kind) =>
+                                  kind.label == query ||
+                                  kind.name == query ||
+                                  (query.length >= 2 &&
+                                      kind.label.contains(query)),
+                            )
+                            .toList(growable: false);
+                  final visible = all.where((plugin) {
+                    if (_updatesOnly &&
+                        _controller.pluginUpdateStatus(plugin) !=
+                            PluginUpdateAvailability.updatable) {
+                      return false;
+                    }
+                    return plugin.name.toLowerCase().contains(query) ||
+                        plugin.baseUrl.toLowerCase().contains(query) ||
+                        matchedChannels.any(
+                          (channel) =>
+                              plugin.supportedMediaTypes.contains(channel.name),
+                        );
+                  }).toList();
+                  final canReorder =
+                      query.isEmpty && !_updatesOnly && !_selecting;
+
+                  return ReorderableListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                    buildDefaultDragHandles: false,
+                    proxyDecorator: (child, index, animation) => Material(
+                      elevation: 0,
+                      color: Colors.transparent,
+                      child: child,
+                    ),
+                    onReorderItem: (oldIndex, newIndex) =>
+                        unawaited(_reorder(oldIndex, newIndex)),
+                    header: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        RulePageIntro(
+                          title: '我的规则',
+                          description: '拖动调整搜索顺序，点按规则查看或编辑支持的频道。',
+                          icon: Icons.extension_rounded,
+                          actions: [
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: tokens.accent,
+                                foregroundColor: tokens.onAccent,
+                                minimumSize: const Size(116, 44),
                               ),
+                              onPressed: _add,
+                              icon: const Icon(Icons.add_rounded, size: 19),
+                              label: const Text('添加规则'),
                             ),
-                            if (query.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 8),
-                                child: IconButton(
-                                  tooltip: '清除搜索',
-                                  onPressed: () => setState(_search.clear),
-                                  icon: const Icon(Icons.close_rounded),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(116, 44),
+                                foregroundColor: tokens.textPrimary,
+                                side: BorderSide(color: tokens.hairline),
+                              ),
+                              onPressed: () =>
+                                  context.pushNamed('/settings/plugin/shop'),
+                              icon: Icon(
+                                Icons.travel_explore_rounded,
+                                size: 18,
+                                color: tokens.accent,
+                              ),
+                              label: const Text('规则仓库'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        // 电视先确认再输入，方向导航经过搜索时不会唤起键盘。
+                        if (PlatformEnvironmentService.isTelevision)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TvSearchBox(
+                                  controller: _search,
+                                  hint: '搜索名称、站点或频道',
+                                  onSubmitted: (_) => setState(() {}),
                                 ),
                               ),
-                          ],
-                        )
-                      else
-                        TextField(
-                          controller: _search,
-                          onChanged: (_) => setState(() {}),
-                          decoration: ruleInputDecoration(
-                            context,
-                            hint: '搜索名称、站点或频道',
-                            prefix: const Icon(Icons.search_rounded),
-                            suffix: query.isEmpty
-                                ? null
-                                : IconButton(
+                              if (query.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: IconButton(
                                     tooltip: '清除搜索',
                                     onPressed: () => setState(_search.clear),
                                     icon: const Icon(Icons.close_rounded),
                                   ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          FilterChip(
-                            label: Text('全部 ${all.length}'),
-                            selected: !_updatesOnly,
-                            onSelected: (_) =>
-                                setState(() => _updatesOnly = false),
-                          ),
-                          FilterChip(
-                            label: Text('可更新 $updates'),
-                            selected: _updatesOnly,
-                            onSelected: (value) =>
-                                setState(() => _updatesOnly = value),
-                          ),
-                          TextButton.icon(
-                            onPressed: _updating || _updatingNames.isNotEmpty
-                                ? null
-                                : _updateAll,
-                            icon: _updating
-                                ? const LoadingIndicator(size: 20)
-                                : const Icon(Icons.sync_rounded, size: 20),
-                            label: Text(_updating ? '正在更新' : '更新全部'),
-                          ),
-                          if (_selecting)
-                            TextButton(
-                              onPressed: () => setState(() {
-                                if (visible.every(
-                                  (p) => _selected.contains(p.name),
-                                )) {
-                                  _selected.removeAll(
-                                    visible.map((p) => p.name),
-                                  );
-                                } else {
-                                  _selected.addAll(visible.map((p) => p.name));
-                                }
-                              }),
-                              child: Text(
-                                visible.isNotEmpty &&
-                                        visible.every(
-                                          (p) => _selected.contains(p.name),
-                                        )
-                                    ? '取消全选'
-                                    : '全选当前列表',
+                                ),
+                            ],
+                          )
+                        else
+                          TextField(
+                            controller: _search,
+                            onChanged: (_) => setState(() {}),
+                            decoration: ruleInputDecoration(
+                              context,
+                              hint: '搜索名称、站点或频道',
+                              prefix: Icon(
+                                Icons.search_rounded,
+                                color: tokens.textMuted,
                               ),
+                              suffix: query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: '清除搜索',
+                                      onPressed: () => setState(_search.clear),
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
                             ),
-                        ],
-                      ),
-                      if (_catalogFailed)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            '暂时无法检查更新，已安装的规则仍可使用。',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: colors.onSurfaceVariant),
                           ),
-                        ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                  footer: all.isEmpty
-                      ? const GeneralEmptyState(
-                          icon: Icons.extension_rounded,
-                          title: '还没有安装规则',
-                        )
-                      : visible.isEmpty
-                      ? GeneralEmptyState(
-                          icon: Icons.search_off_rounded,
-                          title: _updatesOnly && query.isEmpty
-                              ? '没有可更新的规则'
-                              : '没有符合条件的规则',
-                          actions: [
-                            StateActionButton.tonal(
-                              onPressed: () => setState(() {
-                                _search.clear();
-                                _updatesOnly = false;
-                              }),
-                              text: '显示全部规则',
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilterChip(
+                              label: Text('全部 ${all.length}'),
+                              selected: !_updatesOnly,
+                              showCheckmark: false,
+                              backgroundColor: tokens.surface1,
+                              selectedColor: tokens.accentSoft,
+                              side: BorderSide(
+                                color: !_updatesOnly
+                                    ? tokens.accent.withValues(alpha: 0.6)
+                                    : tokens.hairline,
+                              ),
+                              labelStyle: TextStyle(
+                                color: !_updatesOnly
+                                    ? tokens.accent
+                                    : tokens.textSecondary,
+                                fontWeight: !_updatesOnly
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _updatesOnly = false),
                             ),
-                          ],
-                        )
-                      : null,
-                  itemCount: visible.length,
-                  itemBuilder: (context, index) {
-                    final plugin = visible[index];
-                    final actualIndex = all.indexOf(plugin);
-                    final updatable =
-                        _controller.pluginUpdateStatus(plugin) ==
-                        PluginUpdateAvailability.updatable;
-                    return RuleCard(
-                      key: ValueKey(plugin.name),
-                      title: plugin.name,
-                      subtitle:
-                          Uri.tryParse(plugin.baseUrl)?.host ?? plugin.baseUrl,
-                      selected: _selected.contains(plugin.name),
-                      onTap: () {
-                        if (_selecting) {
-                          _toggleSelection(plugin.name);
-                        } else {
-                          context.pushNamed(
-                            '/settings/plugin/editor',
-                            arguments: plugin,
-                          );
-                        }
-                      },
-                      onLongPress: () => setState(() {
-                        _selecting = true;
-                        _selected.add(plugin.name);
-                      }),
-                      tags: [
-                        if (!plugin.enabled)
-                          RuleTag(
-                            label: '已停用',
-                            background: colors.surfaceContainerHighest,
-                            foreground: colors.onSurfaceVariant,
-                          ),
-                        if (plugin.catalog != null ||
-                            plugin.supportedMediaTypes.any(
-                              (t) => t != MediaKind.anime.name,
-                            ))
-                          RuleTag(
-                            label: plugin.supportedMediaTypes
-                                .map(
-                                  (type) => _mediaKinds[type]?.label ?? type,
-                                )
-                                .join(' / '),
-                            background: colors.secondaryContainer,
-                            foreground: colors.onSecondaryContainer,
-                          ),
-                        RuleTag(
-                          label: plugin.version,
-                          background: colors.surfaceContainerHighest,
-                          foreground: colors.onSurfaceVariant,
-                        ),
-                        if (updatable)
-                          RuleTag(
-                            label: '可更新',
-                            background: colors.secondaryContainer,
-                            foreground: colors.onSecondaryContainer,
-                          ),
-                        if (_controller.validityTracker.isSearchValid(
-                          plugin.name,
-                        ))
-                          RuleTag(
-                            label: '搜索通过',
-                            background: colors.tertiaryContainer,
-                            foreground: colors.onTertiaryContainer,
-                          ),
-                      ],
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_selecting)
-                            Checkbox(
-                              value: _selected.contains(plugin.name),
-                              semanticLabel: '选择 ${plugin.name}',
-                              onChanged: (_) => _toggleSelection(plugin.name),
-                            )
-                          else if (_updatingNames.contains(plugin.name))
-                            const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: LoadingIndicator(size: 24),
-                            )
-                          else
-                            _menu(plugin, actualIndex),
-                          if (canReorder)
-                            Tooltip(
-                              message: '拖动排序',
-                              child: ReorderableDragStartListener(
-                                index: index,
-                                child: const SizedBox.square(
-                                  dimension: 48,
-                                  child: Icon(Icons.drag_indicator_rounded),
+                            FilterChip(
+                              label: Text('可更新 $updates'),
+                              selected: _updatesOnly,
+                              showCheckmark: false,
+                              backgroundColor: tokens.surface1,
+                              selectedColor: tokens.accentSoft,
+                              side: BorderSide(
+                                color: _updatesOnly
+                                    ? tokens.accent.withValues(alpha: 0.6)
+                                    : tokens.hairline,
+                              ),
+                              labelStyle: TextStyle(
+                                color: _updatesOnly
+                                    ? tokens.accent
+                                    : tokens.textSecondary,
+                                fontWeight: _updatesOnly
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                              onSelected: (value) =>
+                                  setState(() => _updatesOnly = value),
+                            ),
+                            TextButton.icon(
+                              onPressed: _updating || _updatingNames.isNotEmpty
+                                  ? null
+                                  : _updateAll,
+                              icon: _updating
+                                  ? const LoadingIndicator(size: 18)
+                                  : const Icon(Icons.sync_rounded, size: 18),
+                              label: Text(_updating ? '正在更新' : '更新全部'),
+                            ),
+                            if (_selecting)
+                              TextButton(
+                                onPressed: () => setState(() {
+                                  if (visible.every(
+                                    (p) => _selected.contains(p.name),
+                                  )) {
+                                    _selected.removeAll(
+                                      visible.map((p) => p.name),
+                                    );
+                                  } else {
+                                    _selected.addAll(
+                                      visible.map((p) => p.name),
+                                    );
+                                  }
+                                }),
+                                child: Text(
+                                  visible.isNotEmpty &&
+                                          visible.every(
+                                            (p) => _selected.contains(p.name),
+                                          )
+                                      ? '取消全选'
+                                      : '全选当前列表',
                                 ),
                               ),
+                          ],
+                        ),
+                        if (_catalogFailed)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              '暂时无法检查更新，已安装的规则仍可使用。',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: tokens.textMuted),
                             ),
+                          ),
+                        const SizedBox(height: 10),
+                      ],
+                    ),
+                    footer: all.isEmpty
+                        ? const GeneralEmptyState(
+                            icon: Icons.extension_rounded,
+                            title: '还没有安装规则',
+                          )
+                        : visible.isEmpty
+                        ? GeneralEmptyState(
+                            icon: Icons.search_off_rounded,
+                            title: _updatesOnly && query.isEmpty
+                                ? '没有可更新的规则'
+                                : '没有符合条件的规则',
+                            actions: [
+                              StateActionButton.tonal(
+                                onPressed: () => setState(() {
+                                  _search.clear();
+                                  _updatesOnly = false;
+                                }),
+                                text: '显示全部规则',
+                              ),
+                            ],
+                          )
+                        : null,
+                    itemCount: visible.length,
+                    itemBuilder: (context, index) {
+                      final plugin = visible[index];
+                      final actualIndex = all.indexOf(plugin);
+                      final updatable =
+                          _controller.pluginUpdateStatus(plugin) ==
+                          PluginUpdateAvailability.updatable;
+
+                      return RuleCard(
+                        key: ValueKey(plugin.name),
+                        title: plugin.name,
+                        subtitle:
+                            Uri.tryParse(plugin.baseUrl)?.host ??
+                            plugin.baseUrl,
+                        selected: _selected.contains(plugin.name),
+                        onTap: () {
+                          if (_selecting) {
+                            _toggleSelection(plugin.name);
+                          } else {
+                            context.pushNamed(
+                              '/settings/plugin/editor',
+                              arguments: plugin,
+                            );
+                          }
+                        },
+                        onLongPress: () => setState(() {
+                          _selecting = true;
+                          _selected.add(plugin.name);
+                        }),
+                        tags: [
+                          if (!plugin.enabled)
+                            RuleTag(
+                              label: '已停用',
+                              background: tokens.surface3,
+                              foreground: tokens.textMuted,
+                            ),
+                          for (final type in plugin.supportedMediaTypes)
+                            Builder(
+                              builder: (context) {
+                                final tint = _channelColor(type, tokens);
+                                return RuleTag(
+                                  label: _mediaKinds[type]?.label ?? type,
+                                  background: tint.withValues(alpha: 0.14),
+                                  foreground: tint,
+                                );
+                              },
+                            ),
+                          RuleTag(
+                            label: 'v${plugin.version}',
+                            background: tokens.surface2,
+                            foreground: tokens.textSecondary,
+                          ),
+                          if (updatable)
+                            RuleTag(
+                              label: '可更新',
+                              background: tokens.warning.withValues(
+                                alpha: 0.15,
+                              ),
+                              foreground: tokens.warning,
+                            ),
+                          if (_controller.validityTracker.isSearchValid(
+                            plugin.name,
+                          ))
+                            RuleTag(
+                              label: '搜索通过',
+                              background: tokens.healthy.withValues(
+                                alpha: 0.15,
+                              ),
+                              foreground: tokens.healthy,
+                            ),
+                          ..._buildHealthTags(plugin, tokens),
                         ],
-                      ),
-                    );
-                  },
-                );
-              },
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_selecting)
+                              Checkbox(
+                                value: _selected.contains(plugin.name),
+                                semanticLabel: '选择 ${plugin.name}',
+                                onChanged: (_) => _toggleSelection(plugin.name),
+                              )
+                            else if (_updatingNames.contains(plugin.name))
+                              const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: LoadingIndicator(size: 22),
+                              )
+                            else ...[
+                              IconButton(
+                                tooltip: '测试 ${plugin.name}',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => context.pushNamed(
+                                  '/settings/plugin/test',
+                                  arguments: plugin,
+                                ),
+                                icon: Icon(
+                                  Icons.science_outlined,
+                                  size: 19,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                              _menu(plugin, actualIndex),
+                            ],
+                            if (canReorder)
+                              Tooltip(
+                                message: '拖动排序',
+                                child: ReorderableDragStartListener(
+                                  index: index,
+                                  child: SizedBox.square(
+                                    dimension: 40,
+                                    child: Icon(
+                                      Icons.drag_indicator_rounded,
+                                      size: 20,
+                                      color: tokens.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _menu(Plugin plugin, int index) => KazumiMenuButton(
     style: MenuStyle(
       shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
-      padding: const WidgetStatePropertyAll(EdgeInsets.all(8)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
     ),
     builder: (context, toggle) => IconButton(
       tooltip: '${plugin.name} 的更多操作',
+      visualDensity: VisualDensity.compact,
       onPressed: toggle,
       icon: const Icon(Icons.more_horiz_rounded),
     ),

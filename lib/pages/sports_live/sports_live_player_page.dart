@@ -25,6 +25,7 @@ import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/sports_live/sports_live_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
@@ -34,7 +35,7 @@ import 'package:window_manager/window_manager.dart';
 
 enum _SportsLiveFocusPhase { player, loading, error }
 
-/// 体育赛事直播统一播放页：共用 `PlayerItem` 与线路抽屉，支持侧栏换台与并发竞速线路切换。
+/// 体育赛事直播统一播放页：共用 `PlayerItem` 与线路抽屉，支持侧栏记分牌摘要与并发竞速线路切换。
 class SportsLivePlayerPage extends StatefulWidget {
   const SportsLivePlayerPage({super.key, required this.args});
 
@@ -233,11 +234,13 @@ class _SportsLivePlayerPageState extends State<SportsLivePlayerPage>
     listenable: _session,
     builder: (context, _) => Observer(
       builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
         final fullscreen =
             PlatformEnvironmentService.isTelevision || _session.isFullscreen;
         final channelPanel = _SportsLiveSwitchPanel(
           session: _session,
           sourceService: _sourceService,
+          matchContext: widget.args.matchContext,
           onSelectChannel: (episode) => unawaited(_changeChannel(episode)),
         );
         final sourcePanel = PlayerSourceQualityPanel(
@@ -247,7 +250,7 @@ class _SportsLivePlayerPageState extends State<SportsLivePlayerPage>
           embedded: true,
         );
         final panel = ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
+          color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -338,9 +341,10 @@ class _SportsLivePlayerPageState extends State<SportsLivePlayerPage>
   }
 
   Widget _statusOverlay(VideoPlayerLayout layout) {
+    final tokens = KazumiThemeTokens.dark;
     final current = _session.currentChannel;
     final overlay = ColoredBox(
-      color: Colors.black,
+      color: const Color(0xF2080A0F),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -382,24 +386,51 @@ class _SportsLivePlayerPageState extends State<SportsLivePlayerPage>
                             label: const Text('切换线路'),
                           ),
                         PlayerProxyQuickActionButton(
-                          videoUrl:
-                              _session.controls.videoUrl.isNotEmpty
-                                  ? _session.controls.videoUrl
-                                  : _session.src,
+                          videoUrl: _session.controls.videoUrl.isNotEmpty
+                              ? _session.controls.videoUrl
+                              : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
                         ),
                       ],
                     ),
                   ] else ...[
-                    LoadingIndicator(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '正在测速优选 ${current?.name ?? '直播信号'} · ${_session.currentSourceLabel}',
-                      style: const TextStyle(color: Colors.white),
-                      textAlign: TextAlign.center,
+                    LoadingIndicator(color: tokens.accent),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface2,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.bolt_rounded,
+                            size: 16,
+                            color: tokens.accent,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '正在测速优选 ${current?.name ?? '直播信号'} · ${_session.currentSourceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -458,10 +489,12 @@ class _SportsLiveSwitchPanel extends StatelessWidget {
     required this.session,
     required this.sourceService,
     required this.onSelectChannel,
+    this.matchContext,
   });
 
   final SportsLivePlaybackSession session;
   final SportsLiveSourceService sourceService;
+  final SportsMatchItem? matchContext;
   final void Function(int episodeOneBased) onSelectChannel;
 
   @override
@@ -469,92 +502,182 @@ class _SportsLiveSwitchPanel extends StatelessWidget {
     final tokens = KazumiThemeTokens.of(context);
     final roads = session.roadList;
     if (roads.isEmpty || roads.first.data.isEmpty) {
-      return const Center(child: Text('暂无可用体育信号'));
+      return Center(
+        child: Text(
+          '暂无可用体育信号',
+          style: TextStyle(color: tokens.textSecondary),
+        ),
+      );
     }
     final road = roads.first;
     final selected = session.selectedEpisode;
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      itemCount: road.data.length,
-      itemBuilder: (context, index) {
-        final channelId = road.data[index];
-        final entry = sourceService.entryById(channelId);
-        final channel = entry?.channel;
-        final isPlaying = selected.episode == index + 1;
-        final prog = channel != null
-            ? sourceService.epgService?.currentProgram(channel)
-            : null;
-        final subtitle = prog != null && prog.title.isNotEmpty
-            ? '正在播出：${prog.title}'
-            : '${entry?.roleTag ?? '体育信号'} · ${channel?.lines.length ?? 1} 条线路';
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: isPlaying ? tokens.accentSoft : tokens.surface1,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(
-                color: isPlaying
-                    ? tokens.accent.withValues(alpha: 0.7)
-                    : tokens.hairline,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (matchContext != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.surface2, tokens.surface1],
+              ),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: tokens.accent.withValues(alpha: 0.45),
               ),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              dense: true,
-              leading: Container(
-                width: 40,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tokens.surface2,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: tokens.hairline),
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: (channel?.logoUrl.isNotEmpty == true)
-                    ? NetworkImgLayer(
-                        src: channel!.logoUrl,
-                        width: 40,
-                        height: 28,
-                        fit: BoxFit.contain,
-                        borderRadius: BorderRadius.zero,
-                      )
-                    : Icon(
-                        Icons.sports_rounded,
-                        size: 16,
-                        color: tokens.accent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
                       ),
-              ),
-              title: Text(
-                road.identifier[index],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: isPlaying ? FontWeight.w700 : FontWeight.w500,
-                  color: isPlaying ? tokens.accent : tokens.textPrimary,
+                      decoration: BoxDecoration(
+                        color: tokens.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        matchContext!.leagueName,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.accent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        matchContext!.statusDetail.isNotEmpty
+                            ? matchContext!.statusDetail
+                            : matchContext!.status.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              subtitle: Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-              ),
-              trailing: isPlaying
-                  ? Icon(
-                      Icons.graphic_eq_rounded,
-                      size: 18,
-                      color: tokens.accent,
-                    )
-                  : null,
-              onTap: () => onSelectChannel(index + 1),
+                const SizedBox(height: 5),
+                Text(
+                  matchContext!.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-      },
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            itemCount: road.data.length,
+            itemBuilder: (context, index) {
+              final channelId = road.data[index];
+              final entry = sourceService.entryById(channelId);
+              final channel = entry?.channel;
+              final isPlaying = selected.episode == index + 1;
+              final prog = channel != null
+                  ? sourceService.epgService?.currentProgram(channel)
+                  : null;
+              final subtitle = prog != null && prog.title.isNotEmpty
+                  ? '正在播出：${prog.title}'
+                  : '${entry?.roleTag ?? '体育信号'} · ${channel?.lines.length ?? 1} 条线路';
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: TvFocusFrame(
+                  radius: 12,
+                  child: Material(
+                    color: isPlaying ? tokens.accentSoft : tokens.surface1,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: isPlaying
+                            ? tokens.accent.withValues(alpha: 0.75)
+                            : tokens.hairline,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      dense: true,
+                      leading: Container(
+                        width: 42,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: tokens.surface2,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(color: tokens.hairline),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        alignment: Alignment.center,
+                        child: (channel?.logoUrl.isNotEmpty == true)
+                            ? NetworkImgLayer(
+                                src: channel!.logoUrl,
+                                width: 40,
+                                height: 26,
+                                fit: BoxFit.contain,
+                                borderRadius: BorderRadius.zero,
+                              )
+                            : Icon(
+                                entry?.isEventStream == true
+                                    ? Icons.bolt_rounded
+                                    : Icons.sports_rounded,
+                                size: 16,
+                                color: tokens.accent,
+                              ),
+                      ),
+                      title: Text(
+                        road.identifier[index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: isPlaying
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: isPlaying ? tokens.accent : tokens.textPrimary,
+                        ),
+                      ),
+                      subtitle: Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      trailing: isPlaying
+                          ? Icon(
+                              Icons.graphic_eq_rounded,
+                              size: 18,
+                              color: tokens.accent,
+                            )
+                          : null,
+                      onTap: () => onSelectChannel(index + 1),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

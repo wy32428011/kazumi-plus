@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:material_new_shapes/material_new_shapes.dart';
 
 class LoadingIndicator extends StatefulWidget {
@@ -60,6 +61,7 @@ class _LoadingIndicatorState extends State<LoadingIndicator>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Semantics(
       label: widget.semanticsLabel,
       child: RepaintBoundary(
@@ -69,7 +71,7 @@ class _LoadingIndicatorState extends State<LoadingIndicator>
             painter: _LoadingShapePainter(
               animation: _controller,
               morphs: _morphs,
-              color: widget.color ?? Theme.of(context).colorScheme.primary,
+              color: widget.color ?? tokens.accent,
             ),
           ),
         ),

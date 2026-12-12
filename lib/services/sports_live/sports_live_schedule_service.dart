@@ -153,6 +153,7 @@ class SportsLiveScheduleService extends ChangeNotifier {
   }
 
   Future<void> ensureLoaded({bool force = false}) async {
+    await _repository.tryEnsureInitialized();
     if (!_cacheLoaded) {
       loadFromCache();
     }
@@ -161,8 +162,16 @@ class SportsLiveScheduleService extends ChangeNotifier {
     }
   }
 
+  void trimMemory() {
+    if (_loading || (_matches.isEmpty && !_cacheLoaded)) return;
+    _matches = const [];
+    _cacheLoaded = false;
+    notifyListeners();
+  }
+
   Future<void> refreshAll({DateTime? now}) {
     return _flight.run(() async {
+      await _repository.tryEnsureInitialized();
       _loading = true;
       _lastError = null;
       notifyListeners();

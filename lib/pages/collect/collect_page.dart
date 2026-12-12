@@ -7,21 +7,23 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/appbar/sys_app_bar.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
-import 'package:kazumi/bean/widget/state_presentation.dart';
+import 'package:kazumi/bean/widget/kazumi_menu.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/modules/bangumi/sync_priority.dart';
 import 'package:kazumi/modules/collect/collect_layout.dart';
 import 'package:kazumi/modules/collect/collect_module.dart';
-import 'package:kazumi/modules/media/media_models.dart';
-import 'package:kazumi/pages/media/media_widgets.dart';
-import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/modules/collect/collect_sync_plan.dart';
 import 'package:kazumi/modules/collect/collect_type.dart';
+import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/pages/collect/collect_controller.dart';
 import 'package:kazumi/pages/collect/collect_library_view.dart';
 import 'package:kazumi/pages/collect/collect_sync_dialog.dart';
+import 'package:kazumi/pages/media/media_widgets.dart';
+import 'package:kazumi/services/media/source_media_library.dart';
+import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class CollectPage extends StatefulWidget {
   const CollectPage({super.key, required this.controller});
@@ -39,6 +41,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
   late CollectLayout _layout;
   final _sourceLibrary = SourceMediaLibrary.instance;
   final Set<String> _pendingSourceIds = {};
+  final _mixedSearchController = TextEditingController();
   MediaKind? _kind;
   CollectType? _status;
   String _query = '';
@@ -63,11 +66,16 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
   @override
   void initState() {
     super.initState();
-    // Read once; page switches never change the saved default.
     _layout = CollectLayout.fromValue(
       GStorage.getSetting(SettingsKeys.defaultCollectLayout),
     );
     collectController.loadCollectibles();
+  }
+
+  @override
+  void dispose() {
+    _mixedSearchController.dispose();
+    super.dispose();
   }
 
   void _changeLayout(CollectLayout layout) {
@@ -117,27 +125,89 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final syncingDisabled = _syncDialogOpen || _pendingIds.isNotEmpty;
+
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: SysAppBar(
         needTopOffset: false,
-        toolbarHeight: 72,
-        title: Text(
-          '片单',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        toolbarHeight: 68,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 4,
+              height: 18,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                '片单',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+          ],
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 12),
             child: Tooltip(
               message: '同步动漫收藏；影视片单保存在本机',
-              child: StateActionButton.tonal(
-                text: '同步动漫',
-                onPressed: _syncDialogOpen || _pendingIds.isNotEmpty
-                    ? null
-                    : _sync,
-                icon: Icons.sync_rounded,
+              child: TvFocusFrame(
+                radius: 999,
+                child: Material(
+                  color: syncingDisabled ? tokens.surface1 : tokens.accentSoft,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: syncingDisabled
+                          ? tokens.hairline
+                          : tokens.accent.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: syncingDisabled ? null : _sync,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.sync_rounded,
+                            size: 17,
+                            color: syncingDisabled
+                                ? tokens.textMuted
+                                : tokens.accent,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '同步动漫',
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: syncingDisabled
+                                      ? tokens.textMuted
+                                      : tokens.accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -147,6 +217,7 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
         top: false,
         bottom: false,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             MediaKindFilter(
               selected: _kind,
@@ -203,140 +274,531 @@ class _CollectPageState extends State<CollectPage> with KazumiDialogOwner {
     }
   }
 
+  Color _statusAccent(CollectType type, KazumiThemeTokens tokens) =>
+      switch (type) {
+        CollectType.watching => tokens.accent,
+        CollectType.planToWatch => const Color(0xFF38BDF8),
+        CollectType.watched => tokens.healthy,
+        CollectType.onHold => tokens.warning,
+        CollectType.abandoned => tokens.danger,
+        CollectType.none => tokens.textMuted,
+      };
+
   Widget _mixedLibrary() {
-    // 跨频道按最近收藏时间排序，影视按 plus_work_links_v1 无损折叠展示；动漫记录仍调用原控制器。
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
     final query = _query.trim().toLowerCase();
     final animeEntries = collectController.collectibles.toList();
     final foldedSources = _sourceLibrary.foldedCollections(kind: _kind);
-    final entries = <(DateTime, Object)>[
+
+    final matchedWithoutStatus = <(int, DateTime, Object)>[
       if (_kind == null)
         for (final entry in animeEntries)
-          if ((_status == null || entry.type == _status!.value) &&
-              ('${entry.bangumiItem.nameCn} ${entry.bangumiItem.name}'
-                  .toLowerCase()
-                  .contains(query)))
-            (entry.time, entry),
+          if ('${entry.bangumiItem.nameCn} ${entry.bangumiItem.name}'
+              .toLowerCase()
+              .contains(query))
+            (entry.type, entry.time, entry),
       for (final folded in foldedSources)
-        if ((_status == null || folded.primary.status == _status!.value) &&
-            ('${folded.primary.media.title} ${folded.primary.media.sourceName}'
-                .toLowerCase()
-                .contains(query)))
-          (folded.primary.updatedAt, folded),
+        if ('${folded.primary.media.title} ${folded.primary.media.sourceName}'
+            .toLowerCase()
+            .contains(query))
+          (folded.primary.status, folded.primary.updatedAt, folded),
+    ];
+
+    int countForStatus(CollectType? status) {
+      if (status == null) return matchedWithoutStatus.length;
+      return matchedWithoutStatus
+          .where((item) => item.$1 == status.value)
+          .length;
+    }
+
+    final entries = [
+      for (final item in matchedWithoutStatus)
+        if (_status == null || item.$1 == _status!.value) (item.$2, item.$3),
     ]..sort((a, b) => b.$1.compareTo(a.$1));
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: const InputDecoration(
-                    hintText: '搜索片单',
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 16),
-              DropdownButton<CollectType>(
-                value: _status,
-                hint: const Text('全部状态'),
-                items: [
-                  const DropdownMenuItem<CollectType>(
-                    value: null,
-                    child: Text('全部状态'),
-                  ),
-                  for (final status in CollectType.values.where(
-                    (status) => status.isCollected,
-                  ))
-                    DropdownMenuItem(value: status, child: Text(status.label)),
+
+    final statuses = <CollectType?>[
+      null,
+      for (final s in CollectType.values)
+        if (s.isCollected) s,
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 600;
+        final maxWidth = constraints.maxWidth.clamp(0.0, 1360.0);
+        final inset =
+            (constraints.maxWidth - maxWidth) / 2 + (compact ? 16.0 : 28.0);
+        final availWidth = constraints.maxWidth - inset * 2;
+        final columns = availWidth >= 820 ? 2 : 1;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.fromLTRB(inset, 2, inset, 8),
+              child: Row(
+                children: [
+                  for (final s in statuses)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _MixedStatusPill(
+                        label: s?.label ?? '全部状态',
+                        count: countForStatus(s),
+                        selected: _status == s,
+                        accentColor: s == null
+                            ? tokens.accent
+                            : _statusAccent(s, tokens),
+                        onTap: () => setState(() => _status = s),
+                      ),
+                    ),
                 ],
-                onChanged: (value) => setState(() => _status = value),
               ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: entries.isEmpty
-              ? const MediaMessage(message: '片单中暂无符合条件的作品。')
-              : ListView.builder(
-                  key: PageStorageKey(
-                    'mixed-collection-${_kind?.name ?? 'all'}',
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, 2, inset, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: PlatformEnvironmentService.isTelevision
+                        ? TvSearchBox(
+                            controller: _mixedSearchController,
+                            hint: '搜索片单',
+                            onSubmitted: (value) =>
+                                setState(() => _query = value),
+                          )
+                        : TextField(
+                            controller: _mixedSearchController,
+                            onChanged: (value) =>
+                                setState(() => _query = value),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '搜索片单',
+                              hintStyle: TextStyle(color: tokens.textMuted),
+                              isDense: true,
+                              filled: true,
+                              fillColor: tokens.surface1,
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                                color: tokens.textMuted,
+                              ),
+                              suffixIcon: _query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: '清除搜索',
+                                      onPressed: () {
+                                        _mixedSearchController.clear();
+                                        setState(() => _query = '');
+                                      },
+                                      icon: Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 11,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(color: tokens.hairline),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                  color: tokens.accent,
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
-                  padding: const EdgeInsets.only(bottom: 24),
-                  itemCount: entries.length,
-                  itemBuilder: (context, index) {
-                    final entry = entries[index].$2;
-                    if (entry is FoldedSourceCollection) {
-                      final primary = entry.primary;
-                      return SourceMediaTile(
-                        key: ValueKey(primary.media.ref.key),
-                        media: primary.media,
-                        foldedSourceCount: entry.sourceCount,
-                        subtitle: CollectType.fromValue(primary.status).label,
-                        trailing: PopupMenuButton<CollectType>(
-                          tooltip: '修改片单状态',
-                          enabled: !_pendingSourceIds.contains(
-                            primary.media.ref.key,
-                          ),
-                          onSelected: (status) =>
-                              _changeSourceStatus(entry, status),
-                          itemBuilder: (_) => _statusMenu(),
-                        ),
-                      );
-                    }
-                    final anime = entry as CollectedBangumi;
-                    final item = anime.bangumiItem;
-                    return Card(
-                      key: ValueKey('bangumi-${item.id}'),
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
+                  if (!compact) ...[
+                    const SizedBox(width: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
                       ),
-                      child: TvFocusFrame(
-                        radius: 16,
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.all(12),
-                          leading: NetworkImgLayer(
-                            src: item.images['large'],
-                            width: 46,
-                            height: 68,
-                          ),
-                          title: Text(
-                            item.nameCn.isEmpty ? item.name : item.nameCn,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '动漫 · ${CollectType.fromValue(anime.type).label}',
-                          ),
-                          onTap: () =>
-                              context.pushNamed('/info/', arguments: item),
-                          trailing: PopupMenuButton<CollectType>(
-                            tooltip: '修改片单状态',
-                            enabled:
-                                !_syncDialogOpen &&
-                                !_pendingIds.contains(item.id),
-                            onSelected: (status) => _changeType(item, status),
-                            itemBuilder: (_) => _statusMenu(),
-                          ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface1,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Text(
+                        '共 ${entries.length} 部',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: tokens.textSecondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    );
-                  },
-                ),
-        ),
-      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: entries.isEmpty
+                  ? const MediaMessage(message: '片单中暂无符合条件的作品。')
+                  : ListView.builder(
+                      key: PageStorageKey(
+                        'mixed-collection-${_kind?.name ?? 'all'}',
+                      ),
+                      padding: EdgeInsets.fromLTRB(inset, 2, inset, 28),
+                      itemCount: (entries.length + columns - 1) ~/ columns,
+                      itemBuilder: (context, row) {
+                        final first = row * columns;
+                        if (columns == 1) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _buildMixedCard(entries[first].$2),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: _buildMixedCard(entries[first].$2),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: first + 1 < entries.length
+                                      ? _buildMixedCard(entries[first + 1].$2)
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  List<PopupMenuEntry<CollectType>> _statusMenu() => [
-    for (final status in CollectType.values)
-      PopupMenuItem(
-        value: status,
-        child: Text(status == CollectType.none ? '移出片单' : status.label),
+  Widget _buildMixedCard(Object entry) {
+    final tokens = KazumiThemeTokens.of(context);
+    if (entry is FoldedSourceCollection) {
+      final primary = entry.primary;
+      final statusType = CollectType.fromValue(primary.status);
+      final busy = _pendingSourceIds.contains(primary.media.ref.key);
+      return _MixedCollectionTile(
+        key: ValueKey(primary.media.ref.key),
+        title: primary.media.title,
+        coverUrl: primary.media.posterUrl,
+        kindLabel: primary.media.ref.kind.label,
+        sourceName: primary.media.sourceName,
+        foldedSourceCount: entry.sourceCount,
+        status: statusType,
+        statusColor: _statusAccent(statusType, tokens),
+        enabled: !busy,
+        removeLabel: '移出片单',
+        onTap: () => context.pushNamed('/media/detail', arguments: primary.media),
+        onChangeStatus: (status) => _changeSourceStatus(entry, status),
+      );
+    }
+
+    final anime = entry as CollectedBangumi;
+    final item = anime.bangumiItem;
+    final statusType = CollectType.fromValue(anime.type);
+    final busy = _syncDialogOpen || _pendingIds.contains(item.id);
+    return _MixedCollectionTile(
+      key: ValueKey('bangumi-${item.id}'),
+      title: item.nameCn.isEmpty ? item.name : item.nameCn,
+      coverUrl: item.images['large'] ?? item.images['common'] ?? '',
+      kindLabel: '动漫',
+      sourceName: item.airDate.length >= 4 ? '${item.airDate.substring(0, 4)} 年' : '',
+      foldedSourceCount: 1,
+      status: statusType,
+      statusColor: _statusAccent(statusType, tokens),
+      enabled: !busy,
+      removeLabel: '移出片单',
+      onTap: () => context.pushNamed('/info/', arguments: item),
+      onChangeStatus: (status) => _changeType(item, status),
+    );
+  }
+}
+
+class _MixedStatusPill extends StatelessWidget {
+  const _MixedStatusPill({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return TvFocusFrame(
+      radius: 999,
+      child: Material(
+        color: selected
+            ? accentColor.withValues(alpha: 0.16)
+            : tokens.surface1,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: selected
+                ? accentColor.withValues(alpha: 0.65)
+                : tokens.hairline,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? accentColor : tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? accentColor
+                        : tokens.textMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-  ];
+    );
+  }
+}
+
+class _MixedCollectionTile extends StatelessWidget {
+  const _MixedCollectionTile({
+    super.key,
+    required this.title,
+    required this.coverUrl,
+    required this.kindLabel,
+    required this.sourceName,
+    required this.foldedSourceCount,
+    required this.status,
+    required this.statusColor,
+    required this.enabled,
+    required this.removeLabel,
+    required this.onTap,
+    required this.onChangeStatus,
+  });
+
+  final String title;
+  final String coverUrl;
+  final String kindLabel;
+  final String sourceName;
+  final int foldedSourceCount;
+  final CollectType status;
+  final Color statusColor;
+  final bool enabled;
+  final String removeLabel;
+  final VoidCallback onTap;
+  final ValueChanged<CollectType> onChangeStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    return TvFocusFrame(
+      radius: 14,
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.surface1,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: tokens.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(11),
+              child: Row(
+                children: [
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: coverUrl.isEmpty
+                            ? Container(
+                                width: 58,
+                                height: 84,
+                                color: tokens.surface2,
+                                child: Icon(
+                                  Icons.movie_outlined,
+                                  color: tokens.textMuted,
+                                ),
+                              )
+                            : NetworkImgLayer(
+                                src: coverUrl,
+                                width: 58,
+                                height: 84,
+                              ),
+                      ),
+                      if (foldedSourceCount > 1)
+                        Positioned(
+                          left: 4,
+                          bottom: 4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xD90B0C0E),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: tokens.accent.withValues(alpha: 0.45),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Text(
+                              '$foldedSourceCount 源',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: KazumiThemeTokens.tungstenGold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.surface2,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: tokens.hairline),
+                              ),
+                              child: Text(
+                                kindLabel,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: tokens.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusColor.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                status.label,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: statusColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (sourceName.isNotEmpty)
+                              Text(
+                                sourceName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  KazumiMenuButton(
+                    enabled: enabled,
+                    menuChildren: [
+                      for (final item in CollectType.values)
+                        KazumiMenuItem(
+                          selected: item == status,
+                          destructive: item == CollectType.none,
+                          onPressed: !enabled || item == status
+                              ? null
+                              : () => onChangeStatus(item),
+                          label: item == CollectType.none
+                              ? removeLabel
+                              : item.label,
+                        ),
+                    ],
+                    builder: (context, toggle) => IconButton(
+                      tooltip: '修改片单状态',
+                      onPressed: enabled ? toggle : null,
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

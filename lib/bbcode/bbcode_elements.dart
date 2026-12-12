@@ -1,44 +1,15 @@
-// 记录进入 tag 时 list 所在位置
-class BBCodeTag {
-  int? bold;
-  int? italic;
-  int? underline;
-  int? strikeThrough;
-  int? masked;
-  int? quoted;
-  int? code;
-  int? size;
-  int? color;
-  int? link;
-  int? img;
-
-  void clear() {
-    bold = null;
-    italic = null;
-    underline = null;
-    strikeThrough = null;
-    masked = null;
-    quoted = null;
-    code = null;
-    size = null;
-    color = null;
-    link = null;
-    img = null;
-  }
-}
-
 class BBCodeText {
   String text;
 
-  bool bold = false;
-  bool italic = false;
-  bool underline = false;
-  bool strikeThrough = false;
-  bool masked = false;
-  bool quoted = false;
-  bool code = false;
+  bool bold;
+  bool italic;
+  bool underline;
+  bool strikeThrough;
+  bool masked;
+  bool quoted;
+  bool code;
 
-  int size = 14;
+  int size;
   String? color;
   String? link;
 
@@ -58,27 +29,25 @@ class BBCodeText {
 }
 
 class BBCodeBgm {
-  int id;
+  final int id;
 
-  BBCodeBgm({required this.id});
+  const BBCodeBgm({required this.id});
 }
 
 class BBCodeMusume {
-  int id;
+  final int id;
 
-  BBCodeMusume({required this.id});
+  const BBCodeMusume({required this.id});
 }
 
 class BBCodeSticker {
-  int id;
+  final int id;
 
-  BBCodeSticker({required this.id});
+  const BBCodeSticker({required this.id});
 }
 
 class BBCodeImg {
-  String imageUrl;
+  final String imageUrl;
 
-  BBCodeImg({required this.imageUrl});
+  const BBCodeImg({required this.imageUrl});
 }
-
-BBCodeTag bbCodeTag = BBCodeTag();

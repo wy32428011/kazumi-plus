@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class RulePageIntro extends StatelessWidget {
   const RulePageIntro({
@@ -17,34 +18,77 @@ class RulePageIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: tokens.accent.withValues(alpha: isDark ? 0.30 : 0.22),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(
+              tokens.accent.withValues(alpha: isDark ? 0.14 : 0.09),
+              tokens.surface2,
+            ),
+            tokens.surface1,
+          ],
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Text(title,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.onPrimaryContainer)),
-            ),
-            const SizedBox(width: 16),
-            Icon(icon, size: 32, color: colors.onPrimaryContainer),
-          ]),
-          const SizedBox(height: 8),
-          Text(description,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(color: colors.onPrimaryContainer)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: tokens.accent.withValues(alpha: 0.42),
+                  ),
+                ),
+                child: Icon(icon, size: 23, color: tokens.accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      description,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
           if (actions.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Wrap(spacing: 8, runSpacing: 8, children: actions),
+            const SizedBox(height: 16),
+            Wrap(spacing: 10, runSpacing: 8, children: actions),
           ],
         ],
       ),
@@ -69,32 +113,56 @@ class RuleSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = KazumiThemeTokens.of(context);
+
     return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(28),
+      color: tokens.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: tokens.hairline),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              if (icon != null) ...[
-                Icon(icon, color: theme.colorScheme.primary),
-                const SizedBox(width: 12),
+            Row(
+              children: [
+                if (icon != null) ...[
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(icon, size: 17, color: tokens.accent),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ],
-              Expanded(
-                  child: Text(title,
-                      style: theme.textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w600))),
-            ]),
+            ),
             if (description != null) ...[
               const SizedBox(height: 6),
-              Text(description!,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              Text(
+                description!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                  height: 1.4,
+                ),
+              ),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             child,
           ],
         ),
@@ -103,23 +171,43 @@ class RuleSection extends StatelessWidget {
   }
 }
 
-InputDecoration ruleInputDecoration(BuildContext context,
-    {String? label, String? hint, Widget? prefix, Widget? suffix}) {
-  final colors = Theme.of(context).colorScheme;
+InputDecoration ruleInputDecoration(
+  BuildContext context, {
+  String? label,
+  String? hint,
+  Widget? prefix,
+  Widget? suffix,
+}) {
+  final tokens = KazumiThemeTokens.of(context);
   return InputDecoration(
     labelText: label,
     hintText: hint,
+    hintStyle: TextStyle(color: tokens.textMuted),
     prefixIcon: prefix,
     suffixIcon: suffix,
+    isDense: true,
     filled: true,
-    fillColor: colors.surfaceContainerHighest,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+    fillColor: tokens.surface2,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
     border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: tokens.hairline),
+    ),
     enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: tokens.hairline),
+    ),
     focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: colors.primary, width: 2)),
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: tokens.accent, width: 1.5),
+    ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: tokens.danger),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: tokens.danger, width: 1.5),
+    ),
   );
 }

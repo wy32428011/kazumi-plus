@@ -4,6 +4,7 @@ import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/request/core/network_exception.dart';
 import 'package:kazumi/services/plugin/api_rule_strategy.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 /// 每个来源各自维护分页，重复页与连续空页不会无限触发自动请求。
 class MediaResultState {
@@ -158,25 +159,60 @@ class MediaFailureNotice extends StatelessWidget {
   final VoidCallback? onVerify;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(failure.message, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            if (failure.captcha && onVerify != null)
-              FilledButton.tonal(
-                onPressed: onVerify,
-                child: const Text('人工验证并重试'),
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          decoration: BoxDecoration(
+            color: tokens.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: failure.captcha
+                  ? tokens.warning.withValues(alpha: 0.45)
+                  : tokens.hairline,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                failure.captcha
+                    ? Icons.verified_user_outlined
+                    : Icons.error_outline_rounded,
+                size: 28,
+                color: failure.captcha ? tokens.warning : tokens.accent,
               ),
-            TextButton(onPressed: onRetry, child: const Text('重试原操作')),
-          ],
+              const SizedBox(height: 10),
+              Text(
+                failure.message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: tokens.textSecondary, height: 1.45),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (failure.captcha && onVerify != null)
+                    FilledButton.tonal(
+                      onPressed: onVerify,
+                      child: const Text('人工验证并重试'),
+                    ),
+                  OutlinedButton(
+                    onPressed: onRetry,
+                    child: const Text('重试原操作'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

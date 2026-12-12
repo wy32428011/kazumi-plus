@@ -333,7 +333,7 @@ class _DesktopWindowFrameState extends State<DesktopWindowFrame>
   }
 }
 
-/// 「银盐放映室」风格桌面自定义标题栏，右上角集成最小化、最大化/还原与关闭按钮。
+/// 「曜石流光（Obsidian Cinema v2）」桌面自定义标题栏，右上角集成最小化、最大化/还原与关闭按钮。
 class DesktopWindowTitleBar extends StatelessWidget {
   const DesktopWindowTitleBar({
     super.key,
@@ -360,6 +360,9 @@ class DesktopWindowTitleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final topColor = isFocused
+        ? Color.lerp(tokens.surface1, tokens.surface2, isDark ? 0.35 : 0.25)!
+        : tokens.surface1;
 
     return ExcludeFocus(
       child: Material(
@@ -367,7 +370,14 @@ class DesktopWindowTitleBar extends StatelessWidget {
         child: Container(
           height: kDesktopWindowTitleBarHeight,
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: tokens.hairline, width: 1)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [topColor, tokens.surface1],
+            ),
+            border: Border(
+              bottom: BorderSide(color: tokens.hairline, width: 1),
+            ),
           ),
           child: Row(
             children: [
@@ -383,20 +393,37 @@ class DesktopWindowTitleBar extends StatelessWidget {
                   child: SizedBox(
                     height: double.infinity,
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 12, right: 8),
+                      padding: const EdgeInsets.only(left: 14, right: 8),
                       child: Row(
                         children: [
                           Container(
-                            width: 7,
-                            height: 7,
+                            width: 14,
+                            height: 14,
                             decoration: BoxDecoration(
-                              color: isFocused
-                                  ? tokens.accent
-                                  : tokens.accent.withValues(alpha: 0.45),
                               shape: BoxShape.circle,
+                              color: isFocused
+                                  ? tokens.accentSoft
+                                  : tokens.surface2,
+                              border: Border.all(
+                                color: isFocused
+                                    ? tokens.accentBorder
+                                    : tokens.hairline,
+                                width: 1,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 5.5,
+                              height: 5.5,
+                              decoration: BoxDecoration(
+                                color: isFocused
+                                    ? tokens.accent
+                                    : tokens.accent.withValues(alpha: 0.42),
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 9),
                           Flexible(
                             child: Text(
                               title,
@@ -404,10 +431,10 @@ class DesktopWindowTitleBar extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.2,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.35,
                                 color: isFocused
-                                    ? tokens.textSecondary
+                                    ? tokens.textPrimary.withValues(alpha: 0.90)
                                     : tokens.textMuted,
                               ),
                             ),
@@ -483,8 +510,8 @@ class _WindowCaptionButton extends StatefulWidget {
 }
 
 class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
-  static const Color _closeHoverBg = Color(0xFFC42B1C);
-  static const Color _closePressedBg = Color(0xFFB22719);
+  static const Color _closeHoverBg = Color(0xFFD13428);
+  static const Color _closePressedBg = Color(0xFFB52A20);
 
   bool _hovered = false;
   bool _pressed = false;
@@ -497,26 +524,26 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
     }
     if (_pressed) {
       return widget.isDark
-          ? Colors.white.withValues(alpha: 0.05)
-          : Colors.black.withValues(alpha: 0.04);
+          ? Colors.white.withValues(alpha: 0.06)
+          : Colors.black.withValues(alpha: 0.05);
     }
     if (_hovered) {
       return widget.isDark
-          ? Colors.white.withValues(alpha: 0.08)
-          : Colors.black.withValues(alpha: 0.06);
+          ? Colors.white.withValues(alpha: 0.10)
+          : Colors.black.withValues(alpha: 0.07);
     }
     return Colors.transparent;
   }
 
   Color get _iconColor {
     if (widget.isClose && (_hovered || _pressed)) {
-      return _pressed ? Colors.white.withValues(alpha: 0.88) : Colors.white;
+      return _pressed ? Colors.white.withValues(alpha: 0.90) : Colors.white;
     }
     if (_hovered || _pressed) {
       return widget.tokens.textPrimary;
     }
     return widget.isFocused
-        ? widget.tokens.textPrimary.withValues(alpha: 0.88)
+        ? widget.tokens.textSecondary
         : widget.tokens.textMuted;
   }
 
@@ -544,7 +571,7 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
             onTapCancel: () => setState(() => _pressed = false),
             onTap: widget.onPressed,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 90),
+              duration: const Duration(milliseconds: 100),
               width: kDesktopWindowCaptionButtonWidth,
               height: double.infinity,
               color: _backgroundColor,
@@ -575,7 +602,7 @@ class _CaptionIconPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
+      ..strokeWidth = 1.15
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
@@ -588,7 +615,7 @@ class _CaptionIconPainter extends CustomPainter {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(0.5, 0.5, size.width - 1.0, size.height - 1.0),
-            const Radius.circular(1.2),
+            const Radius.circular(1.4),
           ),
           paint,
         );
@@ -600,7 +627,7 @@ class _CaptionIconPainter extends CustomPainter {
           size.height - 3.0,
         );
         canvas.drawRRect(
-          RRect.fromRectAndRadius(frontRect, const Radius.circular(1.0)),
+          RRect.fromRectAndRadius(frontRect, const Radius.circular(1.2)),
           paint,
         );
         final backPath = Path()
@@ -619,7 +646,7 @@ class _CaptionIconPainter extends CustomPainter {
           ..lineTo(size.width - 2.5, size.height - 2.5);
         canvas.drawPath(backPath, paint);
       case _CaptionButtonKind.close:
-        paint.strokeWidth = 1.15;
+        paint.strokeWidth = 1.2;
         canvas.drawLine(
           const Offset(0.8, 0.8),
           Offset(size.width - 0.8, size.height - 0.8),

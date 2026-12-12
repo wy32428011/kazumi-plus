@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:kazumi/modules/live/live_models.dart';
+import 'package:kazumi/services/storage/disk_payload_cache.dart';
 import 'package:kazumi/utils/async_serial_queue.dart';
 
 /// 直播频道独立持久化存储（不写入点播四表或动漫 WebDAV 目录）。
@@ -80,8 +81,11 @@ class LiveRepository extends ChangeNotifier {
   final Box<String>? _injectedStateBox;
   late Box<String> _sourcesBox;
   late Box<String> _stateBox;
+  DiskPayloadCache? _sourcesPayloads;
+  DiskPayloadCache? _statePayloads;
 
   bool _initialized = false;
+  Future<void>? _initFuture;
   final _writes = AsyncSerialQueue();
 
   List<LiveSubscription> _subscriptions = [];
@@ -100,16 +104,59 @@ class LiveRepository extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
 
+  Future<void> ensureInitialized() => init();
+
+  Future<bool> tryEnsureInitialized() async {
+    if (_initialized) return true;
+    try {
+      await ensureInitialized();
+      return _initialized;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> init({bool forceReinit = false}) async {
     if (_initialized && !forceReinit) return;
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      if (!forceReinit) {
+        await inFlight;
+        return;
+      }
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+    late final Future<void> future;
+    future = _performInit().whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+    _initFuture = future;
+    await future;
+  }
 
+  Future<void> _performInit() async {
     _sourcesBox =
         _injectedSourcesBox ?? await _openRecoverableBox(sourcesBoxName);
     _stateBox = _injectedStateBox ?? await _openRecoverableBox(stateBoxName);
+    _sourcesPayloads = DiskPayloadCache.forBox(
+      _sourcesBox,
+      namespace: 'live_sources',
+    );
+    _statePayloads = DiskPayloadCache.forBox(
+      _stateBox,
+      namespace: 'live_state',
+    );
+    await _sourcesPayloads!.evacuateLegacyPayloads(prefixes: [_cachePrefix]);
+    await _statePayloads!.evacuateLegacyPayloads(prefixes: [_epgCachePrefix]);
 
     _loadSubscriptionsAndSeed();
     _loadState();
     _initialized = true;
+    notifyListeners();
   }
 
   static Future<Box<String>> _openRecoverableBox(String name) async {
@@ -244,27 +291,36 @@ class LiveRepository extends ChangeNotifier {
 
   String? pinnedLineUrl(String channelId) => _pinnedLines[channelId];
 
-  String? cachedPlaylistText(String subscriptionId) =>
-      _sourcesBox.get('$_cachePrefix$subscriptionId');
+  String? cachedPlaylistText(String subscriptionId) {
+    if (!_initialized) return null;
+    return _sourcesPayloads?.readSync('$_cachePrefix$subscriptionId');
+  }
 
-  String? cachedEpgJson(String dateKey) =>
-      _stateBox.get('$_epgCachePrefix$dateKey');
+  String? cachedEpgJson(String dateKey) {
+    if (!_initialized) return null;
+    return _statePayloads?.readSync('$_epgCachePrefix$dateKey');
+  }
 
   Future<void> saveEpgCache(String dateKey, String jsonPayload) =>
       _writes.run(() async {
-        // 只保留最近 2 天的 EPG 缓存，避免体积膨胀。
-        final obsolete = _stateBox.keys
-            .whereType<String>()
-            .where((k) => k.startsWith(_epgCachePrefix) && k != '$_epgCachePrefix$dateKey')
-            .toList(growable: false);
-        for (final key in obsolete) {
-          await _stateBox.delete(key);
-        }
-        await _stateBox.put('$_epgCachePrefix$dateKey', jsonPayload);
+        if (!await tryEnsureInitialized()) return;
+        // 只保留最近当日的 EPG 按需磁盘缓存，避免体积膨胀且不常驻内存。
+        final targetKey = '$_epgCachePrefix$dateKey';
+        await _statePayloads!.deleteByPrefix(
+          _epgCachePrefix,
+          keepKeys: {targetKey},
+        );
+        await _statePayloads!.write(targetKey, jsonPayload);
       });
 
   Future<void> savePlaylistCache(String subscriptionId, String rawContent) =>
-      _writes.run(() => _sourcesBox.put('$_cachePrefix$subscriptionId', rawContent));
+      _writes.run(() async {
+        if (!await tryEnsureInitialized()) return;
+        await _sourcesPayloads!.write(
+          '$_cachePrefix$subscriptionId',
+          rawContent,
+        );
+      });
 
   Future<void> _persistSubscriptions() async {
     await _sourcesBox.put(
@@ -273,33 +329,44 @@ class LiveRepository extends ChangeNotifier {
     );
   }
 
-  Future<void> upsertSubscription(LiveSubscription subscription) =>
-      _writes.run(() async {
-        final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
-        if (idx >= 0) {
-          _subscriptions[idx] = subscription;
-        } else {
-          _subscriptions.add(subscription);
-        }
-        _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
-        await _persistSubscriptions();
-        notifyListeners();
-      });
-
-  Future<void> setSubscriptionEnabled(String id, bool enabled) async {
-    final idx = _subscriptions.indexWhere((s) => s.id == id);
-    if (idx < 0) return;
-    await upsertSubscription(_subscriptions[idx].copyWith(enabled: enabled));
+  Future<void> _upsertSubscriptionUnlocked(
+    LiveSubscription subscription,
+  ) async {
+    await ensureInitialized();
+    final idx = _subscriptions.indexWhere((s) => s.id == subscription.id);
+    if (idx >= 0) {
+      _subscriptions[idx] = subscription;
+    } else {
+      _subscriptions.add(subscription);
+    }
+    _subscriptions.sort((a, b) => a.priority.compareTo(b.priority));
+    await _persistSubscriptions();
+    notifyListeners();
   }
 
+  Future<void> upsertSubscription(LiveSubscription subscription) =>
+      _writes.run(() => _upsertSubscriptionUnlocked(subscription));
+
+  Future<void> setSubscriptionEnabled(String id, bool enabled) =>
+      _writes.run(() async {
+        await ensureInitialized();
+        final idx = _subscriptions.indexWhere((s) => s.id == id);
+        if (idx < 0) return;
+        await _upsertSubscriptionUnlocked(
+          _subscriptions[idx].copyWith(enabled: enabled),
+        );
+      });
+
   Future<void> removeSubscription(String id) => _writes.run(() async {
+    await ensureInitialized();
     _subscriptions.removeWhere((s) => s.id == id);
-    await _sourcesBox.delete('$_cachePrefix$id');
+    await _sourcesPayloads!.delete('$_cachePrefix$id');
     await _persistSubscriptions();
     notifyListeners();
   });
 
   Future<void> toggleFavorite(String channelId) => _writes.run(() async {
+    await ensureInitialized();
     if (!_favorites.add(channelId)) {
       _favorites.remove(channelId);
     }
@@ -308,6 +375,7 @@ class LiveRepository extends ChangeNotifier {
   });
 
   Future<void> recordRecentChannel(String channelId) => _writes.run(() async {
+    await ensureInitialized();
     _recents.remove(channelId);
     _recents.insert(0, channelId);
     if (_recents.length > maxRecentChannels) {
@@ -319,6 +387,7 @@ class LiveRepository extends ChangeNotifier {
 
   Future<void> setPinnedLineUrl(String channelId, String? url) =>
       _writes.run(() async {
+        await ensureInitialized();
         if (url == null || url.isEmpty) {
           _pinnedLines.remove(channelId);
         } else {
@@ -329,18 +398,21 @@ class LiveRepository extends ChangeNotifier {
       });
 
   Future<void> setEpgEnabled(bool enabled) => _writes.run(() async {
+    await ensureInitialized();
     _epgEnabled = enabled;
     await _stateBox.put(_epgEnabledKey, enabled ? 'true' : 'false');
     notifyListeners();
   });
 
   Future<void> setCustomEpgUrl(String url) => _writes.run(() async {
+    await ensureInitialized();
     _customEpgUrl = url.trim();
     await _stateBox.put(_customEpgUrlKey, _customEpgUrl);
     notifyListeners();
   });
 
   Future<void> setHideIpv6WhenUnavailable(bool value) => _writes.run(() async {
+    await ensureInitialized();
     _hideIpv6WhenUnavailable = value;
     await _stateBox.put(_hideIpv6Key, value ? 'true' : 'false');
     notifyListeners();

@@ -8,33 +8,28 @@ import 'package:path_provider/path_provider.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/download/download_directory_service.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:kazumi/services/memory/app_memory_governor.dart';
 import 'package:kazumi/services/network/metered_network_service.dart';
 import 'package:kazumi/services/network/ech_http_licenses.dart';
 import 'package:kazumi/services/network/proxy_manager.dart';
 import 'package:kazumi/services/network/system_proxy_service.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:kazumi/pages/error/storage_error_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:kazumi/utils/device.dart';
 import 'package:kazumi/services/platform/desktop_window_config.dart';
-import 'package:kazumi/services/platform/webview_feature_service.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/navigation.dart';
-import 'package:kazumi/services/f1/f1_repository.dart';
-import 'package:kazumi/services/live/live_repository.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
-import 'package:kazumi/services/short_drama/short_drama_repository.dart';
-import 'package:kazumi/services/sports_live/sports_live_repository.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerEchHttpLicenses();
-  MediaKit.ensureInitialized();
   await PlatformEnvironmentService.initialize();
+  AppMemoryGovernor.instance.configureForPlatform();
   if (Platform.isAndroid || Platform.isIOS) {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(
@@ -46,16 +41,14 @@ void main() async {
     );
   }
 
-  if (Platform.isAndroid) {
-    await WebViewFeatureService.initialize();
-  }
-
   try {
     final hivePath = '${(await getApplicationSupportDirectory()).path}/hive';
     await Hive.initFlutter(hivePath);
     await GStorage.init();
-    await SourceMediaLibrary.instance.init();
-    await SourceHealthRepository.instance.init();
+    await Future.wait([
+      SourceMediaLibrary.instance.init(),
+      SourceHealthRepository.instance.init(),
+    ]);
   } catch (e) {
     debugPrint('Storage initialization failed: $e');
 
@@ -90,27 +83,16 @@ void main() async {
     );
     return;
   }
-  try {
-    await LiveRepository.instance.init();
-  } catch (e) {
-    debugPrint('LiveRepository initialization failed: $e');
+  // 直播、F1、赛事直播与红果短剧四大独立频道存储已改为进入对应频道时按需懒加载，
+  // 避免冷启动阶段串行打开全部 Hive 文件与唤醒非首屏组件。
+  if (Platform.isWindows) {
+    SystemProxyService.init();
   }
-  try {
-    await F1Repository.instance.init();
-  } catch (e) {
-    debugPrint('F1Repository initialization failed: $e');
-  }
-  try {
-    await SportsLiveRepository.instance.init();
-  } catch (e) {
-    debugPrint('SportsLiveRepository initialization failed: $e');
-  }
-  try {
-    await ShortDramaRepository.instance.init();
-  } catch (e) {
-    debugPrint('ShortDramaRepository initialization failed: $e');
-  }
-  await DownloadDirectoryService().restoreAccess();
+  await Future.wait([
+    DownloadDirectoryService().restoreAccess(),
+    MeteredNetworkService.refresh(),
+    ProxyManager.applyProxyAsync(),
+  ]);
   final showWindowButton = DesktopWindowConfig.showWindowButton;
   if (isDesktop()) {
     await windowManager.ensureInitialized();
@@ -132,11 +114,6 @@ void main() async {
       await windowManager.focus();
     });
   }
-  if (Platform.isWindows) {
-    SystemProxyService.init();
-  }
-  await MeteredNetworkService.refresh();
-  await ProxyManager.applyProxyAsync();
   runApp(
     ModularApp(
       module: appModule,

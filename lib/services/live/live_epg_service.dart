@@ -38,6 +38,14 @@ class LiveEpgService extends ChangeNotifier {
   String get loadedDateKey => _loadedDateKey;
   int get indexedChannelCount => _programsByKey.length;
 
+  /// 释放内存中的当日全量 EPG 节目树；磁盘缓存保留，按需快速重装。
+  void trimMemory() {
+    if (_loading || _programsByKey.isEmpty) return;
+    _programsByKey = const {};
+    _loadedDateKey = '';
+    notifyListeners();
+  }
+
   static String dateKeyFor(DateTime time) {
     final y = time.year.toString().padLeft(4, '0');
     final m = time.month.toString().padLeft(2, '0');
@@ -56,6 +64,7 @@ class LiveEpgService extends ChangeNotifier {
     List<String> extraUrls = const [],
     DateTime? now,
   }) async {
+    await _repository.tryEnsureInitialized();
     if (!_repository.epgEnabled) {
       return;
     }
@@ -92,6 +101,9 @@ class LiveEpgService extends ChangeNotifier {
     }
 
     await _loadFlight.run(() async {
+      if (!force && _loadedDateKey == todayKey && _programsByKey.isNotEmpty) {
+        return;
+      }
       _loading = true;
       _lastError = null;
       notifyListeners();

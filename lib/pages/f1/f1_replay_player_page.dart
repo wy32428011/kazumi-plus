@@ -25,6 +25,7 @@ import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/television/tv_playback_controls.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 import 'package:kazumi/utils/device.dart';
@@ -231,6 +232,7 @@ class _F1ReplayPlayerPageState extends State<F1ReplayPlayerPage>
     listenable: _session,
     builder: (context, _) => Observer(
       builder: (context) {
+        final tokens = KazumiThemeTokens.of(context);
         final fullscreen =
             PlatformEnvironmentService.isTelevision || _session.isFullscreen;
         final playlistPanel = _F1ReplayListPanel(
@@ -247,7 +249,7 @@ class _F1ReplayPlayerPageState extends State<F1ReplayPlayerPage>
           embedded: true,
         );
         final panel = ColoredBox(
-          color: Theme.of(context).colorScheme.surface,
+          color: tokens.canvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -338,9 +340,10 @@ class _F1ReplayPlayerPageState extends State<F1ReplayPlayerPage>
   }
 
   Widget _statusOverlay(VideoPlayerLayout layout) {
+    final tokens = KazumiThemeTokens.dark;
     final item = _session.currentItem;
     final overlay = ColoredBox(
-      color: Colors.black,
+      color: const Color(0xF2080A0F),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -382,24 +385,51 @@ class _F1ReplayPlayerPageState extends State<F1ReplayPlayerPage>
                             label: const Text('切换线路'),
                           ),
                         PlayerProxyQuickActionButton(
-                          videoUrl:
-                              _session.controls.videoUrl.isNotEmpty
-                                  ? _session.controls.videoUrl
-                                  : _session.src,
+                          videoUrl: _session.controls.videoUrl.isNotEmpty
+                              ? _session.controls.videoUrl
+                              : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
                         ),
                       ],
                     ),
                   ] else ...[
-                    LoadingIndicator(
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '正在解析并缓冲 ${item.title} · ${_session.currentSourceLabel}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white),
+                    LoadingIndicator(color: tokens.accent),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.surface2,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.play_circle_outline_rounded,
+                            size: 16,
+                            color: tokens.accent,
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              '正在解析并缓冲 ${item.title} · ${_session.currentSourceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -476,83 +506,86 @@ class _F1ReplayListPanel extends StatelessWidget {
         final isPlaying = selected.episode == index + 1;
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: isPlaying ? tokens.accentSoft : tokens.surface1,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(
-                color: isPlaying
-                    ? tokens.accent.withValues(alpha: 0.7)
-                    : tokens.hairline,
+          child: TvFocusFrame(
+            radius: 12,
+            child: Material(
+              color: isPlaying ? tokens.accentSoft : tokens.surface1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isPlaying
+                      ? tokens.accent.withValues(alpha: 0.75)
+                      : tokens.hairline,
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => onSelect(index + 1),
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: SizedBox(
-                        width: 84,
-                        height: 48,
-                        child: item.coverUrl.isNotEmpty
-                            ? NetworkImgLayer(
-                                src: item.coverUrl,
-                                width: 84,
-                                height: 48,
-                                borderRadius: BorderRadius.zero,
-                              )
-                            : ColoredBox(
-                                color: tokens.surface2,
-                                child: Icon(
-                                  Icons.sports_motorsports_rounded,
-                                  color: tokens.accent,
-                                  size: 20,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onSelect(index + 1),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 86,
+                          height: 48,
+                          child: item.coverUrl.isNotEmpty
+                              ? NetworkImgLayer(
+                                  src: item.coverUrl,
+                                  width: 86,
+                                  height: 48,
+                                  borderRadius: BorderRadius.zero,
+                                )
+                              : ColoredBox(
+                                  color: tokens.surface2,
+                                  child: Icon(
+                                    Icons.sports_motorsports_rounded,
+                                    color: tokens.accent,
+                                    size: 20,
+                                  ),
                                 ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: isPlaying
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: isPlaying
+                                    ? tokens.accent
+                                    : tokens.textPrimary,
                               ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: isPlaying
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isPlaying
-                                  ? tokens.accent
-                                  : tokens.textPrimary,
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            [
-                              item.sessionType.label,
-                              if (item.formattedDuration.isNotEmpty)
-                                item.formattedDuration,
-                              item.source.label,
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: tokens.textSecondary,
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                item.sessionType.label,
+                                if (item.formattedDuration.isNotEmpty)
+                                  item.formattedDuration,
+                                item.source.label,
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

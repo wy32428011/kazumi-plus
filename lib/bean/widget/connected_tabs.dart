@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
-// Material 3 connected-button small tokens.
-
-const double _connectedGroupHeight = 40;
-const double _connectedGroupGap = 2;
-const double _connectedInnerCorner = 8;
-const double _connectedPressedInnerCorner = 4;
+const double _connectedGroupHeight = 42;
+const double _connectedTrackInset = 3;
+const double _connectedGroupGap = 3;
 
 class ConnectedTabs extends StatelessWidget {
   const ConnectedTabs({
@@ -16,20 +14,25 @@ class ConnectedTabs extends StatelessWidget {
   });
 
   final List<String> labels;
-
   final TabController? controller;
-
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final tabController = controller ?? DefaultTabController.of(context);
     assert(labels.isNotEmpty && labels.length == tabController.length);
+    final tokens = KazumiThemeTokens.of(context);
 
     return Padding(
       padding: padding,
-      child: SizedBox(
+      child: Container(
         height: _connectedGroupHeight,
+        padding: const EdgeInsets.all(_connectedTrackInset),
+        decoration: BoxDecoration(
+          color: tokens.surface1,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tokens.hairline, width: 1),
+        ),
         child: AnimatedBuilder(
           animation: tabController.animation!,
           builder: (context, _) {
@@ -42,8 +45,7 @@ class ConnectedTabs extends StatelessWidget {
                     child: _ConnectedSegment(
                       label: labels[index],
                       selection: (1 - (position - index).abs()).clamp(0.0, 1.0),
-                      isLeading: index == 0,
-                      isTrailing: index == labels.length - 1,
+                      tokens: tokens,
                       onTap: () => tabController.animateTo(index),
                     ),
                   ),
@@ -61,15 +63,13 @@ class _ConnectedSegment extends StatefulWidget {
   const _ConnectedSegment({
     required this.label,
     required this.selection,
-    required this.isLeading,
-    required this.isTrailing,
+    required this.tokens,
     required this.onTap,
   });
 
   final String label;
   final double selection;
-  final bool isLeading;
-  final bool isTrailing;
+  final KazumiThemeTokens tokens;
   final VoidCallback onTap;
 
   @override
@@ -77,60 +77,65 @@ class _ConnectedSegment extends StatefulWidget {
 }
 
 class _ConnectedSegmentState extends State<_ConnectedSegment> {
-  bool _pressed = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final tokens = widget.tokens;
     final selection = widget.selection;
-    const outerCorner = _connectedGroupHeight / 2;
-    const outerRadius = Radius.circular(outerCorner);
+    final bgColor = Color.lerp(
+      _hovered ? tokens.surface2 : Colors.transparent,
+      tokens.accentSoft,
+      selection,
+    )!;
+    final borderColor = Color.lerp(
+      Colors.transparent,
+      tokens.accentBorder,
+      selection,
+    )!;
+    final textColor = Color.lerp(
+      _hovered ? tokens.textPrimary : tokens.textSecondary,
+      tokens.accent,
+      selection,
+    )!;
 
     return Semantics(
       button: true,
       inMutuallyExclusiveGroup: true,
       selected: selection > 0.5,
-      // Selection already follows the tab animation; tween only the press.
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: _pressed ? 1 : 0),
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        builder: (context, press, child) {
-          var inner = _connectedInnerCorner +
-              (outerCorner - _connectedInnerCorner) * selection;
-          inner +=
-              (_connectedPressedInnerCorner - inner) * press * (1 - selection);
-          final animated = Radius.circular(inner);
-          return Material(
-            color: Color.lerp(
-              colorScheme.surfaceContainer,
-              colorScheme.secondaryContainer,
-              selection,
-            ),
-            borderRadius: BorderRadiusDirectional.only(
-              topStart: widget.isLeading ? outerRadius : animated,
-              bottomStart: widget.isLeading ? outerRadius : animated,
-              topEnd: widget.isTrailing ? outerRadius : animated,
-              bottomEnd: widget.isTrailing ? outerRadius : animated,
-            ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(999),
             clipBehavior: Clip.antiAlias,
-            child: child,
-          );
-        },
-        child: InkWell(
-          onTap: widget.onTap,
-          onHighlightChanged: (value) => setState(() => _pressed = value),
-          child: Center(
-            child: Text(
-              widget.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: Color.lerp(
-                  colorScheme.onSurfaceVariant,
-                  colorScheme.onSecondaryContainer,
-                  selection,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: widget.onTap,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: textColor,
+                      fontWeight: selection > 0.5
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      letterSpacing: 0.15,
+                    ),
+                  ),
                 ),
               ),
             ),

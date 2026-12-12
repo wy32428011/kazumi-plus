@@ -6,6 +6,7 @@ import 'package:kazumi/modules/media/media_models.dart';
 import 'package:kazumi/pages/plugin_editor/rule_management_widgets.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/services/media/rule_media_catalog_service.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 /// 编辑器预览直接走正式来源接口，避免预览通过而实际频道使用另一套实现。
 class CatalogRulePreview extends StatefulWidget {
@@ -119,65 +120,115 @@ class _CatalogRulePreviewState extends State<CatalogRulePreview> {
   }
 
   @override
-  Widget build(BuildContext context) => RuleSection(
-    title: '影视资料预览',
-    description: '检查分类、分页、详情和播放列表；填写关键词则预览搜索结果。',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final kind in _provider.supportedKinds)
-              ChoiceChip(
-                label: Text(kind.label),
-                selected: kind == _kind,
-                onSelected: _busy
-                    ? null
-                    : (_) => setState(() {
-                        _kind = kind;
-                        _hasMore = false;
-                        _page = 1;
-                        _report = '';
-                      }),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _keyword,
-          enabled: !_busy,
-          decoration: const InputDecoration(labelText: '搜索关键词（留空浏览默认分类）'),
-          onChanged: (_) => setState(() => _hasMore = false),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: _busy ? _cancel : () => _preview(),
-              icon: Icon(_busy ? Icons.stop : Icons.preview_outlined),
-              label: Text(_busy ? '取消预览' : '预览第一页'),
+  Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
+    return RuleSection(
+      title: '影视资料预览',
+      description: '检查分类、分页、详情和播放列表；填写关键词则预览搜索结果。',
+      icon: Icons.preview_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final kind in _provider.supportedKinds)
+                ChoiceChip(
+                  label: Text(kind.label),
+                  selected: kind == _kind,
+                  showCheckmark: false,
+                  backgroundColor: tokens.surface2,
+                  selectedColor: tokens.accentSoft,
+                  side: BorderSide(
+                    color: kind == _kind
+                        ? tokens.accent.withValues(alpha: 0.6)
+                        : tokens.hairline,
+                  ),
+                  labelStyle: TextStyle(
+                    color: kind == _kind ? tokens.accent : tokens.textSecondary,
+                    fontWeight: kind == _kind
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                          _kind = kind;
+                          _hasMore = false;
+                          _page = 1;
+                          _report = '';
+                        }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _keyword,
+            enabled: !_busy,
+            decoration: ruleInputDecoration(
+              context,
+              label: '搜索关键词（留空浏览默认分类）',
             ),
-            if (_hasMore)
-              OutlinedButton(
-                onPressed: _busy ? null : () => _preview(page: _page + 1),
-                child: const Text('预览下一页'),
+            onChanged: (_) => setState(() => _hasMore = false),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _busy ? tokens.danger : tokens.accent,
+                  foregroundColor: _busy ? Colors.white : tokens.onAccent,
+                ),
+                onPressed: _busy ? _cancel : () => _preview(),
+                icon: Icon(
+                  _busy ? Icons.stop_rounded : Icons.preview_outlined,
+                  size: 18,
+                ),
+                label: Text(_busy ? '取消预览' : '预览第一页'),
               ),
-          ],
-        ),
-        if (_busy)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: LinearProgressIndicator(),
+              if (_hasMore)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: tokens.hairline),
+                  ),
+                  onPressed: _busy ? null : () => _preview(page: _page + 1),
+                  child: const Text('预览下一页'),
+                ),
+            ],
           ),
-        if (_report.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: SelectableText(_report),
-          ),
-      ],
-    ),
-  );
+          if (_busy)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(
+                minHeight: 3,
+                color: tokens.accent,
+                backgroundColor: tokens.surface2,
+              ),
+            ),
+          if (_report.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(top: 14),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: tokens.surface2,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: tokens.hairline),
+              ),
+              child: SelectableText(
+                _report,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.45,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

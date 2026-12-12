@@ -7,6 +7,8 @@ import 'package:kazumi/pages/menu/route_visibility.dart';
 import 'package:kazumi/pages/my/my_controller.dart';
 import 'package:kazumi/pages/my/my_space_view.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
+import 'package:kazumi/services/storage/storage.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class MyPage extends StatefulWidget {
   const MyPage({super.key, required this.controller});
@@ -51,6 +53,20 @@ class _MyPageState extends State<MyPage> {
     }
   }
 
+  String _readSyncStatusLabel() {
+    try {
+      final webDav = GStorage.getSetting(SettingsKeys.webDavEnable) == true;
+      final bangumi =
+          GStorage.getSetting(SettingsKeys.bangumiSyncEnable) == true;
+      if (webDav && bangumi) return 'WebDAV + Bangumi 已启用';
+      if (webDav) return 'WebDAV 云同步已启用';
+      if (bangumi) return 'Bangumi 追番同步已启用';
+    } catch (_) {
+      // 测试或未初始化存储时降级为本地状态提示
+    }
+    return '本机独立媒体库';
+  }
+
   void _open(MyDestination destination) =>
       context.pushNamed(switch (destination) {
         MyDestination.theme => '/settings/theme',
@@ -67,19 +83,40 @@ class _MyPageState extends State<MyPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: SysAppBar(
-        toolbarHeight: 72,
-        title: Text(
-          '我的',
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        toolbarHeight: 68,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 4,
+              height: 18,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                '我的',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+          ],
         ),
         needTopOffset: false,
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 12),
             child: MySettingsButton(
               onTap: () => context.pushNamed('/settings/'),
             ),
@@ -95,6 +132,9 @@ class _MyPageState extends State<MyPage> {
           builder: (context, _) => Observer(
             builder: (context) => MySpaceView(
               stats: widget.controller.watchStats,
+              syncStatusLabel: _readSyncStatusLabel(),
+              sourceCollectionCount:
+                  SourceMediaLibrary.instance.foldedCollections().length,
               sourceHistories: [
                 for (final folded
                     in SourceMediaLibrary.instance.foldedHistories())

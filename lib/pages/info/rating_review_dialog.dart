@@ -8,6 +8,7 @@ import 'package:kazumi/bean/widget/state_presentation.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
 import 'package:kazumi/modules/bangumi/bangumi_review.dart';
 import 'package:kazumi/services/logging/logger.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class RatingReviewDialog extends StatefulWidget {
   const RatingReviewDialog({
@@ -243,7 +244,7 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final fullscreen = media.size.width < 600 || media.size.height < 600;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final horizontalPadding = media.size.width < 360 ? 16.0 : 24.0;
     final content = SafeArea(
       child: SizedBox.expand(
@@ -257,7 +258,11 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
-                    horizontalPadding, 8, horizontalPadding, 24),
+                  horizontalPadding,
+                  8,
+                  horizontalPadding,
+                  24,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -265,11 +270,14 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
                       _buildSubmitError(),
                       const SizedBox(height: 20),
                     ],
-                    Text(_displayName,
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(
+                      _displayName,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
                     const SizedBox(height: 20),
                     _buildComment(),
                     const SizedBox(height: 20),
@@ -301,15 +309,21 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
           autofocus: true,
           child: fullscreen
               ? Dialog.fullscreen(
-                  backgroundColor: colors.surface, child: content)
+                  backgroundColor: tokens.canvas,
+                  child: content,
+                )
               : Dialog(
-                  constraints:
-                      const BoxConstraints(maxWidth: 640, maxHeight: 800),
+                  constraints: const BoxConstraints(
+                    maxWidth: 640,
+                    maxHeight: 800,
+                  ),
                   insetPadding: const EdgeInsets.all(24),
-                  backgroundColor: colors.surfaceContainerHigh,
+                  backgroundColor: tokens.surface1,
                   surfaceTintColor: Colors.transparent,
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28)),
+                    borderRadius: BorderRadius.circular(24),
+                    side: BorderSide(color: tokens.hairline),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: content,
                 ),
@@ -335,7 +349,7 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
       );
 
   Widget _buildComment() {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return TextField(
       key: const ValueKey('review-comment'),
       controller: _commentController,
@@ -352,16 +366,16 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
         alignLabelWithHint: true,
         floatingLabelBehavior: FloatingLabelBehavior.always,
         filled: true,
-        fillColor: colors.surfaceContainerLowest,
-        contentPadding: const EdgeInsets.all(20),
+        fillColor: tokens.surface2,
+        contentPadding: const EdgeInsets.all(18),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: tokens.hairline),
         ),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(20),
-          borderSide: BorderSide(color: colors.primary, width: 2),
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: tokens.accent, width: 1.6),
         ),
       ),
     );
@@ -369,83 +383,129 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
 
   Widget _buildScore() {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.surface2, tokens.surface1],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairline),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Semantics(
-            liveRegion: true,
-            label: _score == 0 ? '未评分' : '$_score 分，${_scoreLabels[_score]}',
-            child: ExcludeSemantics(
-              child: AnimatedSwitcher(
-                duration: _duration,
-                child: SizedBox(
-                  key: ValueKey(_score),
-                  width: 64,
-                  child: Text(_score == 0 ? '—' : '$_score',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.displaySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSecondaryContainer)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Semantics(
+                liveRegion: true,
+                label: _score == 0 ? '未评分' : '$_score 分，${_scoreLabels[_score]}',
+                child: ExcludeSemantics(
+                  child: AnimatedSwitcher(
+                    duration: _duration,
+                    child: Container(
+                      key: ValueKey(_score),
+                      width: 64,
+                      height: 54,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: tokens.accentSoft,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: tokens.accent.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        _score == 0 ? '—' : '$_score',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: tokens.accent,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-              child: Column(
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                Text('评分',
-                    style: theme.textTheme.labelLarge
-                        ?.copyWith(color: colors.onSecondaryContainer)),
-                const SizedBox(height: 4),
-                Text(_scoreLabels[_score],
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(color: colors.onSecondaryContainer)),
-              ])),
-          if (_score != 0)
-            IconButton(
-              tooltip: '清除评分',
-              onPressed: _submitting ? null : () => _setScore(0),
-              icon: Icon(Icons.restart_alt_rounded,
-                  color: colors.onSecondaryContainer),
-            ),
-        ]),
-        const SizedBox(height: 16),
-        LayoutBuilder(builder: (context, constraints) {
-          final targetWidth =
-              (MediaQuery.textScalerOf(context).scale(16) * 2 + 12)
-                  .clamp(48.0, double.infinity);
-          final columns = constraints.maxWidth >= targetWidth * 10 + 36
-              ? 10
-              : constraints.maxWidth >= targetWidth * 5 + 16
+                    Text(
+                      '作品评分',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _scoreLabels[_score],
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_score != 0)
+                IconButton(
+                  tooltip: '清除评分',
+                  onPressed: _submitting ? null : () => _setScore(0),
+                  icon: Icon(
+                    Icons.restart_alt_rounded,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final targetWidth =
+                  (MediaQuery.textScalerOf(context).scale(16) * 2 + 12).clamp(
+                    48.0,
+                    double.infinity,
+                  );
+              final columns = constraints.maxWidth >= targetWidth * 10 + 36
+                  ? 10
+                  : constraints.maxWidth >= targetWidth * 5 + 16
                   ? 5
                   : 2;
-          return Column(children: [
-            for (var start = 1; start <= 10; start += columns) ...[
-              if (start > 1) const SizedBox(height: 8),
-              Row(children: [
-                for (var index = 0; index < columns; index++) ...[
-                  if (index > 0) const SizedBox(width: 4),
-                  Expanded(
-                      child: _buildScoreButton(start + index, index, columns)),
+              return Column(
+                children: [
+                  for (var start = 1; start <= 10; start += columns) ...[
+                    if (start > 1) const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (var index = 0; index < columns; index++) ...[
+                          if (index > 0) const SizedBox(width: 5),
+                          Expanded(
+                            child: _buildScoreButton(
+                              start + index,
+                              index,
+                              columns,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ],
-              ]),
-            ],
-          ]);
-        }),
-      ]),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildScoreButton(int value, int index, int columns) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final selected = _score == value;
     return Semantics(
       selected: selected,
@@ -458,32 +518,38 @@ class _RatingReviewDialogState extends State<RatingReviewDialog> {
           onPressed: _submitting ? null : () => _setScore(value),
           style: ButtonStyle(
             padding: const WidgetStatePropertyAll(
-                EdgeInsets.symmetric(vertical: 12)),
+              EdgeInsets.symmetric(vertical: 12),
+            ),
             minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
             tapTargetSize: MaterialTapTargetSize.padded,
             visualDensity: VisualDensity.standard,
             backgroundColor: WidgetStatePropertyAll(
-                selected ? colors.primary : colors.surfaceContainerLowest),
+              selected ? tokens.accent : tokens.surface3,
+            ),
             foregroundColor: WidgetStatePropertyAll(
-                selected ? colors.onPrimary : colors.onSurface),
+              selected ? tokens.onAccent : tokens.textPrimary,
+            ),
             animationDuration: _duration,
             shape: WidgetStateProperty.resolveWith((states) {
               final radius = selected
-                  ? 24.0
+                  ? 20.0
                   : states.contains(WidgetState.pressed)
-                      ? 12.0
-                      : 4.0;
+                  ? 12.0
+                  : 8.0;
               return RoundedRectangleBorder(
-                  borderRadius: BorderRadius.horizontal(
-                left: Radius.circular(index == 0 ? 24 : radius),
-                right: Radius.circular(index == columns - 1 ? 24 : radius),
-              ));
+                borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(index == 0 ? 20 : radius),
+                  right: Radius.circular(index == columns - 1 ? 20 : radius),
+                ),
+              );
             }),
           ),
           child: ExcludeSemantics(
-              child: Text('$value',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w600))),
+            child: Text(
+              '$value',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
         ),
       ),
     );

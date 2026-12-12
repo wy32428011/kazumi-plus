@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:kazumi/bean/widget/content_section.dart';
 import 'package:kazumi/bean/widget/split_list_row.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 enum _TileKind { plain, toggle, radio }
 
@@ -19,7 +20,7 @@ class SettingsList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       itemCount: sections.length,
       itemBuilder: (context, index) => Center(
         child: ConstrainedBox(
@@ -47,25 +48,24 @@ class SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      padding: margin ?? const EdgeInsets.fromLTRB(16, 0, 16, 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: SectionHeader(title: title!),
             ),
           SplitListGroup(children: tiles),
           if (bottomInfo != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
               child: DefaultTextStyle.merge(
-                style: textTheme.bodySmall
-                    ?.copyWith(color: colorScheme.onSurfaceVariant),
+                style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
                 child: bottomInfo!,
               ),
             ),
@@ -100,7 +100,7 @@ class SettingsRadioSection<T> extends StatelessWidget {
 }
 
 Color _disabledOn(BuildContext context) =>
-    Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38);
+    KazumiThemeTokens.of(context).textPrimary.withValues(alpha: 0.38);
 
 class _TileLabel extends StatelessWidget {
   const _TileLabel({
@@ -117,17 +117,32 @@ class _TileLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     final disabled = enabled ? null : _disabledOn(context);
-    final foreground = disabled ?? colorScheme.onSurface;
-    final secondary = disabled ?? colorScheme.onSurfaceVariant;
+    final foreground = disabled ?? tokens.textPrimary;
+    final secondary = disabled ?? tokens.textSecondary;
 
     return Row(
       children: [
         if (leading != null) ...[
-          Icon(leading, size: 24, color: secondary),
-          const SizedBox(width: 16),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: enabled
+                  ? tokens.surface2
+                  : tokens.surface2.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tokens.hairline, width: 1),
+            ),
+            child: Icon(
+              leading,
+              size: 18,
+              color: disabled ?? tokens.accent.withValues(alpha: 0.90),
+            ),
+          ),
+          const SizedBox(width: 14),
         ],
         Expanded(
           child: Column(
@@ -135,13 +150,19 @@ class _TileLabel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               DefaultTextStyle.merge(
-                style: textTheme.bodyLarge?.copyWith(color: foreground),
+                style: textTheme.bodyLarge?.copyWith(
+                  color: foreground,
+                  fontWeight: FontWeight.w500,
+                ),
                 child: title,
               ),
               if (description != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 2.5),
                 DefaultTextStyle.merge(
-                  style: textTheme.bodySmall?.copyWith(color: secondary),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: secondary,
+                    height: 1.4,
+                  ),
                   child: description!,
                 ),
               ],
@@ -169,49 +190,50 @@ class SettingsCategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     return InkWell(
       onTap: onTap,
       onHighlightChanged: SplitListRow.pressReporterOf(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(
           children: [
             Container(
-              width: 36,
-              height: 36,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                color: colorScheme.secondaryContainer,
-                shape: BoxShape.circle,
+                color: tokens.accentSoft,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: tokens.accentBorder, width: 1),
               ),
-              child: Icon(
-                icon,
-                size: 18,
-                color: colorScheme.onSecondaryContainer,
-              ),
+              child: Icon(icon, size: 19, color: tokens.accent),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: textTheme.bodyLarge),
+                  Text(
+                    title,
+                    style: textTheme.bodyLarge?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     description,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: colorScheme.onSurfaceVariant),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: colorScheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right_rounded, color: tokens.textMuted),
           ],
         ),
       ),
@@ -245,7 +267,7 @@ class SettingsSliderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
 
     return Padding(
@@ -264,23 +286,27 @@ class SettingsSliderTile extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
-                  color: colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(8),
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: tokens.accentBorder, width: 1),
                 ),
                 child: Text(
                   valueLabel,
                   style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSecondaryContainer,
+                    color: tokens.accent,
+                    fontWeight: FontWeight.w700,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Slider(
             value: value,
             min: min,
@@ -306,10 +332,10 @@ class SettingsTile<T> extends StatelessWidget {
     this.value,
     this.onPressed,
     this.enabled = true,
-  })  : _kind = _TileKind.plain,
-        onToggle = null,
-        initialValue = null,
-        radioValue = null;
+  }) : _kind = _TileKind.plain,
+       onToggle = null,
+       initialValue = null,
+       radioValue = null;
 
   /// Row taps pass null to [onToggle]; switch gestures pass the new value.
   const SettingsTile.switchTile({
@@ -320,11 +346,11 @@ class SettingsTile<T> extends StatelessWidget {
     this.leading,
     this.description,
     this.enabled = true,
-  })  : _kind = _TileKind.toggle,
-        trailing = null,
-        value = null,
-        onPressed = null,
-        radioValue = null;
+  }) : _kind = _TileKind.toggle,
+       trailing = null,
+       value = null,
+       onPressed = null,
+       radioValue = null;
 
   const SettingsTile.radioTile({
     super.key,
@@ -333,12 +359,12 @@ class SettingsTile<T> extends StatelessWidget {
     this.leading,
     this.description,
     this.enabled = true,
-  })  : _kind = _TileKind.radio,
-        trailing = null,
-        value = null,
-        onPressed = null,
-        onToggle = null,
-        initialValue = null;
+  }) : _kind = _TileKind.radio,
+       trailing = null,
+       value = null,
+       onPressed = null,
+       onToggle = null,
+       initialValue = null;
 
   final Widget title;
 
@@ -370,10 +396,9 @@ class SettingsTile<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = KazumiThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
-    final secondary =
-        enabled ? colorScheme.onSurfaceVariant : _disabledOn(context);
+    final secondary = enabled ? tokens.textSecondary : _disabledOn(context);
 
     return InkWell(
       onTap: _tapHandler(context),
@@ -381,7 +406,7 @@ class SettingsTile<T> extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
+          constraints: const BoxConstraints(minHeight: 34),
           child: Row(
             children: [
               Expanded(
@@ -395,12 +420,15 @@ class SettingsTile<T> extends StatelessWidget {
               if (value != null) ...[
                 const SizedBox(width: 12),
                 DefaultTextStyle.merge(
-                  style: textTheme.bodyMedium?.copyWith(color: secondary),
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: secondary,
+                    fontWeight: FontWeight.w500,
+                  ),
                   child: value!,
                 ),
               ],
               if (trailing != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 IconTheme.merge(
                   data: IconThemeData(color: secondary),
                   child: trailing!,

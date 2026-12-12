@@ -71,6 +71,16 @@ class SourceBrowsePage extends StatefulWidget {
   const SourceBrowsePage({super.key, required this.kind});
   final MediaKind kind;
 
+  /// 释放指定非活跃点播频道的内存聚合目录快照。
+  static void evictCachedSnapshot(MediaKind kind) {
+    _SourceBrowsePageState._saved.remove(kind);
+  }
+
+  /// 释放除 [keepKind] 以外的全部点播频道内存目录快照。
+  static void evictInactiveSnapshots({MediaKind? keepKind}) {
+    _SourceBrowsePageState._saved.removeWhere((kind, _) => kind != keepKind);
+  }
+
   @override
   State<SourceBrowsePage> createState() => _SourceBrowsePageState();
 }
@@ -662,71 +672,87 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
         color: tokens.canvas,
         border: Border(bottom: BorderSide(color: tokens.hairline, width: 1)),
       ),
-      padding: EdgeInsets.fromLTRB(isTv ? 28 : 16, 10, isTv ? 28 : 16, 10),
+      padding: EdgeInsets.fromLTRB(isTv ? 28 : 16, 10, isTv ? 28 : 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               // 节点状态/发现模式胶囊（默认展示智能聚合，非强制选源下拉框）
-              TvFocusFrame(
-                radius: 8,
-                child: Material(
-                  color: _isSingleSourceMode
-                      ? tokens.accentSoft
-                      : tokens.surface1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(
-                      color: _isSingleSourceMode
-                          ? tokens.accent.withValues(alpha: 0.6)
-                          : tokens.hairline,
-                    ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: _openSourceModeSheet,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+              Flexible(
+                child: TvFocusFrame(
+                  radius: 20,
+                  child: Material(
+                    color: _isSingleSourceMode
+                        ? tokens.accentSoft
+                        : tokens.surface1,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: _isSingleSourceMode
+                            ? tokens.accent.withValues(alpha: 0.65)
+                            : tokens.hairline,
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _isSingleSourceMode
-                                ? Icons.dns_outlined
-                                : Icons.auto_awesome_rounded,
-                            size: 15,
-                            color: tokens.accent,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _isSingleSourceMode
-                                ? '单源：${_singleProvider?.plugin.name ?? '已停用'}'
-                                : _state.anchorNames.isNotEmpty
-                                ? '智能聚合 · ${_state.anchorNames.length} 节点'
-                                : '智能聚合',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.textPrimary,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _openSourceModeSheet,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: _isSingleSourceMode
+                                    ? tokens.accent
+                                    : tokens.healthy,
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.expand_more_rounded,
-                            size: 16,
-                            color: tokens.textSecondary,
-                          ),
-                        ],
+                            const SizedBox(width: 7),
+                            Icon(
+                              _isSingleSourceMode
+                                  ? Icons.dns_outlined
+                                  : Icons.auto_awesome_rounded,
+                              size: 14.5,
+                              color: tokens.accent,
+                            ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                _isSingleSourceMode
+                                    ? '单源：${_singleProvider?.plugin.name ?? '已停用'}'
+                                    : _state.anchorNames.isNotEmpty
+                                    ? '智能聚合 · ${_state.anchorNames.length} 节点'
+                                    : '智能聚合',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                              color: tokens.textSecondary,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               // 排序选择器
               if (isTv)
                 TvSelect<MediaSort>(
@@ -761,13 +787,14 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                   ],
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: 12,
+                      vertical: 7,
                     ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: tokens.surface1,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: tokens.hairline),
+                      shape: StadiumBorder(
+                        side: BorderSide(color: tokens.hairline),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -775,13 +802,14 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                         Icon(
                           Icons.sort_rounded,
                           size: 15,
-                          color: tokens.textSecondary,
+                          color: tokens.accent,
                         ),
                         const SizedBox(width: 5),
                         Text(
                           _state.sort.label,
                           style: TextStyle(
                             fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
                             color: tokens.textPrimary,
                           ),
                         ),
@@ -791,30 +819,38 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                 ),
               const SizedBox(width: 6),
               TvFocusFrame(
-                radius: 8,
-                child: IconButton(
-                  tooltip: '刷新发现页',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () {
-                    if (_isSingleSourceMode) {
-                      unawaited(_loadSingleSource(reset: true));
-                    } else {
-                      unawaited(_loadFederated(reset: true));
-                      if (widget.kind == MediaKind.movie) {
-                        unawaited(_loadFourKavRail());
+                radius: 20,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: tokens.surface1,
+                    shape: CircleBorder(
+                      side: BorderSide(color: tokens.hairline),
+                    ),
+                  ),
+                  child: IconButton(
+                    tooltip: '刷新发现页',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      if (_isSingleSourceMode) {
+                        unawaited(_loadSingleSource(reset: true));
+                      } else {
+                        unawaited(_loadFederated(reset: true));
+                        if (widget.kind == MediaKind.movie) {
+                          unawaited(_loadFourKavRail());
+                        }
                       }
-                    }
-                  },
-                  icon: Icon(
-                    Icons.refresh_rounded,
-                    size: 19,
-                    color: tokens.textSecondary,
+                    },
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: tokens.textSecondary,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (!_isSingleSourceMode)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -824,24 +860,25 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: TvFocusFrame(
-                        radius: 8,
+                        radius: 20,
                         child: ChoiceChip(
                           label: Text(cat.label),
                           selected: _state.semanticCategoryId == cat.id,
                           showCheckmark: false,
                           visualDensity: VisualDensity.compact,
+                          shape: const StadiumBorder(),
                           backgroundColor: tokens.surface1,
                           selectedColor: tokens.accentSoft,
                           side: BorderSide(
                             color: _state.semanticCategoryId == cat.id
-                                ? tokens.accent.withValues(alpha: 0.65)
+                                ? tokens.accent.withValues(alpha: 0.68)
                                 : tokens.hairline,
                           ),
                           labelStyle: TextStyle(
                             fontSize: 12.5,
                             fontWeight: _state.semanticCategoryId == cat.id
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                             color: _state.semanticCategoryId == cat.id
                                 ? tokens.accent
                                 : tokens.textSecondary,
@@ -874,21 +911,23 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: TvFocusFrame(
-        radius: 8,
+        radius: 20,
         child: ChoiceChip(
           label: Text(label),
           selected: selected,
           showCheckmark: false,
           visualDensity: VisualDensity.compact,
+          shape: const StadiumBorder(),
           backgroundColor: tokens.surface1,
           selectedColor: tokens.accentSoft,
           side: BorderSide(
             color: selected
-                ? tokens.accent.withValues(alpha: 0.65)
+                ? tokens.accent.withValues(alpha: 0.68)
                 : tokens.hairline,
           ),
           labelStyle: TextStyle(
             fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? tokens.accent : tokens.textSecondary,
           ),
           onSelected: (_) {
@@ -985,25 +1024,52 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     horizontalPad,
-                    16,
+                    20,
                     horizontalPad,
-                    10,
+                    12,
                   ),
                   child: Row(
                     children: [
-                      Text(
-                        '${SemanticMediaCategory.byId(widget.kind, _state.semanticCategoryId).label}${widget.kind.label}',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
+                      Container(
+                        width: 3.5,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: tokens.accent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '已去重 ${_state.clusters.length} 部',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: tokens.textMuted,
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          '${SemanticMediaCategory.byId(widget.kind, _state.semanticCategoryId).label}${widget.kind.label}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: ShapeDecoration(
+                          color: tokens.surface2,
+                          shape: StadiumBorder(
+                            side: BorderSide(color: tokens.hairline),
+                          ),
+                        ),
+                        child: Text(
+                          '已去重 ${_state.clusters.length} 部',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -1192,8 +1258,12 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: tokens.surface1,
-                    borderRadius: BorderRadius.circular(10),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.surface2, tokens.surface1],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: tokens.hairline),
                   ),
                 ),
@@ -1203,7 +1273,7 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                 height: 13,
                 decoration: BoxDecoration(
                   color: tokens.surface2,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(5),
                 ),
               ),
               const SizedBox(height: 6),
@@ -1213,8 +1283,8 @@ class _SourceBrowsePageState extends State<SourceBrowsePage> {
                 child: Container(
                   height: 10,
                   decoration: BoxDecoration(
-                    color: tokens.surface2,
-                    borderRadius: BorderRadius.circular(4),
+                    color: tokens.surface2.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(5),
                   ),
                 ),
               ),
@@ -1241,15 +1311,20 @@ class _CaptchaNoticeBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: tokens.surface1,
-        borderRadius: BorderRadius.circular(10),
+        gradient: LinearGradient(
+          colors: [
+            tokens.warning.withValues(alpha: 0.12),
+            tokens.surface1,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: tokens.warning.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
-          Icon(Icons.verified_user_outlined, size: 18, color: tokens.warning),
+          Icon(Icons.verified_user_outlined, size: 19, color: tokens.warning),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1258,7 +1333,7 @@ class _CaptchaNoticeBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
+          FilledButton.tonal(
             onPressed: verifying ? null : () => onVerify(plugins.first),
             child: Text(verifying ? '验证中' : '人工验证'),
           ),
@@ -1294,103 +1369,253 @@ class _ContinueWatchingShelf extends StatelessWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            16,
+            18,
             horizontalPadding,
             10,
           ),
-          child: Text(
-            '继续观看',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Row(
+            children: [
+              Container(
+                width: 3.5,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Text(
+                '继续观看',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.play_circle_outline_rounded,
+                size: 17,
+                color: tokens.accent,
+              ),
+            ],
           ),
         ),
         SizedBox(
-          height: 92,
+          height: 114,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             itemCount: histories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
               final folded = histories[index];
               final item = folded.primary;
               final progress = item.durationMs > 0
                   ? (item.positionMs / item.durationMs).clamp(0.0, 1.0)
                   : 0.0;
+              final percent = (progress * 100).round();
               return SizedBox(
-                width: 248,
+                width: 288,
                 child: TvAction(
                   label: '继续观看 ${item.media.title}',
-                  radius: 10,
+                  radius: 14,
                   onPressed: () => context.pushNamed(
                     '/media/detail',
                     arguments: item.media,
                   ),
-                  child: Material(
-                    color: tokens.surface1,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: tokens.hairline),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      canRequestFocus: !PlatformEnvironmentService.isTelevision,
-                      onTap: () => context.pushNamed(
-                        '/media/detail',
-                        arguments: item.media,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [tokens.surface2, tokens.surface1],
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Row(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: tokens.hairline),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        canRequestFocus:
+                            !PlatformEnvironmentService.isTelevision,
+                        onTap: () => context.pushNamed(
+                          '/media/detail',
+                          arguments: item.media,
+                        ),
+                        child: Column(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: NetworkImgLayer(
-                                src: item.media.posterUrl,
-                                width: 52,
-                                height: 74,
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  10,
+                                  12,
+                                  8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              9,
+                                            ),
+                                            border: Border.all(
+                                              color: tokens.hairline,
+                                            ),
+                                          ),
+                                          clipBehavior: Clip.antiAlias,
+                                          child: NetworkImgLayer(
+                                            src: item.media.posterUrl,
+                                            width: 58,
+                                            height: 82,
+                                            borderRadius: BorderRadius.zero,
+                                          ),
+                                        ),
+                                        Container(
+                                          width: 26,
+                                          height: 26,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xCC0A0C10),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: tokens.accent.withValues(
+                                                alpha: 0.75,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Icons.play_arrow_rounded,
+                                            size: 16,
+                                            color: tokens.accent,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  item.media.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: tokens.textPrimary,
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (folded.sourceCount > 1) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: tokens.surface3,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          5,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    '${folded.sourceCount}源',
+                                                    style: TextStyle(
+                                                      color:
+                                                          tokens.textSecondary,
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 5),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: tokens.accentSoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                            ),
+                                            child: Text(
+                                              item.episodeTitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: tokens.accent,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '观看至 ${_formatTime(item.positionMs)}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: tokens.textSecondary,
+                                                    fontSize: 11.5,
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              if (percent > 0)
+                                                Text(
+                                                  '$percent%',
+                                                  style: TextStyle(
+                                                    color: tokens.textMuted,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures(),
+                                                    ],
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    item.media.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: tokens.textPrimary,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${item.episodeTitle}  ${_formatTime(item.positionMs)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: tokens.textSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(2),
-                                    child: LinearProgressIndicator(
-                                      value: progress,
-                                      minHeight: 3,
-                                      backgroundColor: tokens.surface3,
-                                      color: tokens.accent,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            LinearProgressIndicator(
+                              value: progress > 0 ? progress : 0.04,
+                              minHeight: 3.5,
+                              backgroundColor: tokens.surface3,
+                              color: tokens.accent,
                             ),
                           ],
                         ),
@@ -1425,36 +1650,67 @@ class _FourKavSupplementRail extends StatelessWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            16,
+            18,
             horizontalPadding,
             10,
           ),
           child: Row(
             children: [
-              Text(
-                '高码率补充精选',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
+              Container(
+                width: 3.5,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Flexible(
+                child: Text(
+                  '高码率补充精选',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                '独立异步轨 · 不阻塞主目录',
-                style: TextStyle(color: tokens.textMuted, fontSize: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2.5,
+                ),
+                decoration: ShapeDecoration(
+                  color: tokens.accentSoft,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: tokens.accent.withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+                child: Text(
+                  '独立异步轨',
+                  style: TextStyle(
+                    color: tokens.accent,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
           ),
         ),
         SizedBox(
-          height: 236,
+          height: 242,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             itemCount: clusters.length,
             separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (context, index) => SizedBox(
-              width: 132,
+              width: 136,
               child: WorkClusterCard(cluster: clusters[index], compact: true),
             ),
           ),

@@ -1,6 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/utils/format.dart';
 
+/// 播放器悬浮仪表 HUD 曜石流光（Obsidian Cinema v2）调色板。
+///
+/// 严禁使用 BackdropFilter / ImageFilter.blur，防止视频层 Impeller 崩溃与低端设备掉帧。
+class _HudObsidianPalette {
+  static const Color surfaceTop = Color(0xF2161B26);
+  static const Color surfaceBottom = Color(0xED0C0F16);
+  static const Color trackBg = Color(0xFF232A38);
+  static const Color hairline = Color(0xFF2A3242);
+  static const Color amber = Color(0xFFE5B45B);
+  static const Color amberSoft = Color(0x2EE5B45B);
+  static const Color amberBorder = Color(0x7AE5B45B);
+  static const Color onAmber = Color(0xFF110E08);
+  static const Color brightnessAccent = Color(0xFFF3D28B);
+  static const Color textPrimary = Color(0xFFF4F6FA);
+  static const Color textSecondary = Color(0xFFA2ABB8);
+  static const Color danger = Color(0xFFEF4444);
+  static const Color dangerSoft = Color(0x2EEF4444);
+  static const List<BoxShadow> elevationShadow = [
+    BoxShadow(
+      color: Color(0x78000000),
+      blurRadius: 20,
+      offset: Offset(0, 8),
+    ),
+  ];
+}
+
 enum PlayerAdjustmentHudType {
   brightness,
   volume,
@@ -78,44 +104,19 @@ class _PlayerAdjustmentHudState extends State<PlayerAdjustmentHud> {
     return Icons.volume_up_rounded;
   }
 
-  Color _container(ColorScheme colorScheme) {
-    return switch (_displayType) {
-      PlayerAdjustmentHudType.brightness => colorScheme.tertiary,
-      PlayerAdjustmentHudType.volume => colorScheme.primary,
-    };
-  }
-
-  Color _onContainer(ColorScheme colorScheme) {
-    return switch (_displayType) {
-      PlayerAdjustmentHudType.brightness => colorScheme.onTertiary,
-      PlayerAdjustmentHudType.volume => colorScheme.onPrimary,
-    };
-  }
-
-  Color _activeTraker(ColorScheme colorScheme) {
-    return switch (_displayType) {
-      PlayerAdjustmentHudType.brightness => colorScheme.tertiary,
-      PlayerAdjustmentHudType.volume => colorScheme.primary,
-    };
-  }
-
-  Color _inactiveTraker(ColorScheme colorScheme) {
-    return switch (_displayType) {
-      PlayerAdjustmentHudType.brightness => colorScheme.tertiaryContainer,
-      PlayerAdjustmentHudType.volume => colorScheme.secondaryContainer,
-    };
-  }
+  Color get _accentColor => switch (_displayType) {
+    PlayerAdjustmentHudType.brightness => _HudObsidianPalette.brightnessAccent,
+    PlayerAdjustmentHudType.volume => _HudObsidianPalette.amber,
+  };
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final container = _container(colorScheme);
-    final onContainer = _onContainer(colorScheme);
-    final surface = colorScheme.surfaceContainerHighest;
-    final border = colorScheme.outlineVariant.withValues(alpha: 0.34);
+    final accent = _accentColor;
+    final isMutedVolume =
+        _displayType == PlayerAdjustmentHudType.volume && _percent <= 0;
     final duration = widget.disableAnimations
         ? Duration.zero
-        : const Duration(milliseconds: 200);
+        : const Duration(milliseconds: 190);
     final snapProgress = _snapProgressOnNextBuild;
     if (snapProgress) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -134,100 +135,133 @@ class _PlayerAdjustmentHudState extends State<PlayerAdjustmentHud> {
         duration: duration,
         curve: Curves.easeOutCubic,
         child: AnimatedSlide(
-          offset: widget.visible ? Offset.zero : const Offset(0, -0.18),
+          offset: widget.visible ? Offset.zero : const Offset(0, -0.16),
           duration: duration,
           curve: Curves.easeOutCubic,
           child: AnimatedScale(
-            scale: widget.visible ? 1 : 0.92,
+            scale: widget.visible ? 1 : 0.94,
             duration: duration,
             curve: Curves.easeOutBack,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+            child: DecoratedBox(
               // Avoid BackdropFilter/ImageFilter.blur: it can trigger Impeller
               // native aborts when HUD saveLayers are drawn over video output.
-              // See flutter/flutter#185506.
-              child: AnimatedContainer(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                width: 200,
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: border),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    _HudObsidianPalette.surfaceTop,
+                    _HudObsidianPalette.surfaceBottom,
+                  ],
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: duration,
-                      curve: Curves.easeOutCubic,
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: container,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: AnimatedSwitcher(
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: _HudObsidianPalette.hairline,
+                  width: 1,
+                ),
+                boxShadow: _HudObsidianPalette.elevationShadow,
+              ),
+              child: SizedBox(
+                width: 232,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(7, 6, 12, 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedContainer(
                         duration: duration,
-                        switchInCurve: Curves.easeOutBack,
-                        switchOutCurve: Curves.easeInCubic,
-                        transitionBuilder: (child, animation) {
-                          return ScaleTransition(
-                            scale: animation,
-                            child: FadeTransition(
-                              opacity: animation,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: Icon(
-                          _icon,
-                          key: ValueKey(_icon),
-                          color: onContainer,
-                          size: 20,
+                        curve: Curves.easeOutCubic,
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: isMutedVolume
+                              ? _HudObsidianPalette.trackBg
+                              : accent,
+                          shape: BoxShape.circle,
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderThemeData(
-                          trackHeight: 32,
-                          activeTrackColor: _activeTraker(colorScheme),
-                          inactiveTrackColor: _inactiveTraker(colorScheme),
-                          thumbColor: _activeTraker(colorScheme),
-                          overlayShape: SliderComponentShape.noOverlay,
-                          trackShape: const _HudSliderTrackShape(
-                            outerRadius: 12,
-                            innerRadius: 2,
-                            thumbGap: 12,
-                            edgeInset: 6,
-                          ),
-                          thumbShape: const _HudSliderThumbShape(
-                            width: 4,
-                            height: 40,
-                            cornerRadius: 2,
-                          ),
-                          tickMarkShape: SliderTickMarkShape.noTickMark,
-                          padding: EdgeInsets.zero,
-                        ),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(end: _progress),
-                          duration: widget.disableAnimations || snapProgress
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          builder: (context, animatedProgress, child) {
-                            return Slider(
-                              value: animatedProgress,
-                              onChanged: (_) {},
+                        child: AnimatedSwitcher(
+                          duration: duration,
+                          switchInCurve: Curves.easeOutBack,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) {
+                            return ScaleTransition(
+                              scale: animation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
                             );
                           },
+                          child: Icon(
+                            _icon,
+                            key: ValueKey(_icon),
+                            color: isMutedVolume
+                                ? _HudObsidianPalette.textSecondary
+                                : _HudObsidianPalette.onAmber,
+                            size: 17,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderThemeData(
+                            trackHeight: 8,
+                            activeTrackColor: accent,
+                            inactiveTrackColor: _HudObsidianPalette.trackBg,
+                            thumbColor: _HudObsidianPalette.textPrimary,
+                            overlayShape: SliderComponentShape.noOverlay,
+                            trackShape: const _HudSliderTrackShape(
+                              outerRadius: 99,
+                              innerRadius: 3,
+                              thumbGap: 6,
+                              edgeInset: 2,
+                            ),
+                            thumbShape: const _HudSliderThumbShape(
+                              width: 3.5,
+                              height: 16,
+                              cornerRadius: 2,
+                            ),
+                            tickMarkShape: SliderTickMarkShape.noTickMark,
+                            padding: EdgeInsets.zero,
+                          ),
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(end: _progress),
+                            duration: widget.disableAnimations || snapProgress
+                                ? Duration.zero
+                                : const Duration(milliseconds: 150),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, animatedProgress, child) {
+                              return SizedBox(
+                                height: 22,
+                                child: Slider(
+                                  value: animatedProgress,
+                                  onChanged: (_) {},
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 38,
+                        child: Text(
+                          '$_percent%',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: isMutedVolume
+                                ? _HudObsidianPalette.textSecondary
+                                : _HudObsidianPalette.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -260,7 +294,7 @@ class _HudSliderTrackShape extends SliderTrackShape {
   }) {
     final thumbWidth =
         sliderTheme.thumbShape?.getPreferredSize(isEnabled, isDiscrete).width ??
-            0;
+        0;
     final trackHeight = sliderTheme.trackHeight ?? 0;
     final trackLeft = offset.dx + thumbWidth / 2;
     final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
@@ -322,12 +356,14 @@ class _HudSliderTrackShape extends SliderTrackShape {
       isDiscrete: isDiscrete,
     );
 
-    final activeColor = ColorTween(
+    final activeColor =
+        ColorTween(
           begin: sliderTheme.disabledActiveTrackColor,
           end: sliderTheme.activeTrackColor,
         ).evaluate(enableAnimation) ??
         Colors.transparent;
-    final inactiveColor = ColorTween(
+    final inactiveColor =
+        ColorTween(
           begin: sliderTheme.disabledInactiveTrackColor,
           end: sliderTheme.inactiveTrackColor,
         ).evaluate(enableAnimation) ??
@@ -369,14 +405,14 @@ class _HudSliderTrackShape extends SliderTrackShape {
       baseTrackRect.bottom,
     );
 
-    final leftColor =
-        textDirection == TextDirection.ltr ? activeColor : inactiveColor;
-    final rightColor =
-        textDirection == TextDirection.ltr ? inactiveColor : activeColor;
-    final hasLeftSegment = leftRect.width > 0;
-    final hasRightSegment = rightRect.width > 0;
+    final leftColor = textDirection == TextDirection.ltr
+        ? activeColor
+        : inactiveColor;
+    final rightColor = textDirection == TextDirection.ltr
+        ? inactiveColor
+        : activeColor;
 
-    if (hasLeftSegment) {
+    if (leftRect.width > 0) {
       _paintSegment(
         canvas: canvas,
         segmentRect: leftRect,
@@ -387,7 +423,7 @@ class _HudSliderTrackShape extends SliderTrackShape {
       );
     }
 
-    if (hasRightSegment) {
+    if (rightRect.width > 0) {
       _paintSegment(
         canvas: canvas,
         segmentRect: rightRect,
@@ -476,7 +512,8 @@ class _HudSliderThumbShape extends SliderComponentShape {
     required double textScaleFactor,
     required Size sizeWithOverflow,
   }) {
-    final thumbColor = ColorTween(
+    final thumbColor =
+        ColorTween(
           begin: sliderTheme.disabledThumbColor,
           end: sliderTheme.thumbColor,
         ).evaluate(enableAnimation) ??
@@ -490,10 +527,7 @@ class _HudSliderThumbShape extends SliderComponentShape {
     );
 
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        thumbRect,
-        Radius.circular(cornerRadius),
-      ),
+      RRect.fromRectAndRadius(thumbRect, Radius.circular(cornerRadius)),
       Paint()..color = thumbColor,
     );
   }
@@ -557,8 +591,9 @@ class _PlayerSeekHudState extends State<PlayerSeekHud> {
   }
 
   int get _effectiveDirection {
-    final positionDirection =
-        _displayCurrentPosition.compareTo(_displayPlayerPosition);
+    final positionDirection = _displayCurrentPosition.compareTo(
+      _displayPlayerPosition,
+    );
     if (positionDirection != 0) {
       return positionDirection;
     }
@@ -568,9 +603,10 @@ class _PlayerSeekHudState extends State<PlayerSeekHud> {
   bool get _isForward => _effectiveDirection >= 0;
 
   String get _offsetText {
-    final offsetMs = (_displayCurrentPosition.inMilliseconds -
-            _displayPlayerPosition.inMilliseconds)
-        .abs();
+    final offsetMs =
+        (_displayCurrentPosition.inMilliseconds -
+                _displayPlayerPosition.inMilliseconds)
+            .abs();
     final sign = _isForward ? '+' : '-';
     return '$sign${durationToString(Duration(milliseconds: offsetMs))}';
   }
@@ -587,21 +623,21 @@ class _PlayerSeekHudState extends State<PlayerSeekHud> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final container = colorScheme.secondary;
-    final onContainer = colorScheme.onSecondary;
-    final progressFill = colorScheme.secondaryContainer;
-    final surface = colorScheme.surfaceContainerHighest;
-    final border = colorScheme.outlineVariant.withValues(alpha: 0.34);
+    final accent = _displayCancelPending
+        ? _HudObsidianPalette.danger
+        : _HudObsidianPalette.amber;
+    final accentTint = _displayCancelPending
+        ? _HudObsidianPalette.dangerSoft
+        : _HudObsidianPalette.amberSoft;
     final duration = widget.disableAnimations
         ? Duration.zero
-        : const Duration(milliseconds: 200);
+        : const Duration(milliseconds: 190);
     final snapProgress = _snapProgressOnNextBuild;
     final icon = _displayCancelPending
         ? Icons.close_rounded
         : _isForward
-            ? Icons.fast_forward_rounded
-            : Icons.fast_rewind_rounded;
+        ? Icons.fast_forward_rounded
+        : Icons.fast_rewind_rounded;
 
     if (snapProgress) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -620,120 +656,143 @@ class _PlayerSeekHudState extends State<PlayerSeekHud> {
         duration: duration,
         curve: Curves.easeOutCubic,
         child: AnimatedSlide(
-          offset: widget.visible ? Offset.zero : const Offset(0, -0.18),
+          offset: widget.visible ? Offset.zero : const Offset(0, -0.16),
           duration: duration,
           curve: Curves.easeOutCubic,
           child: AnimatedScale(
-            scale: widget.visible ? 1 : 0.92,
+            scale: widget.visible ? 1 : 0.94,
             duration: duration,
             curve: Curves.easeOutBack,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+            child: DecoratedBox(
               // Avoid BackdropFilter/ImageFilter.blur: it can trigger Impeller
               // native aborts when HUD saveLayers are drawn over video output.
-              // See flutter/flutter#185506.
-              child: AnimatedContainer(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                width: 248,
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: border),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: _progress),
-                        duration: widget.disableAnimations || snapProgress
-                            ? Duration.zero
-                            : const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        builder: (context, animatedProgress, child) {
-                          return _SeekProgressBackground(
-                            progress: animatedProgress,
-                            color: progressFill,
-                          );
-                        },
-                      ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: _HudObsidianPalette.elevationShadow,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  width: 256,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        _HudObsidianPalette.surfaceTop,
+                        _HudObsidianPalette.surfaceBottom,
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 8,
-                        horizontal: 10,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _displayCancelPending
+                          ? _HudObsidianPalette.danger.withValues(alpha: 0.65)
+                          : _HudObsidianPalette.amberBorder,
+                    ),
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: _progress),
+                          duration: widget.disableAnimations || snapProgress
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, animatedProgress, child) {
+                            return _SeekProgressBackground(
+                              progress: animatedProgress,
+                              fillColor: accentTint,
+                              barColor: accent,
+                            );
+                          },
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          AnimatedContainer(
-                            duration: duration,
-                            curve: Curves.easeOutCubic,
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: container,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: AnimatedSwitcher(
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 9, 12, 11),
+                        child: Row(
+                          children: [
+                            AnimatedContainer(
                               duration: duration,
-                              switchInCurve: Curves.easeOutBack,
-                              switchOutCurve: Curves.easeInCubic,
-                              transitionBuilder: (child, animation) {
-                                return ScaleTransition(
-                                  scale: animation,
-                                  child: FadeTransition(
-                                    opacity: animation,
-                                    child: child,
-                                  ),
-                                );
-                              },
-                              child: Icon(
-                                icon,
-                                key: ValueKey(icon),
-                                color: onContainer,
-                                size: 22,
+                              curve: Curves.easeOutCubic,
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: AnimatedSwitcher(
+                                duration: duration,
+                                switchInCurve: Curves.easeOutBack,
+                                switchOutCurve: Curves.easeInCubic,
+                                transitionBuilder: (child, animation) {
+                                  return ScaleTransition(
+                                    scale: animation,
+                                    child: FadeTransition(
+                                      opacity: animation,
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: Icon(
+                                  icon,
+                                  key: ValueKey(icon),
+                                  color: _displayCancelPending
+                                      ? Colors.white
+                                      : _HudObsidianPalette.onAmber,
+                                  size: 20,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _displayCancelPending ? '松开取消' : _offsetText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelLarge
-                                      ?.copyWith(
-                                        color: colorScheme.onSurface,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  _displayCancelPending
-                                      ? '移回画面继续调整'
-                                      : '${durationToString(_displayCurrentPosition)} / ${durationToString(_displayDuration)}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                ),
-                              ],
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _displayCancelPending
+                                        ? '松开取消'
+                                        : _offsetText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: _displayCancelPending
+                                          ? _HudObsidianPalette.danger
+                                          : _HudObsidianPalette.amber,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _displayCancelPending
+                                        ? '移回画面继续调整'
+                                        : '${durationToString(_displayCurrentPosition)} / ${durationToString(_displayDuration)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: _HudObsidianPalette.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -747,23 +806,40 @@ class _PlayerSeekHudState extends State<PlayerSeekHud> {
 class _SeekProgressBackground extends StatelessWidget {
   const _SeekProgressBackground({
     required this.progress,
-    required this.color,
+    required this.fillColor,
+    required this.barColor,
   });
 
   final double progress;
-  final Color color;
+  final Color fillColor;
+  final Color barColor;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth * progress.clamp(0.0, 1.0);
-        return Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            width: width,
-            color: color,
-          ),
+        final clamped = progress.clamp(0.0, 1.0);
+        final width = constraints.maxWidth * clamped;
+        return Stack(
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(width: width, color: fillColor),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 2.5,
+              child: ColoredBox(
+                color: _HudObsidianPalette.trackBg,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(width: width, color: barColor),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -807,11 +883,6 @@ class _PlayerSpeedHudState extends State<PlayerSpeedHud> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final container = colorScheme.inverseSurface;
-    final onContainer = colorScheme.onInverseSurface;
-    final surface = colorScheme.surfaceContainerHighest;
-    final border = colorScheme.outlineVariant.withValues(alpha: 0.22);
     final duration = widget.disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 160);
@@ -822,57 +893,69 @@ class _PlayerSpeedHudState extends State<PlayerSpeedHud> {
         duration: duration,
         curve: Curves.easeOutCubic,
         child: AnimatedSlide(
-          offset: widget.visible ? Offset.zero : const Offset(0, -0.12),
+          offset: widget.visible ? Offset.zero : const Offset(0, -0.14),
           duration: duration,
           curve: Curves.easeOutCubic,
           child: AnimatedScale(
-            scale: widget.visible ? 1 : 0.96,
+            scale: widget.visible ? 1 : 0.95,
             duration: duration,
             curve: Curves.easeOutCubic,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+            child: DecoratedBox(
               // Avoid BackdropFilter/ImageFilter.blur: it can trigger Impeller
               // native aborts when HUD saveLayers are drawn over video output.
-              // See flutter/flutter#185506.
-              child: AnimatedContainer(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                width: 94,
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: border),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    _HudObsidianPalette.surfaceTop,
+                    _HudObsidianPalette.surfaceBottom,
+                  ],
                 ),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: _HudObsidianPalette.amberBorder,
+                  width: 1,
+                ),
+                boxShadow: _HudObsidianPalette.elevationShadow,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(7, 5, 13, 5),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AnimatedContainer(
-                      duration: duration,
-                      curve: Curves.easeOutCubic,
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: container,
-                        borderRadius: BorderRadius.circular(12),
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: const BoxDecoration(
+                        color: _HudObsidianPalette.amber,
+                        shape: BoxShape.circle,
                       ),
-                      child: Icon(
-                        Icons.speed_rounded,
-                        color: onContainer,
+                      child: const Icon(
+                        Icons.fast_forward_rounded,
+                        color: _HudObsidianPalette.onAmber,
                         size: 15,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _speedText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: colorScheme.onSurface,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _speedText,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: _HudObsidianPalette.amber,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    const Text(
+                      '倍速中',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: _HudObsidianPalette.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],

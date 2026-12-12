@@ -48,10 +48,26 @@ class _PlayerItemSurfaceState extends State<PlayerItemSurface> {
           builder: (context) {
             if (playerController.playback.loading ||
                 playerController.playback.videoController == null) {
-              return Container(
+              return ColoredBox(
                 color: Colors.black,
-                child: const Center(
-                  child: CircularProgressIndicator(),
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xDE0E1117),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFF2A3242)),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Color(0xFFE5B45B),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               );
             }
@@ -66,21 +82,21 @@ class _PlayerItemSurfaceState extends State<PlayerItemSurface> {
               fit: aspectRatioMode.fit,
               subtitleViewConfiguration: SubtitleViewConfiguration(
                 style: TextStyle(
-                  color: Colors.white,
+                  color: const Color(0xFFF9FAFB),
                   fontSize: 40.0,
                   background: Paint()..color = Colors.transparent,
                   decoration: TextDecoration.none,
                   fontWeight: FontWeight.w600,
                   shadows: const [
                     Shadow(
-                      offset: Offset(1.0, 1.0),
-                      blurRadius: 3.0,
-                      color: Color.fromARGB(220, 0, 0, 0),
+                      offset: Offset(1.2, 1.2),
+                      blurRadius: 3.5,
+                      color: Color.fromARGB(232, 0, 0, 0),
                     ),
                     Shadow(
                       offset: Offset(-1.0, -1.0),
                       blurRadius: 3.0,
-                      color: Color.fromARGB(180, 0, 0, 0),
+                      color: Color.fromARGB(190, 0, 0, 0),
                     ),
                   ],
                 ),

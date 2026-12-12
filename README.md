@@ -20,6 +20,96 @@
 
 Windows、Android 手机版与安卓电视版已完成本地构建和限定运行核验。个人[私有源码仓库](https://github.com/wy32428011/kazumi-plus)已创建并推送，macOS Universal DMG 与 iOS/iPadOS 未签名 IPA 已完成真实云构建、产物检查和本地文件回读；当前结果与验收边界见 [多平台实施记录](docs/multi-platform-implementation.md)。
 
+## iOS 安装教程
+
+Kazumi Plus 目前未上架 App Store 或 TestFlight，官方发布的 iOS 安装包（`Kazumi-Plus-<版本号>-ios.ipa`）为**未签名 ARM64 真机包**，无法在 iPhone / iPad 上直接点击安装，需要通过自签名工具侧载（或通过支持永久免签的系统工具 / macOS Xcode 编译）后安装使用。本应用不含 App Extension，也未依赖付费专属系统权限，使用免费个人 Apple ID 即可完成签名（仅占用 1 个 App ID 名额）。
+
+### 安装前准备
+
+- **系统与设备要求**：iOS / iPadOS **15.0 及以上**，ARM64 真机（同时支持 iPhone 与 iPad）。
+- **下载安装包**：前往 [Gitee Releases](https://gitee.com/ZoomEnterprise/kazumi-plus/releases)（国内推荐，保留最新一版）或 [GitHub Releases](https://github.com/wy32428011/kazumi-plus/releases)（含历史版本），下载最新版 `Kazumi-Plus-<版本号>-ios.ipa`。如需校验文件完整性，可同时下载同版本 `SHA256SUMS.txt` 核对 SHA256。
+- **安装方式对比**：
+
+| 方式 | 适用环境 / 系统版本 | 有效期与限制 | 推荐程度 |
+| --- | --- | --- | --- |
+| **Sideloadly** | Windows / macOS 电脑 + 任意 iOS 15+ | 免费 Apple ID 每 **7 天**续签一次（支持同局域网 Wi-Fi 自动续签），每台设备最多 3 个侧载应用 | 推荐（上手最简单） |
+| **SideStore / AltStore** | Windows / macOS 首次安装 + 任意 iOS 15+ | 免费 Apple ID 每 **7 天**续签；SideStore 首次配对后可脱离电脑在手机端续签（商店自身占 1 个名额） | 推荐（适合无线续签） |
+| **TrollStore（巨魔商店）** | 仅限 iOS / iPadOS **15.0 – 16.6.1 / 16.7 RC / 17.0** | **永久免签**，无需 Apple ID，无 7 天过期与应用数量限制 | 支持版本首选 |
+| **付费开发者证书 / Xcode 编译** | 付费 Apple Developer 账号（99 美元/年）或 macOS | 付费证书有效期 **1 年**，无 3 应用数量限制；免费账号通过 Xcode 编译仍为 7 天 | 进阶 / 开发者 |
+
+> **安全提示**：请使用自己的 Apple ID（可单独注册一个备用 Apple ID）或自有合法开发者证书签名，**切勿使用来历不明的第三方企业证书或代签网站**，以免遭遇频繁掉签或隐私安全风险。
+
+### 方式一：使用 Sideloadly 安装（Windows / macOS，推荐）
+
+1. **安装工具与依赖**
+   - 在电脑上下载并安装 [Sideloadly](https://sideloadly.io/)。
+   - **Windows 用户必看**：请卸载 Microsoft Store 商店版 iTunes / iCloud，改用 **Apple 官网独立安装包版（Web 版）iTunes 与 iCloud**（Sideloadly 官网下载页可直接获取对应直链），否则可能无法识别设备或签名失败。
+   - 准备一个可正常登录的 Apple ID（需已开启双重认证）。
+2. **连接设备并签名安装**
+   - 用数据线将 iPhone / iPad 连接到电脑，解锁设备并在弹窗中点击 **信任**，输入锁屏密码。
+   - 打开 Sideloadly，确认 `iDevice` 下拉框已正确识别到你的设备。
+   - 将下载好的 `Kazumi-Plus-<版本号>-ios.ipa` 拖入左侧 **IPA** 图标区域（或点击该图标手动选择文件）。
+   - 在 `Apple Account` 中输入你的 Apple ID，其余设置保持默认，点击 **Start**。
+   - 按提示输入 Apple ID 密码及设备上收到的 6 位双重认证验证码，等待底部状态变为 **Done** 即安装成功。
+3. **首次打开前的系统授权（必做）**
+   - **信任开发者证书**：在 iPhone / iPad 上进入 **设置 → 通用 → VPN 与设备管理**（部分旧版系统为「描述文件与设备管理」），点开你的 Apple ID 开发者条目，点击 **信任** 并确认。
+   - **开启开发者模式（iOS 16 及以上必需）**：前往 **设置 → 隐私与安全性 → 开发者模式**，打开开关并按提示重启设备，重启后再次确认开启（该菜单项通常在首次安装侧载应用后才会显示）。
+   - 返回主屏幕即可正常打开 **Kazumi Plus**。
+4. **7 天续签与自动续签**
+   - 免费 Apple ID 证书每 **7 天**过期一次。可在电脑端保持 Sideloadly 后台守护进程（Daemon）开启并启用 Wi-Fi 续签：只要手机与电脑处于同一局域网，Sideloadly 会自动完成续签；也可随时用数据线重新连接并点击 **Start** 覆盖安装。
+
+### 方式二：使用 SideStore / AltStore 安装（适合无线续签）
+
+- **SideStore**（[sidestore.io](https://sidestore.io/)）：按官网指南在电脑上完成 SideStore 首次安装与设备配对文件导入后，将 `Kazumi-Plus-<版本号>-ios.ipa` 保存到 iPhone / iPad 的「文件」App 中，在 SideStore 的 **My Apps** 页面点击左上角 `+` 选择该 IPA 即可签名安装。后续按官方说明开启本地回环 VPN 后，仅连接 Wi-Fi 即可**脱离电脑**在手机端一键续签。
+- **AltStore**（[altstore.io](https://altstore.io/)）：在 Windows / macOS 上运行 AltServer 并在手机安装 AltStore 后，同样在 **My Apps** 点击 `+` 导入 IPA 安装；设备与运行 AltServer 的电脑在同一 Wi-Fi 下时可自动续签。
+- 安装完成后同样需要执行「信任开发者证书」以及（iOS 16+）「开启开发者模式」。
+
+### 方式三：使用 TrollStore 永久安装（仅限支持的低版本系统）
+
+如果你的设备系统停留在 **iOS / iPadOS 15.0 – 16.6.1、16.7 RC 或 17.0**，且已安装 [TrollStore](https://github.com/opa334/TrollStore)（iOS 16.7 正式版及 iOS 17.0.1 以上不支持）：
+
+1. 在 iPhone / iPad 上直接下载 `Kazumi-Plus-<版本号>-ios.ipa`。
+2. 在「文件」App 中找到该 IPA，点击左下角 **分享** 按钮，选择通过 **TrollStore** 打开。
+3. 点击 **Install** 即可完成永久安装，无需登录 Apple ID，也没有 7 天过期或应用数量限制。
+
+### 方式四：macOS 使用 Xcode 从源码编译安装（开发者）
+
+适合拥有 macOS 电脑（或付费 Apple Developer 账号）的开发者：
+
+1. 准备本仓对应工具链：macOS、Xcode、CocoaPods 与 Flutter `3.47.7`（详见下方 [构建](#构建) 与 [多平台实施记录](docs/multi-platform-implementation.md)）。
+2. 在仓库根目录拉取依赖并安装 Pods：
+   ```bash
+   flutter pub get
+   cd ios && pod install
+   ```
+3. 使用 Xcode 打开 `ios/Runner.xcworkspace`（务必打开 `.xcworkspace` 而非 `.xcodeproj`）。
+4. 选中左侧 **Runner** 工程 → **Runner** Target → **Signing & Capabilities**：
+   - 勾选 **Automatically manage signing**，在 **Team** 中选择自己的 Apple 账号。
+   - 若提示默认包名 `app.kazumiplus.client` 已被其他团队占用，可改为自己的唯一 Bundle Identifier（例如 `com.<你的名称>.kazumiplus`）。
+5. **切换为 Release 模式**：点击顶部菜单 **Product → Scheme → Edit Scheme → Run → Info**，将 **Build Configuration** 从 `Debug` 改为 **`Release`**（若直接以 `Debug` 模式装入真机，拔掉数据线后单独点击桌面图标会闪退）。
+6. 数据线连接真机并在顶部设备栏选中你的 iPhone / iPad，按 `Cmd + R` 编译安装；首次打开同样需要信任证书并开启开发者模式。
+
+### 版本升级与数据保留
+
+- **不支持应用内自动更新**：iOS 端在「关于 / 检查更新」中检测到新版本时仅引导前往发布页，需手动下载新版 IPA 重装。
+- **保留本地数据的升级方法**：**切勿先卸载旧版 App**。下载新版 `Kazumi-Plus-<版本号>-ios.ipa` 后，使用**同一个 Apple ID 与同一个签名工具**（保持一致的签名身份与 Bundle ID）直接重新安装覆盖，本机片单、历史记录、续播进度、缓存视频与自定义规则会自动保留。
+- 建议在重要版本升级或更换签名工具/账号前，先使用应用内**动漫 WebDAV 同步**（根目录 `/kazumiPlusSync`）或导出自定义规则备份。
+
+### 常见问题排查
+
+- **使用 7 天后打开闪退，或提示「应用不再可用」**
+  - 免费个人 Apple ID 证书已到期。**不要删除应用**，直接使用原 Apple ID 和原签名工具重新签名覆盖安装一次即可恢复，原有数据不会丢失。
+- **提示「未受信任的开发者」**
+  - 前往 **设置 → 通用 → VPN 与设备管理**，找到对应的 Apple ID 证书并点击 **信任**。
+- **提示「需要开发者模式」（iOS 16+）**
+  - 前往 **设置 → 隐私与安全性 → 开发者模式** 开启开关，按系统提示重启设备并确认。
+- **提示 `Maximum number of apps for free development profiles has been reached`**
+  - 免费个人 Apple ID 每台设备同一时间最多激活 **3 个**自签名应用（AltStore / SideStore 本身也占 1 个名额）。请卸载或停用其他侧载应用后再重试。
+- **Windows 下 Sideloadly 找不到设备，或提示 `anisette` / 登录错误**
+  - 请确认已卸载 Microsoft Store 版 iTunes / iCloud 并安装 Apple 官网独立版，重插数据线在设备上重新点击「信任此电脑」；若登录报错可检查网络环境或更换备用 Apple ID 重试。
+- **首次使用时的系统权限弹窗**
+  - 应用可能按需申请「本地网络」（用于局域网 DLNA 投屏设备发现）及「相册 / 相机」（用于保存视频截图或以图搜番），按实际需求允许即可。
+
 ## 使用与数据隔离
 
 在放映室顶部选择**体育**，可按「F1 赛车」「篮球 / NBA」「足球」「网球」或「综合体育」浏览，也可搜索人物或片名。七个预置来源共收录 53 项，包括《疾速争胜》第七、八季、两部不同的舒马赫纪录片、《先发五虎》第二季和《比尔·拉塞尔：传奇中锋》。从详情页选择正片或剧集即可在线播放，体育片单、历史和续播进度保存在本机。[预置片目与逐片画质抽样](docs/media-rules.md#体育纪录片精选)
@@ -196,7 +286,7 @@ macOS 成品来源为 `cfd5a774ef5c14b94149cd24d017ab266233e032`，iOS 成品来
 
 本轮统一文件、实际运行状态与源码快照见 [交付摘要](dist/delivery-20261013.json)。源码ZIP由最终文档提交执行 `git archive`，只含已跟踪源码；构建工具缓存和本地签名私钥不包含在快照中。总校验清单按实际分发文件重新计算，保留旧包的来源和摘要。
 
-在 Mac 上挂载 DMG，将 `Kazumi Plus.app` 拖到「应用程序」。该包使用 ad-hoc 签名，未做 Developer ID 公证；首次打开按 [Apple 官方说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) 处理。iOS IPA 为未签名设备版构建，当前不能直接安装；本轮不提供签名、侧载或商店发布流程。
+在 Mac 上挂载 DMG，将 `Kazumi Plus.app` 拖到「应用程序」。该包使用 ad-hoc 签名，未做 Developer ID 公证；首次打开按 [Apple 官方说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) 处理。iOS IPA 为未签名设备版构建，当前不能直接安装；本轮不提供签名、侧载或商店发布流程。日常自行签名安装步骤请参阅上方 [iOS 安装教程](#ios-安装教程)。
 
 Windows、手机及首批文件的实际校验值见 [SHA256SUMS.txt](dist/SHA256SUMS.txt)，本批来源见 [平台构建清单](dist/multi-platform-build-20261013.json)。最终电视另有 [构建清单](dist/tv-build-20261013-60096ad9.json) 和 [专用校验和](dist/SHA256SUMS-tv-20261013-60096ad9.txt)。构建清单是构建时快照，实际运行结论单独保存在对应验收摘要中。旧包全部保留；旧 Windows ZIP 的过时校验值已按实际文件纠正。详细命令、固定工具链、产物检查和运行边界见 [多平台实施记录](docs/multi-platform-implementation.md)。
 

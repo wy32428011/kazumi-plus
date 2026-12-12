@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:kazumi/modules/bangumi/bangumi_item.dart';
+import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
-class BangumiTimelineCard extends StatelessWidget {
+class BangumiTimelineCard extends StatefulWidget {
   const BangumiTimelineCard({
     super.key,
     required this.bangumiItem,
@@ -20,20 +22,24 @@ class BangumiTimelineCard extends StatelessWidget {
   final bool compact;
   final VoidCallback onTap;
 
-  static final _episodePattern =
-      RegExp(r'^\s*([1-9]\d*)\s*[话話集](?=\s*(?:[/／]|$))');
+  static final _episodePattern = RegExp(
+    r'^\s*([1-9]\d*)\s*[话話集](?=\s*(?:[/／]|$))',
+  );
 
   static const _contentPadding = 12.0;
-  static const _cornerRadius = 28.0;
-  static const _titleFontSize = 16.0;
-  static const _titleLineHeight = 1.5;
+  static const _cornerRadius = 16.0;
+  static const _coverRadius = 11.0;
+  static const _titleFontSize = 15.5;
+  static const _titleLineHeight = 1.45;
   static const _labelFontSize = 12.0;
   static const _labelLineHeight = 4 / 3;
-  static const _metadataGap = 8.0;
-  static const _footerGap = 12.0;
-  static const _ratingIconSize = 16.0;
-  static const _ratingPadding =
-      EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+  static const _metadataGap = 7.0;
+  static const _footerGap = 10.0;
+  static const _ratingIconSize = 15.0;
+  static const _ratingPadding = EdgeInsets.symmetric(
+    horizontal: 10,
+    vertical: 5,
+  );
 
   // Shared by the grid and card to keep their text-scaled heights in sync.
   static double heightFor(TextScaler scaler, {bool compact = false}) {
@@ -48,9 +54,19 @@ class BangumiTimelineCard extends StatelessWidget {
     return _contentPadding * 2 + contentHeight;
   }
 
+  @override
+  State<BangumiTimelineCard> createState() => _BangumiTimelineCardState();
+}
+
+class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
+  bool _hovered = false;
+
   String _supportingText(String title) {
+    final bangumiItem = widget.bangumiItem;
     // Calendar entries expose episode counts through info.
-    final episodes = _episodePattern.firstMatch(bangumiItem.info);
+    final episodes = BangumiTimelineCard._episodePattern.firstMatch(
+      bangumiItem.info,
+    );
     final tags = bangumiItem.metaTags.isNotEmpty
         ? bangumiItem.metaTags
         : bangumiItem.tags.map((tag) => tag.name);
@@ -68,30 +84,65 @@ class BangumiTimelineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      child: Card(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(_cornerRadius)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            height:
-                heightFor(MediaQuery.textScalerOf(context), compact: compact),
-            child: Padding(
-              padding: const EdgeInsets.all(_contentPadding),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildCover(context),
-                  SizedBox(width: compact ? 12 : 16),
-                  Expanded(child: _buildDetails(context)),
-                ],
+    final tokens = KazumiThemeTokens.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final highlightBorder = _hovered || widget.isWatching;
+
+    return TvFocusFrame(
+      radius: BangumiTimelineCard._cornerRadius,
+      child: Semantics(
+        button: true,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: AnimatedContainer(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              gradient: _hovered
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.surface2, tokens.surface1],
+                    )
+                  : tokens.cardSheenGradient,
+              borderRadius: const BorderRadius.all(
+                Radius.circular(BangumiTimelineCard._cornerRadius),
+              ),
+              border: Border.all(
+                color: highlightBorder ? tokens.accentBorder : tokens.hairline,
+                width: 1,
+              ),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(BangumiTimelineCard._cornerRadius),
+                ),
+                onTap: widget.onTap,
+                child: SizedBox(
+                  height: BangumiTimelineCard.heightFor(
+                    MediaQuery.textScalerOf(context),
+                    compact: widget.compact,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(
+                      BangumiTimelineCard._contentPadding,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildCover(context, tokens),
+                        SizedBox(width: widget.compact ? 12 : 15),
+                        Expanded(child: _buildDetails(context, tokens)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -100,12 +151,12 @@ class BangumiTimelineCard extends StatelessWidget {
     );
   }
 
-  Widget _buildDetails(BuildContext context) {
+  Widget _buildDetails(BuildContext context, KazumiThemeTokens tokens) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final translatedName = bangumiItem.nameCn.trim();
-    final title =
-        translatedName.isNotEmpty ? translatedName : bangumiItem.name.trim();
+    final translatedName = widget.bangumiItem.nameCn.trim();
+    final title = translatedName.isNotEmpty
+        ? translatedName
+        : widget.bangumiItem.name.trim();
     final supportingText = _supportingText(title);
 
     return Column(
@@ -116,45 +167,59 @@ class BangumiTimelineCard extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.titleMedium?.copyWith(
-            color: colors.onSurface,
-            fontSize: _titleFontSize,
+            color: tokens.textPrimary,
+            fontSize: BangumiTimelineCard._titleFontSize,
             fontWeight: FontWeight.w700,
-            height: _titleLineHeight,
+            height: BangumiTimelineCard._titleLineHeight,
           ),
         ),
         if (supportingText.isNotEmpty) ...[
-          const SizedBox(height: _metadataGap),
+          const SizedBox(height: BangumiTimelineCard._metadataGap),
           Text(
             supportingText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontSize: _labelFontSize,
-              height: _labelLineHeight,
+              color: tokens.textSecondary,
+              fontSize: BangumiTimelineCard._labelFontSize,
+              height: BangumiTimelineCard._labelLineHeight,
             ),
           ),
         ],
-        if (showRating || isWatching) ...[
+        if (widget.showRating || widget.isWatching) ...[
           const Spacer(),
-          const SizedBox(height: _footerGap),
+          const SizedBox(height: BangumiTimelineCard._footerGap),
           Row(
             children: [
-              if (showRating)
+              if (widget.showRating)
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: _buildRating(context),
+                    child: _buildRating(context, tokens),
                   ),
                 )
               else
                 const Spacer(),
-              if (isWatching) ...[
-                if (showRating) const SizedBox(width: 8),
+              if (widget.isWatching) ...[
+                if (widget.showRating) const SizedBox(width: 8),
                 Tooltip(
                   message: '正在追',
-                  child: Icon(Icons.bookmark_rounded,
-                      size: 20, color: colors.primary),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: tokens.accentBorder, width: 1),
+                    ),
+                    child: Icon(
+                      Icons.bookmark_rounded,
+                      size: 15,
+                      color: tokens.accent,
+                    ),
+                  ),
                 ),
               ],
             ],
@@ -164,32 +229,51 @@ class BangumiTimelineCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCover(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final imageUrl = bangumiItem.images['large'] ?? '';
+  Widget _buildCover(BuildContext context, KazumiThemeTokens tokens) {
+    final imageUrl = widget.bangumiItem.images['large'] ?? '';
     return ExcludeSemantics(
       child: SizedBox(
-        width: compact ? 80 : 88,
-        child: LayoutBuilder(
-          builder: (context, constraints) => Hero(
-            tag: bangumiItem.id,
-            transitionOnUserGestures: true,
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(
-                  Radius.circular(_cornerRadius - _contentPadding)),
-              child: imageUrl.isEmpty
-                  ? ColoredBox(
-                      color: colors.surfaceContainerHighest,
-                      child: Center(
-                        child: Icon(Icons.movie_outlined,
-                            color: colors.onSurfaceVariant),
+        width: widget.compact ? 80 : 88,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: const BorderRadius.all(
+              Radius.circular(BangumiTimelineCard._coverRadius),
+            ),
+            border: Border.all(color: tokens.hairline, width: 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Hero(
+              tag: widget.bangumiItem.id,
+              transitionOnUserGestures: true,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  imageUrl.isEmpty
+                      ? ColoredBox(
+                          color: tokens.surface2,
+                          child: Center(
+                            child: Icon(
+                              Icons.movie_outlined,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        )
+                      : NetworkImgLayer(
+                          src: imageUrl,
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          borderRadius: BorderRadius.zero,
+                        ),
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: tokens.posterScrimGradient,
                       ),
-                    )
-                  : NetworkImgLayer(
-                      src: imageUrl,
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
                     ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -197,42 +281,50 @@ class BangumiTimelineCard extends StatelessWidget {
     );
   }
 
-  Widget _buildRating(BuildContext context) {
+  Widget _buildRating(BuildContext context, KazumiThemeTokens tokens) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final labelStyle = theme.textTheme.labelMedium?.copyWith(
-      fontSize: _labelFontSize,
-      height: _labelLineHeight,
+      fontSize: BangumiTimelineCard._labelFontSize,
+      height: BangumiTimelineCard._labelLineHeight,
     );
-    if (bangumiItem.ratingScore <= 0) {
-      return Text('暂无评分',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: labelStyle?.copyWith(color: colors.onSurfaceVariant));
+    if (widget.bangumiItem.ratingScore <= 0) {
+      return Text(
+        '暂无评分',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: labelStyle?.copyWith(color: tokens.textMuted),
+      );
     }
-    final score = bangumiItem.ratingScore.toStringAsFixed(1);
+    final score = widget.bangumiItem.ratingScore.toStringAsFixed(1);
     return Semantics(
       label: '评分 $score',
       excludeSemantics: true,
       child: Container(
-        padding: _ratingPadding,
-        decoration: ShapeDecoration(
-          color: colors.secondaryContainer,
-          shape: const StadiumBorder(),
+        padding: BangumiTimelineCard._ratingPadding,
+        decoration: BoxDecoration(
+          color: tokens.accentSoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tokens.accentBorder, width: 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.star_rounded,
-                size: _ratingIconSize, color: colors.onSecondaryContainer),
+            Icon(
+              Icons.star_rounded,
+              size: BangumiTimelineCard._ratingIconSize,
+              color: tokens.accent,
+            ),
             const SizedBox(width: 4),
             Flexible(
-              child: Text(score,
-                  maxLines: 1,
-                  style: labelStyle?.copyWith(
-                    color: colors.onSecondaryContainer,
-                    fontWeight: FontWeight.w700,
-                  )),
+              child: Text(
+                score,
+                maxLines: 1,
+                style: labelStyle?.copyWith(
+                  color: tokens.accent,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ],
         ),

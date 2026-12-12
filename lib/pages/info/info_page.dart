@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -23,6 +22,7 @@ import 'package:kazumi/services/platform/desktop_window_config.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
+import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
 class InfoPage extends StatefulWidget {
   const InfoPage({
@@ -319,15 +319,21 @@ class _InfoPageState extends State<InfoPage>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     final showWindowButton = DesktopWindowConfig.showWindowButton;
     final topOffset = Platform.isMacOS && showWindowButton ? 22.0 : 0.0;
     return Scaffold(
+      backgroundColor: tokens.canvas,
       body: NestedScrollView(
         headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) {
           return <Widget>[
             SliverOverlapAbsorber(
               handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
               sliver: SliverAppBar.medium(
+                backgroundColor: innerBoxIsScrolled
+                    ? tokens.surface1
+                    : tokens.canvas,
+                surfaceTintColor: Colors.transparent,
                 title: EmbeddedNativeControlArea(
                   child: dtb.DragToMoveArea(
                     child: Container(
@@ -337,6 +343,12 @@ class _InfoPageState extends State<InfoPage>
                         infoController.bangumiItem.nameCn == ''
                             ? infoController.bangumiItem.name
                             : infoController.bangumiItem.nameCn,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -344,11 +356,28 @@ class _InfoPageState extends State<InfoPage>
                 automaticallyImplyLeading: false,
                 scrolledUnderElevation: 0.0,
                 leading: EmbeddedNativeControlArea(
-                  child: IconButton(
-                    onPressed: () {
-                      context.maybePop();
-                    },
-                    icon: Icon(Icons.arrow_back),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.surface1.withValues(alpha: 0.78),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tokens.hairline.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          context.maybePop();
+                        },
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          size: 20,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 actions: [
@@ -356,7 +385,7 @@ class _InfoPageState extends State<InfoPage>
                     EmbeddedNativeControlArea(
                       child: CollectButton(
                         bangumiItem: infoController.bangumiItem,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   EmbeddedNativeControlArea(
@@ -364,13 +393,13 @@ class _InfoPageState extends State<InfoPage>
                       bangumiItem: infoController.bangumiItem,
                     ),
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                 ],
                 toolbarHeight: kToolbarHeight + topOffset,
                 stretch: true,
                 centerTitle: false,
                 expandedHeight:
-                    308 + kTextTabBarHeight + kToolbarHeight + topOffset,
+                    312 + kTextTabBarHeight + kToolbarHeight + topOffset,
                 collapsedHeight:
                     kTextTabBarHeight +
                     kToolbarHeight +
@@ -405,14 +434,19 @@ class _InfoPageState extends State<InfoPage>
                                 child: Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                     16,
-                                    kToolbarHeight,
+                                    kToolbarHeight + 4,
                                     16,
                                     0,
                                   ),
-                                  child: BangumiInfoCardV(
-                                    bangumiItem: infoController.bangumiItem,
-                                    isLoading: showBangumiInfoSkeleton,
-                                    showRating: showRating,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 980,
+                                    ),
+                                    child: BangumiInfoCardV(
+                                      bangumiItem: infoController.bangumiItem,
+                                      isLoading: showBangumiInfoSkeleton,
+                                      showRating: showRating,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -428,7 +462,17 @@ class _InfoPageState extends State<InfoPage>
                   controller: infoTabController,
                   isScrollable: true,
                   tabAlignment: TabAlignment.center,
-                  dividerHeight: 0,
+                  dividerHeight: 1,
+                  dividerColor: tokens.hairline,
+                  indicatorColor: tokens.accent,
+                  indicatorWeight: 3,
+                  labelColor: tokens.accent,
+                  unselectedLabelColor: tokens.textSecondary,
+                  labelStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w500),
                   tabs: _infoTabs.map((name) => Tab(text: name)).toList(),
                 ),
               ),
@@ -466,14 +510,26 @@ class _InfoPageState extends State<InfoPage>
         ),
       ),
       floatingActionButton: TvFocusFrame(
+        radius: 16,
         child: FloatingActionButton.extended(
           autofocus: PlatformEnvironmentService.isTelevision,
           tooltip: '开始观看',
+          backgroundColor: tokens.accent,
+          foregroundColor: tokens.onAccent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           onPressed: () {
             if (PlatformEnvironmentService.isTelevision) {
               showDialog<void>(
                 context: context,
                 builder: (dialogContext) => Dialog(
+                  backgroundColor: tokens.surface1,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(color: tokens.hairline),
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: SizedBox(
                     width: 880,
                     height: MediaQuery.sizeOf(dialogContext).height - 64,
@@ -491,7 +547,10 @@ class _InfoPageState extends State<InfoPage>
               },
             );
           },
-          label: const Text('开始观看'),
+          label: const Text(
+            '开始观看',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
           icon: const Icon(Icons.play_arrow_rounded),
         ),
       ),
@@ -499,21 +558,27 @@ class _InfoPageState extends State<InfoPage>
   }
 }
 
+/// 零 GPU 模糊（Zero Blur）的曜石影院级头部氛围背景。
+///
+/// 采用低透明度海报裁切与三段式暗房羽化渐变营造深邃氛围，在 Android TV 盒子与移动设备上保持满帧零显存压力。
 class _InfoHeaderBackground extends StatelessWidget {
   const _InfoHeaderBackground({required this.imageUrl});
-
-  static const double _downsample = 0.5;
-  static const double _blurSigma = 15.0;
-  static const double _opacity = 0.4;
-  static const double _edgeBleed = 32.0;
-  static const double _bottomFeatherHeight = 48.0;
 
   final String imageUrl;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = KazumiThemeTokens.of(context);
     if (imageUrl.isEmpty) {
-      return const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [tokens.surface2, tokens.canvas],
+          ),
+        ),
+      );
     }
 
     return LayoutBuilder(
@@ -524,72 +589,47 @@ class _InfoHeaderBackground extends StatelessWidget {
           return const SizedBox.shrink();
         }
 
-        final rasterWidth = width * _downsample;
-        final rasterHeight = (height + _edgeBleed) * _downsample;
-
-        final backgroundColor = Theme.of(context).scaffoldBackgroundColor;
-
         return ClipRect(
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ShaderMask(
-                shaderCallback: (bounds) {
-                  return const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.white, Colors.transparent],
-                    stops: [0.8, 1],
-                  ).createShader(bounds);
-                },
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: RepaintBoundary(
-                    child: Transform.scale(
-                      scale: 1 / _downsample,
-                      alignment: Alignment.topCenter,
-                      filterQuality: FilterQuality.low,
-                      child: SizedBox(
-                        width: rasterWidth,
-                        height: rasterHeight,
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(
-                            sigmaX: _blurSigma * _downsample,
-                            sigmaY: _blurSigma * _downsample,
-                          ),
-                          child: NetworkImgLayer(
-                            src: imageUrl,
-                            width: rasterWidth,
-                            height: rasterHeight,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            filterQuality: FilterQuality.low,
-                            color: Colors.white.withValues(alpha: _opacity),
-                            colorBlendMode: BlendMode.modulate,
-                          ),
-                        ),
-                      ),
-                    ),
+              Opacity(
+                opacity: 0.22,
+                child: NetworkImgLayer(
+                  src: imageUrl,
+                  width: width,
+                  height: height,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  filterQuality: FilterQuality.low,
+                  borderRadius: BorderRadius.zero,
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0, -0.45),
+                    radius: 1.15,
+                    colors: [
+                      tokens.accent.withValues(alpha: 0.10),
+                      tokens.canvas.withValues(alpha: 0.72),
+                      tokens.canvas,
+                    ],
+                    stops: const [0.0, 0.65, 1.0],
                   ),
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: _bottomFeatherHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        backgroundColor.withValues(alpha: 0),
-                        backgroundColor.withValues(alpha: 0.55),
-                        backgroundColor,
-                      ],
-                      stops: const [0, 0.72, 1],
-                    ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      tokens.canvas.withValues(alpha: 0.35),
+                      tokens.canvas.withValues(alpha: 0.68),
+                      tokens.canvas,
+                    ],
+                    stops: const [0.0, 0.7, 1.0],
                   ),
                 ),
               ),

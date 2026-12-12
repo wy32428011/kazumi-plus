@@ -115,8 +115,13 @@ class F1ReplayService extends ChangeNotifier {
   }
 
   void _onRepoChanged() {
-    if (_cacheLoaded &&
-        _lastBilibiliEnabled != _repository.bilibiliReplayEnabled) {
+    if (!_cacheLoaded) {
+      if (hasListeners && _repository.isInitialized) {
+        loadFromCache();
+      }
+      return;
+    }
+    if (_lastBilibiliEnabled != _repository.bilibiliReplayEnabled) {
       _lastBilibiliEnabled = _repository.bilibiliReplayEnabled;
       if (!_lastBilibiliEnabled) {
         _items = [
@@ -127,14 +132,21 @@ class F1ReplayService extends ChangeNotifier {
       } else {
         unawaited(refreshCatalog(force: true));
       }
+    } else if (hasListeners) {
+      notifyListeners();
     }
   }
 
   void loadFromCache() {
+    final previousBilibiliEnabled = _lastBilibiliEnabled;
     _lastBilibiliEnabled = _repository.bilibiliReplayEnabled;
     final cached = _repository.loadCachedReplays();
-    if (cached.isNotEmpty) {
-      _items = _filterBySettings(cached);
+    _items = cached.isNotEmpty ? _filterBySettings(cached) : const [];
+    if (_lastBilibiliEnabled &&
+        (!previousBilibiliEnabled ||
+            (cached.isNotEmpty &&
+                !cached.any((e) => e.source == F1ReplaySource.bilibili)))) {
+      _lastRefreshedAt = null;
     }
     _cacheLoaded = true;
     notifyListeners();
@@ -156,6 +168,7 @@ class F1ReplayService extends ChangeNotifier {
   }
 
   Future<void> ensureReady({bool forceRefresh = false}) async {
+    await _repository.tryEnsureInitialized();
     if (!_cacheLoaded) {
       loadFromCache();
     }
@@ -164,9 +177,17 @@ class F1ReplayService extends ChangeNotifier {
     }
   }
 
+  void trimMemory() {
+    if (_loading || (_items.isEmpty && !_cacheLoaded)) return;
+    _items = const [];
+    _cacheLoaded = false;
+    notifyListeners();
+  }
+
   /// 聚合刷新央视体育官方 F1 全场回放（2024–2026 正赛/排位/冲刺/集锦）与 B 站补充源。
   Future<void> refreshCatalog({bool force = false}) {
     return _refreshFlight.run(() async {
+      await _repository.tryEnsureInitialized();
       _loading = true;
       _lastError = null;
       notifyListeners();
@@ -254,6 +275,7 @@ class F1ReplayService extends ChangeNotifier {
 
   /// 按关键词实时检索央视体育 + 哔哩哔哩历史 F1 回放，并与本地目录合并去重。
   Future<List<F1ReplayItem>> searchRemote(String rawQuery) async {
+    await _repository.tryEnsureInitialized();
     final q = rawQuery.trim();
     if (q.isEmpty) return _items;
 

@@ -90,6 +90,7 @@ class CaptchaVerificationService {
 
   Future<void> _ensureInitialized() async {
     if (_isInitialized || _disposed) return;
+    await WebViewFeatureService.ensureInitialized();
     WebViewFeatureService.requireAvailable();
     _controller = CaptchaWebviewControllerFactory.getController();
     final initializedFuture = _controller!.onInitialized.first.timeout(
