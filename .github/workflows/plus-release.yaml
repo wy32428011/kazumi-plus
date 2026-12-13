@@ -122,6 +122,60 @@ jobs:
         with:
           ref: refs/tags/${{ needs.validate.outputs.tag }}
           persist-credentials: false
+      - name: Provide unzip fallback for Windows runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v unzip >/dev/null 2>&1; then
+            echo "unzip already available: $(command -v unzip)"
+            exit 0
+          fi
+          shim_dir="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$shim_dir"
+          cat > "$shim_dir/unzip" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          archive=""
+          dest="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d)
+                dest="$2"
+                shift 2
+                ;;
+              -d*)
+                dest="${1#-d}"
+                shift
+                ;;
+              --)
+                shift
+                break
+                ;;
+              -*)
+                shift
+                ;;
+              *)
+                if [ -z "$archive" ]; then
+                  archive="$1"
+                fi
+                shift
+                ;;
+            esac
+          done
+          if [ -z "$archive" ] && [ $# -gt 0 ]; then
+            archive="$1"
+          fi
+          if [ -z "$archive" ]; then
+            echo "unzip-shim: missing archive operand" >&2
+            exit 2
+          fi
+          mkdir -p "$dest"
+          archive_win="$(cygpath -w "$archive")"
+          dest_win="$(cygpath -w "$dest")"
+          exec "$(cygpath --sysdir)/tar.exe" -xf "$archive_win" -C "$dest_win"
+          EOF
+          chmod +x "$shim_dir/unzip"
+          cygpath -w "$shim_dir" >> "$GITHUB_PATH"
       - name: Install frozen Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
