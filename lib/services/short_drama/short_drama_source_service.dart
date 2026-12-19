@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -74,14 +75,32 @@ class ShortDramaSourceService extends ChangeNotifier {
   final Future<String> Function(String url)? _textFetcher;
 
   final Map<ShortDramaCategory, List<ShortDramaItem>> _latestByCategory = {};
+  final Map<ShortDramaCategory, int> _latestPage = {};
+  final Map<ShortDramaCategory, bool> _latestHasMore = {};
+  final Map<ShortDramaCategory, DateTime> _latestFetchedAt = {};
   final Set<ShortDramaCategory> _loadingCategories = {};
+  final Set<ShortDramaCategory> _loadingMoreCategories = {};
   final Map<ShortDramaCategory, AsyncSingleFlight<void>> _categoryFlights = {
     for (final cat in ShortDramaCategory.values) cat: AsyncSingleFlight<void>(),
   };
+  final Map<
+    String,
+    ({
+      List<ShortDramaResolvedLine> lines,
+      DateTime fetchedAt,
+      String sourceSignature,
+    })
+  >
+  _resolvedLinesCache = {};
   final AsyncSingleFlight<void> _legacyMigrationFlight =
       AsyncSingleFlight<void>();
   String? _latestError;
   bool _legacyMigrated = false;
+
+  static const Duration latestCacheMaxAge = Duration(minutes: 5);
+  static const Duration resolveCacheMaxAge = Duration(minutes: 3);
+  static const int _maxResolveCacheEntries = 40;
+  static const int _maxLatestPages = 10;
 
   ShortDramaRepository get repository => _repository;
   PluginsController? get pluginsController => _pluginsController;
@@ -109,13 +128,59 @@ class ShortDramaSourceService extends ChangeNotifier {
       _latestByCategory[cat] ?? const [];
   bool isLoadingCategory(ShortDramaCategory cat) =>
       _loadingCategories.contains(cat);
+  bool isLoadingMoreLatest(ShortDramaCategory cat) =>
+      _loadingMoreCategories.contains(cat);
+  bool latestHasMore(ShortDramaCategory cat) => _latestHasMore[cat] ?? true;
+  DateTime? latestFetchedAt(ShortDramaCategory cat) => _latestFetchedAt[cat];
   String? get latestError => _latestError;
 
   void trimMemory() {
-    if (_loadingCategories.isNotEmpty || _latestByCategory.isEmpty) return;
+    _resolvedLinesCache.clear();
+    if (_loadingCategories.isNotEmpty ||
+        _loadingMoreCategories.isNotEmpty ||
+        _latestByCategory.isEmpty) {
+      return;
+    }
     _latestByCategory.clear();
+    _latestPage.clear();
+    _latestHasMore.clear();
+    _latestFetchedAt.clear();
     _latestError = null;
     notifyListeners();
+  }
+
+  /// 对「最新全集」当前已拉取条目执行本地洗牌（「换一批」淘片）。
+  void shuffleLatest(ShortDramaCategory category) {
+    final current = _latestByCategory[category];
+    if (current == null || current.length < 2) return;
+    final copy = List<ShortDramaItem>.of(current)..shuffle(Random());
+    _latestByCategory[category] = copy;
+    notifyListeners();
+  }
+
+  /// 静默刷新已过期但已有内容的「最新全集」列表（回前台 / 定时巡检用）。
+  Future<void> refreshLatestIfStale(
+    ShortDramaCategory category, {
+    Duration minGap = const Duration(seconds: 30),
+    Duration maxAge = latestCacheMaxAge,
+  }) async {
+    if (_loadingCategories.contains(category) ||
+        _loadingMoreCategories.contains(category)) {
+      return;
+    }
+    final fetchedAt = _latestFetchedAt[category];
+    if (fetchedAt == null) return;
+    final elapsed = DateTime.now().difference(fetchedAt);
+    if (elapsed < minGap || elapsed < maxAge) return;
+    await loadLatestFeed(category, silent: true);
+  }
+
+  void invalidateResolvedCache([String? dramaId]) {
+    if (dramaId == null) {
+      _resolvedLinesCache.clear();
+    } else {
+      _resolvedLinesCache.remove(dramaId);
+    }
   }
 
   static bool isShortDramaPlugin(Plugin plugin) =>
@@ -610,67 +675,153 @@ class ShortDramaSourceService extends ChangeNotifier {
     await loadLatestFeed(category);
   }
 
-  Future<void> loadLatestFeed(ShortDramaCategory category) {
+  Future<void> loadLatestFeed(
+    ShortDramaCategory category, {
+    bool silent = false,
+  }) {
     return _categoryFlights[category]!.run(() async {
       await _repository.tryEnsureInitialized();
-      _loadingCategories.add(category);
-      _latestError = null;
-      notifyListeners();
+      final hadItems = _latestByCategory[category]?.isNotEmpty ?? false;
+      if (!silent || !hadItems) {
+        _loadingCategories.add(category);
+        _latestError = null;
+        notifyListeners();
+      }
 
       try {
         await syncLegacyCustomSourcesIfNeeded();
-        final futures = <Future<List<ShortDramaItem>>>[];
-
-        if (_pluginsController != null) {
-          for (final plugin in enabledShortDramaPlugins) {
-            final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
-            if (channel == null) continue;
-            final cids = _categoryIdsForPluginChannel(channel, category);
-            if (cids.isEmpty) continue;
-            for (final cid in cids.take(2)) {
-              futures.add(_fetchPluginCategoryPage(plugin, channel, cid));
-            }
+        final allRaw = await _fetchCategoryRawPage(category, page: 1);
+        if (allRaw == null) {
+          if (!silent || !hadItems) {
+            _latestByCategory[category] = const [];
+            _latestPage[category] = 1;
+            _latestHasMore[category] = false;
           }
-        } else {
-          final enabledSources = _repository.sources
-              .where((s) => s.enabled)
-              .toList(growable: false);
-          for (final source in enabledSources) {
-            final tids = source.categoryIdsFor(category);
-            if (tids.isEmpty) continue;
-            for (final tid in tids.take(2)) {
-              futures.add(_fetchLegacyCategoryPage(source, tid));
-            }
-          }
-        }
-
-        if (futures.isEmpty) {
-          _latestByCategory[category] = const [];
           return;
         }
-
-        final pages = await Future.wait(futures);
-        final merged = <ShortDramaItem>[];
-        final seenCore = <String>{};
-        final allRaw = [for (final list in pages) ...list];
-
-        allRaw.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-        for (final item in allRaw) {
-          final key =
-              '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}';
-          if (seenCore.add(key)) {
-            merged.add(item);
-          }
+        final merged = _dedupeAndSortLatest(allRaw);
+        if (merged.isNotEmpty || !silent || !hadItems) {
+          _latestByCategory[category] = merged;
+          _latestPage[category] = 1;
+          _latestHasMore[category] = merged.isNotEmpty;
+          _latestFetchedAt[category] = DateTime.now();
+          _latestError = null;
         }
-        _latestByCategory[category] = merged;
       } catch (e) {
-        _latestError = '加载最新短剧失败：$e';
+        if (!silent || !hadItems) {
+          _latestError = '加载最新短剧失败：$e';
+        }
         KazumiLogger().w('ShortDramaSourceService: 加载最新短剧失败', error: e);
       } finally {
         _loadingCategories.remove(category);
         notifyListeners();
       }
     });
+  }
+
+  /// 分页加载「最新全集」下一页并去重追加。
+  Future<void> loadMoreLatest(ShortDramaCategory category) {
+    return _categoryFlights[category]!.run(() async {
+      if (_loadingCategories.contains(category) ||
+          _loadingMoreCategories.contains(category) ||
+          !(_latestHasMore[category] ?? true)) {
+        return;
+      }
+      final nextPage = (_latestPage[category] ?? 1) + 1;
+      if (nextPage > _maxLatestPages) {
+        _latestHasMore[category] = false;
+        notifyListeners();
+        return;
+      }
+
+      await _repository.tryEnsureInitialized();
+      _loadingMoreCategories.add(category);
+      notifyListeners();
+
+      try {
+        await syncLegacyCustomSourcesIfNeeded();
+        final allRaw = await _fetchCategoryRawPage(category, page: nextPage);
+        if (allRaw == null || allRaw.isEmpty) {
+          _latestHasMore[category] = false;
+          return;
+        }
+        final existing = _latestByCategory[category] ?? const [];
+        final seen = {
+          for (final item in existing)
+            '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}',
+        };
+        final merged = List<ShortDramaItem>.of(existing);
+        var added = 0;
+        allRaw.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        for (final item in allRaw) {
+          final key =
+              '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}';
+          if (seen.add(key)) {
+            merged.add(item);
+            added++;
+          }
+        }
+        _latestByCategory[category] = merged;
+        _latestPage[category] = nextPage;
+        _latestHasMore[category] = added > 0 && nextPage < _maxLatestPages;
+      } catch (e) {
+        KazumiLogger().w(
+          'ShortDramaSourceService: 分页加载最新短剧失败 page=$nextPage',
+          error: e,
+        );
+      } finally {
+        _loadingMoreCategories.remove(category);
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<List<ShortDramaItem>?> _fetchCategoryRawPage(
+    ShortDramaCategory category, {
+    required int page,
+  }) async {
+    final futures = <Future<List<ShortDramaItem>>>[];
+    if (_pluginsController != null) {
+      for (final plugin in enabledShortDramaPlugins) {
+        final channel = plugin.catalog?.channels[MediaKind.shortDrama.name];
+        if (channel == null) continue;
+        final cids = _categoryIdsForPluginChannel(channel, category);
+        if (cids.isEmpty) continue;
+        for (final cid in cids.take(2)) {
+          futures.add(_fetchPluginCategoryPage(plugin, channel, cid, page: page));
+        }
+      }
+    } else {
+      final enabledSources = _repository.sources
+          .where((s) => s.enabled)
+          .toList(growable: false);
+      for (final source in enabledSources) {
+        final tids = source.categoryIdsFor(category);
+        if (tids.isEmpty) continue;
+        for (final tid in tids.take(2)) {
+          futures.add(_fetchLegacyCategoryPage(source, tid, page: page));
+        }
+      }
+    }
+
+    if (futures.isEmpty) return null;
+    final pages = await Future.wait(futures);
+    return [for (final list in pages) ...list];
+  }
+
+  List<ShortDramaItem> _dedupeAndSortLatest(List<ShortDramaItem> allRaw) {
+    final merged = <ShortDramaItem>[];
+    final seenCore = <String>{};
+    final sorted = List<ShortDramaItem>.of(allRaw)
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    for (final item in sorted) {
+      final key =
+          '${normalizeCoreTitle(item.title)}#${extractSequelNumber(item.title) ?? 1}';
+      if (seenCore.add(key)) {
+        merged.add(item);
+      }
+    }
+    return merged;
   }
 
   static List<String> _categoryIdsForPluginChannel(
@@ -697,20 +848,21 @@ class ShortDramaSourceService extends ChangeNotifier {
   Future<List<ShortDramaItem>> _fetchPluginCategoryPage(
     Plugin plugin,
     CatalogChannel channel,
-    String categoryId,
-  ) async {
+    String categoryId, {
+    int page = 1,
+  }) async {
     try {
       final raw = await _ruleEngine.requestCatalog(
         plugin.executionConfig,
         channel.discover,
         {
           'categoryId': categoryId,
-          'page': 1,
+          'page': page,
           'mediaType': MediaKind.shortDrama.name,
         },
         phase: 'short_drama_discover',
       );
-      final parsed = _catalogStrategy.parse(raw, channel.discover, 1);
+      final parsed = _catalogStrategy.parse(raw, channel.discover, page);
       return _itemsFromCatalogResult(
         parsed: parsed,
         plugin: plugin,
@@ -813,13 +965,14 @@ class ShortDramaSourceService extends ChangeNotifier {
 
   Future<List<ShortDramaItem>> _fetchLegacyCategoryPage(
     ShortDramaSourceConfig source,
-    int tid,
-  ) async {
+    int tid, {
+    int page = 1,
+  }) async {
     try {
       final url = _appendQuery(source.apiBaseUrl, {
         'ac': 'videolist',
         't': '$tid',
-        'pg': '1',
+        'pg': '$page',
       });
       final raw = await _fetchText(url);
       return parseMacCmsListResponse(
@@ -1017,10 +1170,44 @@ class ShortDramaSourceService extends ChangeNotifier {
     }
   }
 
+  String _enabledSourceSignature() {
+    if (_pluginsController != null) {
+      return [
+        for (final plugin in enabledShortDramaPlugins) pluginSourceId(plugin),
+      ].join('|');
+    }
+    return [
+      for (final source in _repository.sources)
+        if (source.enabled) source.id,
+    ].join('|');
+  }
+
   /// 并发从已启用短剧规则回源该短剧的可播全集线路（支持 API 直链、分集/合全集与 XPath 网页嗅探播放页）。
-  Future<List<ShortDramaResolvedLine>> resolveLines(ShortDramaItem item) async {
+  ///
+  /// 默认启用短 TTL 应用层内存缓存（[resolveCacheMaxAge]），不会向上游 URL 附加 `_t=` 等未知参数；
+  /// 传 `forceRefresh: true` 可绕过缓存强制重新匹配。
+  Future<List<ShortDramaResolvedLine>> resolveLines(
+    ShortDramaItem item, {
+    bool forceRefresh = false,
+  }) async {
     await _repository.tryEnsureInitialized();
     await syncLegacyCustomSourcesIfNeeded();
+
+    final signature = _enabledSourceSignature();
+    final pinnedId = _repository.pinnedSourceId(item.id);
+    if (!forceRefresh) {
+      final cached = _resolvedLinesCache[item.id];
+      if (cached != null &&
+          cached.sourceSignature == signature &&
+          DateTime.now().difference(cached.fetchedAt) <= resolveCacheMaxAge) {
+        return sortResolvedLines(
+          cached.lines,
+          pinnedSourceId: pinnedId,
+          repository: _repository,
+        );
+      }
+    }
+
     final futures = <Future<List<ShortDramaResolvedLine>>>[];
 
     if (_pluginsController != null) {
@@ -1074,8 +1261,21 @@ class ShortDramaSourceService extends ChangeNotifier {
 
     final nested = await Future.wait(futures);
     final all = <ShortDramaResolvedLine>[for (final g in nested) ...g];
-    final pinnedId = _repository.pinnedSourceId(item.id);
-    return sortResolvedLines(all, pinnedSourceId: pinnedId);
+    if (all.isNotEmpty) {
+      _resolvedLinesCache[item.id] = (
+        lines: List.unmodifiable(all),
+        fetchedAt: DateTime.now(),
+        sourceSignature: signature,
+      );
+      if (_resolvedLinesCache.length > _maxResolveCacheEntries) {
+        _resolvedLinesCache.remove(_resolvedLinesCache.keys.first);
+      }
+    }
+    return sortResolvedLines(
+      all,
+      pinnedSourceId: pinnedId,
+      repository: _repository,
+    );
   }
 
   Future<List<ShortDramaResolvedLine>> _resolvePluginBySource(
@@ -1417,10 +1617,13 @@ class ShortDramaSourceService extends ChangeNotifier {
     return strictResults.isNotEmpty ? strictResults : fallbackResults;
   }
 
-  /// 排序优先级：用户固定源 > 标准 443 直链分集源 > 标准 443 直链合全集源 > 网页嗅探源 > 非标端口备选源。
+  /// 排序优先级：健康且未在避让期的用户固定源 > 健康线路（443 分集 > 443 合全集 > 嗅探 > 非标端口）> 冷却中线路；
+  /// 同档位优先比较真实实测延迟（仅双方均有测速且差距 ≥ 120ms 时调序，绝不编造数字），其次比较集数完整性。
   static List<ShortDramaResolvedLine> sortResolvedLines(
     List<ShortDramaResolvedLine> lines, {
     String? pinnedSourceId,
+    ShortDramaRepository? repository,
+    DateTime? now,
   }) {
     int tierOf(ShortDramaResolvedLine line) {
       if (!line.isStandardPort && !line.requiresWebviewSniff) return 3;
@@ -1428,14 +1631,36 @@ class ShortDramaSourceService extends ChangeNotifier {
       return line.isMergedCollection ? 1 : 0;
     }
 
+    bool coolingOf(ShortDramaResolvedLine line) =>
+        repository?.isResolvedLineCoolingDown(line, now: now) ?? false;
+
+    int? latencyOf(ShortDramaResolvedLine line) {
+      if (repository == null) return null;
+      final url = line.episodes.isNotEmpty ? line.episodes.first.url : '';
+      return repository.bestMeasuredLatencyMs(
+        url: url,
+        sourceId: line.sourceId,
+      );
+    }
+
     final copy = List<ShortDramaResolvedLine>.of(lines);
     copy.sort((a, b) {
+      final aCooling = coolingOf(a);
+      final bCooling = coolingOf(b);
+      if (aCooling != bCooling) return aCooling ? 1 : -1;
+
       final aPinned = pinnedSourceId != null && a.sourceId == pinnedSourceId;
       final bPinned = pinnedSourceId != null && b.sourceId == pinnedSourceId;
       if (aPinned != bPinned) return aPinned ? -1 : 1;
 
       final tierDiff = tierOf(a).compareTo(tierOf(b));
       if (tierDiff != 0) return tierDiff;
+
+      final aLat = latencyOf(a);
+      final bLat = latencyOf(b);
+      if (aLat != null && bLat != null && (aLat - bLat).abs() >= 120) {
+        return aLat.compareTo(bLat);
+      }
 
       if (a.episodes.length != b.episodes.length) {
         return b.episodes.length.compareTo(a.episodes.length);

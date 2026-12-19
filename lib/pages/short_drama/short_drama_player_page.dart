@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/bean/appbar/drag_to_move_bar.dart' as dtb;
+import 'package:kazumi/bean/dialog/dialog_helper.dart';
 import 'package:kazumi/bean/widget/embedded_native_control_area.dart';
 import 'package:kazumi/bean/widget/loading_indicator.dart';
 import 'package:kazumi/bean/widget/media_error_widget.dart';
@@ -13,6 +15,7 @@ import 'package:kazumi/pages/player/player_item.dart';
 import 'package:kazumi/pages/player/player_proxy_sheet.dart';
 import 'package:kazumi/pages/player/player_quality_sheet.dart';
 import 'package:kazumi/pages/short_drama/short_drama_playback_session.dart';
+import 'package:kazumi/pages/short_drama/short_drama_ui_components.dart';
 import 'package:kazumi/pages/video/player_content_tabs.dart';
 import 'package:kazumi/pages/video/video_page_layout.dart';
 import 'package:kazumi/pages/video/video_side_panel.dart';
@@ -22,6 +25,8 @@ import 'package:kazumi/services/player/audio_controller.dart';
 import 'package:kazumi/services/player/pip_utils.dart';
 import 'package:kazumi/services/player/timed_shutdown_service.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
+import 'package:kazumi/services/short_drama/hongguo_catalog_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_end_pool.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
 import 'package:kazumi/television/tv_focus.dart';
@@ -45,7 +50,7 @@ class ShortDramaPlayerPage extends StatefulWidget {
 }
 
 class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
-    with SingleTickerProviderStateMixin, WindowListener {
+    with SingleTickerProviderStateMixin, WindowListener, WidgetsBindingObserver {
   final _keyboardFocus = FocusNode(
     debugLabel: 'ShortDrama player shortcut scope',
   );
@@ -56,10 +61,15 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
   final _statusBackFocus = FocusNode(debugLabel: '短剧播放返回');
 
   late final ShortDramaSourceService _sourceService;
+  late final HongguoCatalogService? _catalogService;
   late final ShortDramaPlaybackSession _session;
   late final bool _disableAnimations;
   late final mobx.ReactionDisposer _pipModeListener;
   late final TabController _tabs;
+
+  ShortDramaEndPool? _endPool;
+  List<ShortDramaItem> _endRecs = const [];
+  String _endWrappedHint = '';
 
   LocalHistoryEntry? _desktopPipEntry;
   bool _initialized = false;
@@ -69,6 +79,53 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
   int _focusRevision = 0;
 
   bool get _statusVisible => _session.loading || _session.errorMessage != null;
+  bool get _coveredByOverlay => _statusVisible || _session.endCardVisible;
+
+  static HongguoCatalogService? _tryInjectCatalog() {
+    try {
+      return inject<HongguoCatalogService>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _ensureEndPoolReady() {
+    if (_endPool != null) return;
+    final repo = _sourceService.repository;
+    final candidates = <ShortDramaItem>[
+      if (_catalogService != null) ...[
+        ..._catalogService.itemsFor(HongguoBoard.hotPlay),
+        ..._catalogService.itemsFor(HongguoBoard.newRank),
+        ..._catalogService.itemsFor(HongguoBoard.comicHot),
+      ],
+      ..._sourceService.latestItemsFor(ShortDramaCategory.all),
+    ];
+    _endPool = ShortDramaEndPool.build(
+      current: _session.item,
+      candidates: candidates,
+      isBlocked: (item) => repo.blockedTagReason(item.tags) != null,
+    );
+    final batch = _endPool!.nextBatch();
+    _endRecs = batch.items;
+    _endWrappedHint = batch.wrapped ? '推荐已轮完一遍，从头开始' : '';
+  }
+
+  void _refreshEndBatch() {
+    _ensureEndPoolReady();
+    final batch = _endPool!.nextBatch();
+    setState(() {
+      _endRecs = batch.items;
+      _endWrappedHint = batch.wrapped ? '推荐已轮完一遍，从头开始' : '';
+    });
+  }
+
+  Future<void> _copyDiagnostics() async {
+    final text = _session.buildDiagnosticSummary();
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      KazumiDialog.showToast(message: '已复制脱敏播放诊断信息');
+    }
+  }
 
   void _scheduleTelevisionFocus() {
     if (!PlatformEnvironmentService.isTelevision) return;
@@ -102,11 +159,13 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (isDesktop()) windowManager.addListener(this);
     _disableAnimations = GStorage.getSetting(
       SettingsKeys.playerDisableAnimations,
     );
     _sourceService = inject<ShortDramaSourceService>();
+    _catalogService = _tryInjectCatalog();
     _session = ShortDramaPlaybackSession(
       args: widget.args,
       sourceService: _sourceService,
@@ -120,6 +179,11 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
       (_) => _session.isPip,
       _syncDesktopPipHistory,
     );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _session.setPageVisible(state == AppLifecycleState.resumed);
   }
 
   @override
@@ -182,6 +246,10 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
 
   Future<void> _back() async {
     if (_leaving) return;
+    if (_session.endCardVisible) {
+      _session.dismissEndCard();
+      return;
+    }
     if (PlatformEnvironmentService.isTelevision &&
         !_statusVisible &&
         _tvOverlay.hideIfVisible()) {
@@ -206,19 +274,20 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
 
   void _pauseForTimedShutdown() => unawaited(_session.controls.pause());
 
-  /// 手机竖屏下为 9:16 短剧提供舒适视窗高度（最多占可用高度 54%，确保下方选集区不溢出）。
+  /// 手机竖屏下为 9:16 短剧提供更饱满的视窗高度（最多占可用高度 60%，确保下方选集区不溢出）。
   double _portraitAspectRatioFor(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     if (size.width >= size.height || size.height <= 0) {
       return 16 / 9;
     }
-    final maxPlayerHeight = size.height * 0.54;
+    final maxPlayerHeight = size.height * 0.60;
     final desiredRatio = size.width / maxPlayerHeight;
-    return desiredRatio.clamp(0.8, 16 / 9);
+    return desiredRatio.clamp(0.62, 16 / 9);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (isDesktop()) windowManager.removeListener(this);
     _pipModeListener();
     _desktopPipEntry?.remove();
@@ -323,10 +392,20 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
 
   Widget _player(VideoPlayerLayout layout) {
     _scheduleTelevisionFocus();
-    final covered = PlatformEnvironmentService.isTelevision && _statusVisible;
+    final covered = PlatformEnvironmentService.isTelevision && _coveredByOverlay;
+    final upcoming = _session.upcomingNext;
+    if (_session.endCardVisible) {
+      _ensureEndPoolReady();
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
+        if (!_session.isPip && _session.item.coverUrl.isNotEmpty)
+          ShortDramaCoverAmbientBackdrop(
+            coverUrl: _session.item.coverUrl,
+            disabled: _disableAnimations,
+            intensity: 0.2,
+          ),
         ExcludeFocus(
           excluding: covered,
           child: ExcludeSemantics(
@@ -347,6 +426,46 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
             ),
           ),
         ),
+        if (upcoming != null && !_statusVisible && !_session.endCardVisible)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 64,
+            child: Center(
+              child: ShortDramaUpcomingBanner(
+                upcoming: upcoming,
+                onPlayNow: () => unawaited(_session.playNextEpisodeNow()),
+                onCancel: _session.cancelAutoAdvance,
+              ),
+            ),
+          ),
+        if (_session.endCardVisible && !_statusVisible)
+          ShortDramaEndCard(
+            title: _session.title,
+            totalEpisodes: _session.currentLine?.episodes.length ?? 1,
+            recommendations: _endRecs,
+            wrappedHint: _endWrappedHint,
+            canRefresh: (_endPool?.items.length ?? 0) >
+                ShortDramaEndPool.defaultBatchSize,
+            onRefreshBatch: _refreshEndBatch,
+            onSelectRecommendation: (rec) async {
+              if (_leaving) return;
+              _leaving = true;
+              await _session.close();
+              if (!mounted) return;
+              setState(() => _canPop = true);
+              await WidgetsBinding.instance.endOfFrame;
+              if (!mounted) return;
+              unawaited(
+                context.replace(
+                  '/short-drama/detail',
+                  arguments: rec,
+                ),
+              );
+            },
+            onReplayFirst: () => unawaited(_session.replayFromFirstEpisode()),
+            onClose: _session.dismissEndCard,
+          ),
         if (_session.loading || _session.errorMessage != null)
           _statusOverlay(layout),
       ],
@@ -404,6 +523,11 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage>
                               : _session.src,
                           sourceName: _session.sourceName,
                           onRetry: () => _session.retry(),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => unawaited(_copyDiagnostics()),
+                          icon: const Icon(Icons.content_copy_rounded, size: 17),
+                          label: const Text('复制诊断'),
                         ),
                       ],
                     ),
@@ -664,6 +788,23 @@ class _ShortDramaEpisodePanel extends StatefulWidget {
 class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
   static const int _chunkSize = 30;
   int _chunkIndex = 0;
+  int _lastFollowedEp = -1;
+
+  void _syncChunkWithSelectedEpisode(int selectedEp, int totalCount) {
+    if (totalCount <= 0) {
+      _chunkIndex = 0;
+      _lastFollowedEp = selectedEp;
+      return;
+    }
+    final chunkCount = (totalCount / _chunkSize).ceil();
+    if (_lastFollowedEp != selectedEp) {
+      _lastFollowedEp = selectedEp;
+      final clamped = (selectedEp - 1).clamp(0, totalCount - 1);
+      _chunkIndex = clamped ~/ _chunkSize;
+    } else if (_chunkIndex >= chunkCount) {
+      _chunkIndex = 0;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -681,7 +822,7 @@ class _ShortDramaEpisodePanelState extends State<_ShortDramaEpisodePanel> {
 
     final selectedEp = widget.session.selectedEpisode.episode;
     final chunkCount = (eps.length / _chunkSize).ceil();
-    if (_chunkIndex >= chunkCount) _chunkIndex = 0;
+    _syncChunkWithSelectedEpisode(selectedEp, eps.length);
 
     final start = _chunkIndex * _chunkSize;
     final end = (start + _chunkSize).clamp(0, eps.length);

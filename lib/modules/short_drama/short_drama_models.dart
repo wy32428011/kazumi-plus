@@ -379,3 +379,50 @@ class ShortDramaPlaybackArgs {
   final int initialEpisodeIndex;
   final bool startFromBeginning;
 }
+
+/// 短剧结束态推荐池中的轮换结果。
+class ShortDramaRecommendationBatch {
+  const ShortDramaRecommendationBatch({
+    required this.items,
+    required this.nextCursor,
+    required this.wrapped,
+    required this.poolSize,
+  });
+
+  final List<ShortDramaItem> items;
+  final int nextCursor;
+  final bool wrapped;
+  final int poolSize;
+}
+
+/// 播完当前集后「即将连播下一集」的倒计时浮层状态。
+class ShortDramaUpcomingNext {
+  const ShortDramaUpcomingNext({
+    required this.episodeIndex,
+    required this.episodeTitle,
+    required this.remainingSeconds,
+  });
+
+  final int episodeIndex;
+  final String episodeTitle;
+  final int remainingSeconds;
+}
+
+/// 提取主机名对应的域名族（后两段，用于线路健康与诊断折叠显示）。
+String shortDramaDomainFamily(String rawUrlOrHost) {
+  final raw = rawUrlOrHost.trim();
+  if (raw.isEmpty) return '';
+  final uri = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
+  final host = (uri?.host ?? raw).toLowerCase().trim();
+  if (host.isEmpty) return '';
+  final parts = host.split('.').where((p) => p.isNotEmpty).toList();
+  if (parts.length <= 2) return host;
+  // IPv4 地址原样保留
+  if (parts.length == 4 && parts.every((p) => int.tryParse(p) != null)) {
+    return host;
+  }
+  return parts.sublist(parts.length - 2).join('.');
+}
+
+/// 归一化短剧标签键（忽略大小写与前后空白）。
+String normalizeShortDramaTag(String raw) => raw.trim().toLowerCase();

@@ -16,6 +16,7 @@ import 'package:kazumi/services/logging/logger.dart';
 import 'package:kazumi/services/media/failover_controller.dart';
 import 'package:kazumi/services/media/source_health_repository.dart';
 import 'package:kazumi/services/platform/display_mode_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_preheater.dart';
 import 'package:kazumi/services/short_drama/short_drama_repository.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/storage/storage.dart';
@@ -37,9 +38,11 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     required ShortDramaSourceService sourceService,
     LiveStallDetector? stallDetector,
     IVideoSourceService? videoSourceService,
+    ShortDramaEpisodePreheater? preheater,
   }) : _sourceService = sourceService,
        _stallDetector = stallDetector ?? LiveStallDetector(),
-       _videoSourceService = videoSourceService ?? WebViewVideoSourceService() {
+       _videoSourceService = videoSourceService ?? WebViewVideoSourceService(),
+       _preheater = preheater ?? ShortDramaEpisodePreheater() {
     controls.canInteract = () => canInteract;
     _autoFailoverEnabled = _readSettingOrDefault(
       SettingsKeys.autoFailoverEnabled,
@@ -60,6 +63,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   final ShortDramaSourceService _sourceService;
   final LiveStallDetector _stallDetector;
   final IVideoSourceService _videoSourceService;
+  final ShortDramaEpisodePreheater _preheater;
 
   ShortDramaRepository get _repository => _sourceService.repository;
 
@@ -78,6 +82,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
 
   Timer? _startupWatchdog;
   Timer? _bannerAutoHideTimer;
+  Timer? _autoAdvanceTimer;
   StreamSubscription<VideoParams>? _videoParamsSub;
   StreamSubscription<int?>? _widthSub;
   StreamSubscription<int?>? _heightSub;
@@ -99,15 +104,53 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   int _initialStartOffsetSec = 0;
   bool _exiting = false;
   bool _disposed = false;
+  bool _pageVisible = true;
+  bool _hasStartedOnce = false;
   bool _isSwitchingSource = false;
   bool _isDiscoveringSources = false;
   bool _autoFailoverEnabled = true;
+  bool _endCardVisible = false;
+  ShortDramaUpcomingNext? _upcomingNext;
   String? _error;
   String _currentCdnGroup = '';
   String _resolvedPlaybackUrl = '';
+  String _lastDiagnosticError = '';
+  int? _lastStartupElapsedMs;
+  bool _lastUsedPreheatSeed = false;
   VerifiedStreamProfile? _decodedProfile;
   FailoverBannerState? _failoverBanner;
   int? _lastLineIndexBeforeFailover;
+
+  /// 是否正在显示「本剧已看完」结束态推荐卡片。
+  bool get endCardVisible => _endCardVisible;
+
+  /// 是否处于「即将连播下一集」倒计时状态。
+  ShortDramaUpcomingNext? get upcomingNext => _upcomingNext;
+
+  /// 最近一次起播是否命中了下一集预热清单种子。
+  bool get lastUsedPreheatSeed => _lastUsedPreheatSeed;
+
+  /// 当前是否处于最后一集（或单集/合全集）。
+  bool get isOnLastEpisode {
+    final eps = currentLine?.episodes ?? const [];
+    return eps.isEmpty || _episodeIndex + 1 >= eps.length;
+  }
+
+  /// 同步页面前后台可见性（后台时不触发下一集预热）。
+  void setPageVisible(bool visible) {
+    _pageVisible = visible;
+  }
+
+  /// 片尾伪时长守卫（参考 HGuoX v3.2.0）：拒绝将亚秒级异常短流误判为真实播完。
+  static bool isValidCompletion({
+    required Duration duration,
+    required Duration position,
+  }) {
+    if (duration > Duration.zero && duration < const Duration(seconds: 2)) {
+      return position >= const Duration(seconds: 1);
+    }
+    return true;
+  }
 
   static T _readSettingOrDefault<T>(SettingKey<T> key, T fallback) {
     try {
@@ -286,6 +329,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     final isCurrent = index == _lineIndex;
     final failed = _sessionFailedLineKeys.contains(line.lineKey);
     final url = line.episodes.isNotEmpty ? line.episodes.first.url : '';
+    final cooling = _repository.isResolvedLineCoolingDown(line);
     final cdn = SourceHealthRepository.normalizeCdnGroup(url);
     final epDesc = line.isMergedCollection
         ? '全集合集（1 集连播）'
@@ -293,6 +337,7 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     final summary = [
       epDesc,
       if (line.requiresWebviewSniff) '网页嗅探',
+      if (cooling && !isCurrent) '冷却避让中',
       if (line.hostLabel.isNotEmpty) line.hostLabel,
       if (!line.isStandardPort && !line.requiresWebviewSniff) '非标端口备选',
     ].join(' · ');
@@ -305,10 +350,12 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       isPinned: pinnedId != null && pinnedId == line.sourceId,
       probeStatus: isCurrent && _ready
           ? CandidateProbeStatus.ready
-          : failed
+          : (failed || cooling)
           ? CandidateProbeStatus.failed
           : CandidateProbeStatus.idle,
-      ttfbMs: url.isNotEmpty ? _repository.lineLatencyMs(url) : null,
+      ttfbMs: url.isNotEmpty
+          ? _repository.bestMeasuredLatencyMs(url: url, sourceId: line.sourceId)
+          : _repository.sourceLatencyMs(line.sourceId),
       cdnGroup: cdn,
       isSameCdnAsCurrent:
           !isCurrent &&
@@ -410,7 +457,10 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     _isDiscoveringSources = true;
     _notify();
     try {
-      final fresh = await _sourceService.resolveLines(item);
+      final fresh = await _sourceService.resolveLines(
+        item,
+        forceRefresh: true,
+      );
       if (_disposed || _exiting) return;
       if (fresh.isNotEmpty) {
         final currentLineKey = currentLine?.lineKey;
@@ -481,6 +531,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     int offset = 0,
   }) async {
     if (_disposed || _exiting) return;
+    _cancelAutoAdvanceState();
+    _endCardVisible = false;
     final eps = currentLine?.episodes ?? const [];
     final targetIdx = episode - 1;
     if (targetIdx < 0 || targetIdx >= eps.length) return;
@@ -490,6 +542,93 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       episodeIndex: targetIdx,
       startOffsetSeconds: offset,
     );
+  }
+
+  /// 取消当前片尾「即将连播下一集」倒计时。
+  void cancelAutoAdvance() {
+    if (_upcomingNext == null) return;
+    _cancelAutoAdvanceState();
+    _notify();
+  }
+
+  /// 立即跳过倒计时播放下一集。
+  Future<void> playNextEpisodeNow() async {
+    final next = _upcomingNext;
+    final targetIdx = next != null ? next.episodeIndex : _episodeIndex + 1;
+    final eps = currentLine?.episodes ?? const [];
+    if (targetIdx < 0 || targetIdx >= eps.length) return;
+    await changeEpisode(targetIdx + 1, offset: 0);
+  }
+
+  /// 关闭「本剧已看完」结束态卡片（留停在当前画面）。
+  void dismissEndCard() {
+    if (!_endCardVisible) return;
+    _endCardVisible = false;
+    _notify();
+  }
+
+  /// 真正回到第 1 集第 0 秒重新播放（单集/合全集也会倒回 0 秒并起播）。
+  Future<void> replayFromFirstEpisode() async {
+    if (_disposed || _exiting) return;
+    _cancelAutoAdvanceState();
+    _endCardVisible = false;
+    final player = controls.playback.mediaPlayer;
+    if (_episodeIndex == 0 && _ready && player != null) {
+      _autoAdvancing = false;
+      _notify();
+      try {
+        await player.seek(Duration.zero);
+        await player.play();
+        return;
+      } catch (_) {}
+    }
+    await _playLine(
+      _lineIndex,
+      episodeIndex: 0,
+      startOffsetSeconds: 0,
+    );
+  }
+
+  void _cancelAutoAdvanceState() {
+    _autoAdvanceTimer?.cancel();
+    _autoAdvanceTimer = null;
+    _upcomingNext = null;
+    _autoAdvancing = false;
+  }
+
+  /// 生成脱敏播放诊断摘要（不含完整播放直链、查询参数或任何凭据）。
+  String buildDiagnosticSummary() {
+    final line = currentLine;
+    final ep = currentEpisode;
+    final hostFamily = shortDramaDomainFamily(
+      _resolvedPlaybackUrl.isNotEmpty
+          ? _resolvedPlaybackUrl
+          : (ep?.url ?? line?.hostLabel ?? ''),
+    );
+    final sanitizedReason = _sanitizeDiagnosticText(
+      _lastDiagnosticError.isNotEmpty ? _lastDiagnosticError : (_error ?? ''),
+    );
+    return [
+      'Kazumi Plus 红果短剧播放诊断（已脱敏）',
+      '剧目：${item.title} (${item.isFromHongguo ? "红果榜" : "公开源"})',
+      '当前集：${ep?.title ?? "-"}（第 ${_episodeIndex + 1} / ${line?.episodes.length ?? 0} 集）',
+      '当前源：${line?.displayName ?? "-"}',
+      '线路模式：${line?.requiresWebviewSniff == true ? "网页嗅探" : (line?.isStandardPort == true ? "直链(标准端口)" : "直链(非标端口)")}',
+      '媒体域名族：${hostFamily.isNotEmpty ? hostFamily : "-"}',
+      '预热命中：${_lastUsedPreheatSeed ? "是" : "否"}',
+      '起播耗时：${_lastStartupElapsedMs != null ? "${_lastStartupElapsedMs}ms" : "未测"}',
+      '候选线路数：${_lines.length}（本次失败 ${_sessionFailedLineKeys.length}）',
+      if (sanitizedReason.isNotEmpty) '错误摘要：$sanitizedReason',
+    ].join('\n');
+  }
+
+  static String _sanitizeDiagnosticText(String raw) {
+    if (raw.trim().isEmpty) return '';
+    // 剔除任何可能包含签名/token/完整直链的 URL
+    return raw
+        .replaceAll(RegExp(r'https?://[^\s\])>]+'), '[已脱敏链接]')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   @override
@@ -538,8 +677,11 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     _ready = false;
     _resolvingWebview = false;
     _autoAdvancing = false;
+    _endCardVisible = false;
+    _cancelAutoAdvanceState();
     _decodedProfile = null;
     _resolvedPlaybackUrl = '';
+    _lastUsedPreheatSeed = false;
     _startupWatchdog?.cancel();
     _stallDetector.stop();
     _videoSourceService.cancel();
@@ -630,6 +772,12 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
             ? line.userAgent.trim()
             : getRandomUA(),
       };
+      final preFetchedSeed = isHls && !needsWebviewSniff
+          ? _preheater.consumeFreshSeed(playbackUrl)
+          : null;
+      _lastUsedPreheatSeed = preFetchedSeed != null;
+      final keepSpeed = _hasStartedOnce ? controls.playback.playerSpeed : null;
+      _hasStartedOnce = true;
 
       try {
         final initialized = await controls.initialize(
@@ -644,6 +792,9 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
             videoSourceFormat: isHls
                 ? VideoSourceFormat.hls
                 : playbackFormat,
+            coverUrl: item.coverUrl.isNotEmpty ? item.coverUrl : null,
+            playbackSpeed: keepSpeed,
+            hlsPreFetchedSeed: preFetchedSeed,
             failoverAware: _lines.length > 1,
             onPrioritySegmentFailure: (failure) {
               if (_isCurrent(generation) &&
@@ -761,7 +912,13 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       provenance: StreamProfileProvenance.mpvTrackList,
       verifiedAt: DateTime.now(),
     );
-    _repository.markLineSucceeded(episode.url, latencyMs: elapsed);
+    _lastStartupElapsedMs = elapsed;
+    _lastDiagnosticError = '';
+    _repository.markLineSucceeded(
+      episode.url,
+      sourceId: line.sourceId,
+      latencyMs: elapsed,
+    );
 
     if (!_ready) {
       _ready = true;
@@ -840,20 +997,18 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
       _stallDetector.onPlayingChanged(playing);
     });
 
-    // 短剧播完自动无缝连播下一集
+    // 短剧片尾守卫 + 可取消连播倒计时 + 全剧播完结束态推荐卡
     _completedSub = player.stream.completed.listen((completed) {
       if (!completed || !_isCurrent(generation) || !_ready || _autoAdvancing) {
         return;
       }
-      final eps = line.episodes;
-      if (_episodeIndex + 1 < eps.length) {
-        _autoAdvancing = true;
-        final nextOneBased = _episodeIndex + 2;
-        KazumiDialog.showToast(
-          message: '即将连播 ${eps[_episodeIndex + 1].title}',
-        );
-        unawaited(changeEpisode(nextOneBased, offset: 0));
+      if (!isValidCompletion(
+        duration: player.state.duration,
+        position: player.state.position,
+      )) {
+        return;
       }
+      _onEpisodeCompleted(generation, line);
     });
 
     // 关键竞态修复：player.open() 在 initialize() 返回前可能已发出 videoParams，
@@ -889,6 +1044,61 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     }
   }
 
+  void _onEpisodeCompleted(int generation, ShortDramaResolvedLine line) {
+    if (!_isCurrent(generation) || !_ready) return;
+    final eps = line.episodes;
+    if (_episodeIndex + 1 < eps.length) {
+      _autoAdvancing = true;
+      final nextIdx = _episodeIndex + 1;
+      final nextTitle = eps[nextIdx].title;
+      _startAutoAdvanceCountdown(
+        generation: generation,
+        nextEpisodeIndex: nextIdx,
+        nextEpisodeTitle: nextTitle,
+      );
+      return;
+    }
+    _cancelAutoAdvanceState();
+    _endCardVisible = true;
+    _notify();
+  }
+
+  void _startAutoAdvanceCountdown({
+    required int generation,
+    required int nextEpisodeIndex,
+    required String nextEpisodeTitle,
+    int initialSeconds = 3,
+  }) {
+    _autoAdvanceTimer?.cancel();
+    var remaining = initialSeconds;
+    _upcomingNext = ShortDramaUpcomingNext(
+      episodeIndex: nextEpisodeIndex,
+      episodeTitle: nextEpisodeTitle,
+      remainingSeconds: remaining,
+    );
+    _notify();
+    _autoAdvanceTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!_isCurrent(generation)) {
+        timer.cancel();
+        return;
+      }
+      remaining -= 1;
+      if (remaining <= 0) {
+        timer.cancel();
+        _autoAdvanceTimer = null;
+        _upcomingNext = null;
+        unawaited(changeEpisode(nextEpisodeIndex + 1, offset: 0));
+        return;
+      }
+      _upcomingNext = ShortDramaUpcomingNext(
+        episodeIndex: nextEpisodeIndex,
+        episodeTitle: nextEpisodeTitle,
+        remainingSeconds: remaining,
+      );
+      _notify();
+    });
+  }
+
   void _handleLineFailure(
     int generation,
     String reason, {
@@ -897,14 +1107,19 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     if (!_isCurrent(generation)) return;
     _startupWatchdog?.cancel();
     _stallDetector.stop();
+    _cancelAutoAdvanceState();
     unawaited(_cancelPlayerSubs());
 
+    _lastDiagnosticError = reason;
     final line = currentLine;
     if (line != null) {
       _sessionFailedLineKeys.add(line.lineKey);
       _sessionLineErrors[line.lineKey] = reason;
       if (currentEpisode != null) {
-        _repository.markLineFailed(currentEpisode!.url);
+        _repository.markLineFailed(
+          currentEpisode!.url,
+          sourceId: line.sourceId,
+        );
       }
     }
 
@@ -981,12 +1196,39 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
   void onPlaybackTick() {
     if (_disposed || _exiting || !_ready || _resumePending) return;
     if (_readyGeneration != _generation) return;
+    _maybeWarmNextEpisode();
     final now = DateTime.now();
     if (_lastSavedAt != null &&
         now.difference(_lastSavedAt!) < const Duration(seconds: 4)) {
       return;
     }
     _persistProgressNow();
+  }
+
+  void _maybeWarmNextEpisode() {
+    final line = currentLine;
+    if (line == null || line.requiresWebviewSniff) return;
+    final nextIdx = _episodeIndex + 1;
+    if (nextIdx >= line.episodes.length) return;
+    final nextUrl = line.episodes[nextIdx].url;
+    final player = controls.playback.mediaPlayer;
+    if (player == null) return;
+    final headers = <String, String>{
+      'User-Agent': line.userAgent.trim().isNotEmpty
+          ? line.userAgent.trim()
+          : getRandomUA(),
+      if (line.referer.isNotEmpty) 'Referer': line.referer,
+    };
+    _preheater.maybeWarm(
+      scope: '${item.id}::${line.lineKey}',
+      nextEpisodeUrl: nextUrl,
+      headers: headers,
+      position: controls.playback.currentPosition,
+      duration: controls.playback.duration,
+      isPlaying: player.state.playing,
+      isBuffering: player.state.buffering,
+      isPageVisible: _pageVisible,
+    );
   }
 
   void _persistProgressNow() {
@@ -1067,6 +1309,8 @@ class ShortDramaPlaybackSession extends PlayerPresentationContext
     _startupWatchdog?.cancel();
     _stallDetector.stop();
     _bannerAutoHideTimer?.cancel();
+    _cancelAutoAdvanceState();
+    _preheater.dispose();
     _videoSourceService.cancel();
     _notify();
     try {

@@ -31,6 +31,7 @@ class HongguoCatalogService extends ChangeNotifier {
        _textFetcher = textFetcher;
 
   static const Duration cacheMaxAge = Duration(minutes: 10);
+  static const Duration minSilentRefreshGap = Duration(seconds: 30);
 
   static const String _rankEndpoint =
       'https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/bookmall/cell/change/v';
@@ -51,6 +52,50 @@ class HongguoCatalogService extends ChangeNotifier {
   bool isLoadingMore(HongguoBoard board) => _boards[board]!.loadingMore;
   bool hasMore(HongguoBoard board) => _boards[board]!.hasMore;
   String? errorFor(HongguoBoard board) => _boards[board]!.error;
+  DateTime? fetchedAtFor(HongguoBoard board) => _boards[board]!.fetchedAt;
+
+  bool isStale(HongguoBoard board, {Duration maxAge = cacheMaxAge}) {
+    final at = _boards[board]!.fetchedAt;
+    if (at == null) return true;
+    return DateTime.now().difference(at) > maxAge;
+  }
+
+  /// 从已加载的红果热搜榜提取真实热搜词（无缓存或为空时返回空列表，由页面自然回退）。
+  List<String> get hotSearchKeywords {
+    final items = _boards[HongguoBoard.hotSearch]!.items;
+    if (items.isEmpty) return const [];
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in items) {
+      final raw = item.title.trim();
+      if (raw.isEmpty) continue;
+      // 含冒号副标题时取主标题作为更易命中的检索热词
+      final colonIdx = raw.indexOf(RegExp(r'[:：]'));
+      final kw = (colonIdx >= 2 ? raw.substring(0, colonIdx) : raw).trim();
+      if (kw.isEmpty || kw.length > 14) continue;
+      if (seen.add(kw.toLowerCase())) {
+        out.add(kw);
+        if (out.length >= 10) break;
+      }
+    }
+    return out;
+  }
+
+  /// 应用回前台或定期巡检时的静默刷新：仅在已有内容且距上次拉取超过 [minGap] 时触发；
+  /// 失败不覆盖已有内容，也不打断用户浏览。
+  Future<void> refreshIfStale(
+    HongguoBoard board, {
+    Duration minGap = minSilentRefreshGap,
+    Duration maxAge = cacheMaxAge,
+  }) async {
+    final state = _boards[board]!;
+    if (state.loading || state.loadingMore) return;
+    final lastAt = state.fetchedAt;
+    if (lastAt == null) return;
+    final elapsed = DateTime.now().difference(lastAt);
+    if (elapsed < minGap || elapsed < maxAge) return;
+    await refreshBoard(board, silent: true);
+  }
 
   void trimMemory() {
     var trimmedAny = false;
@@ -122,12 +167,15 @@ class HongguoCatalogService extends ChangeNotifier {
     }
   }
 
-  Future<void> refreshBoard(HongguoBoard board) {
+  Future<void> refreshBoard(HongguoBoard board, {bool silent = false}) {
     return _flights[board]!.run(() async {
       final state = _boards[board]!;
-      state.loading = true;
-      state.error = null;
-      notifyListeners();
+      final hadItems = state.items.isNotEmpty;
+      if (!silent || !hadItems) {
+        state.loading = true;
+        state.error = null;
+        notifyListeners();
+      }
 
       try {
         final raw = await _fetchText(buildRankUrl(board, offset: 0));
@@ -137,16 +185,19 @@ class HongguoCatalogService extends ChangeNotifier {
           state.hasMore = parsed.hasMore;
           state.nextOffset = parsed.nextOffset;
           state.fetchedAt = DateTime.now();
+          state.error = null;
           await _repository.saveCachedBoard(
             board,
             parsed.items,
             fetchedAt: state.fetchedAt,
           );
-        } else if (state.items.isEmpty) {
+        } else if (!hadItems) {
           state.error = '红果官方榜单暂未返回剧目，请稍后重试';
         }
       } catch (e) {
-        state.error = '连接红果实时榜单失败：$e';
+        if (!silent || !hadItems) {
+          state.error = '连接红果实时榜单失败：$e';
+        }
         KazumiLogger().w(
           'HongguoCatalogService: 拉取 ${board.label} 失败',
           error: e,

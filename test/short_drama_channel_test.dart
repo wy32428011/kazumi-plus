@@ -14,7 +14,9 @@ import 'package:kazumi/pages/player/player_controls_controller.dart';
 import 'package:kazumi/pages/short_drama/short_drama_browse_page.dart';
 import 'package:kazumi/pages/short_drama/short_drama_detail_page.dart';
 import 'package:kazumi/pages/short_drama/short_drama_playback_session.dart';
+import 'package:kazumi/pages/short_drama/short_drama_search_page.dart';
 import 'package:kazumi/pages/short_drama/short_drama_sources_page.dart';
+import 'package:kazumi/pages/short_drama/short_drama_ui_components.dart';
 import 'package:kazumi/plugins/plugins.dart';
 import 'package:kazumi/plugins/plugins_controller.dart';
 import 'package:kazumi/services/media/rule_media_catalog_service.dart';
@@ -24,6 +26,8 @@ import 'package:kazumi/services/plugin/rule_engine.dart';
 import 'package:kazumi/services/plugin/rule_engine_models.dart';
 import 'package:kazumi/services/shaders/shader_asset_service.dart';
 import 'package:kazumi/services/short_drama/hongguo_catalog_service.dart';
+import 'package:kazumi/services/short_drama/short_drama_end_pool.dart';
+import 'package:kazumi/services/short_drama/short_drama_preheater.dart';
 import 'package:kazumi/services/short_drama/short_drama_repository.dart';
 import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
 import 'package:kazumi/services/video_source/video_source_format.dart';
@@ -1373,6 +1377,767 @@ void main() {
         'https://dbku.tv/vodplay/151960-1-1.html',
         'https://dbku.tv/vodplay/151960-1-2.html',
       ]);
+    });
+  });
+
+  group('HGuoX 借鉴优化回归（健康避让 / 预热 / 推荐池 / 偏好 / 结束态）', () {
+    test('域名族折叠与标签归一化', () {
+      expect(
+        shortDramaDomainFamily('https://a.cdn.example.com/v1/list.m3u8'),
+        'example.com',
+      );
+      expect(shortDramaDomainFamily('https://127.0.0.1:8080/a.m3u8'), '127.0.0.1');
+      expect(normalizeShortDramaTag('  AI漫剧 '), 'ai漫剧');
+    });
+
+    test('搜索历史去重与上限、标签屏蔽暂停恢复、批量取消追剧与清空历史', () async {
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+
+      for (var i = 1; i <= 18; i++) {
+        await repo.addSearchHistory('短剧$i');
+      }
+      await repo.addSearchHistory('短剧1');
+      expect(repo.searchHistory.length, ShortDramaRepository.maxSearchHistoryEntries);
+      expect(repo.searchHistory.first, '短剧1');
+      await repo.removeSearchHistory('短剧1');
+      expect(repo.searchHistory.contains('短剧1'), isFalse);
+      await repo.clearSearchHistory();
+      expect(repo.searchHistory, isEmpty);
+
+      await repo.blockTag('虐恋');
+      await repo.blockTag('  虐恋 ');
+      expect(repo.blockedTags, ['虐恋']);
+      expect(repo.blockedTagReason(['都市', '虐恋']), '虐恋');
+      await repo.setTagFilterPaused(true);
+      expect(repo.blockedTagReason(['都市', '虐恋']), isNull);
+      await repo.setTagFilterPaused(false);
+      expect(repo.blockedTagReason(['虐恋']), '虐恋');
+      await repo.unblockTag('虐恋');
+      expect(repo.blockedTags, isEmpty);
+
+      const d1 = ShortDramaItem(id: 'hg:1', title: '剧一');
+      const d2 = ShortDramaItem(id: 'hg:2', title: '剧二');
+      await repo.toggleFavorite(d1);
+      await repo.toggleFavorite(d2);
+      await repo.removeFavorites(['hg:1']);
+      expect(repo.isFavorite('hg:1'), isFalse);
+      expect(repo.isFavorite('hg:2'), isTrue);
+
+      await repo.saveWatchProgress(
+        item: d2,
+        episodeIndex: 3,
+        episodeTitle: '第4集',
+        positionMs: 12000,
+        durationMs: 60000,
+      );
+      await repo.clearAllProgress();
+      expect(repo.recentProgress, isEmpty);
+    });
+
+    test('连续失败阈值避让、固定源让位与真实延迟排序', () async {
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+      final t0 = DateTime(2026, 12, 19, 10, 0);
+
+      // 偶发 1 次失败不进入来源级冷却，但单集 URL 会进入冷却
+      repo.markLineFailed('https://s1.example.com/ep1.m3u8', sourceId: 's1', now: t0);
+      expect(repo.sourceFailureStreak('s1'), 1);
+      expect(repo.isSourceCoolingDown('s1', now: t0), isFalse);
+
+      // 连续第 2 次失败进入 5 分钟来源级冷却
+      repo.markLineFailed('https://s1.example.com/ep2.m3u8', sourceId: 's1', now: t0);
+      expect(repo.isSourceCoolingDown('s1', now: t0), isTrue);
+
+      final linePinnedSlow = ShortDramaResolvedLine(
+        sourceId: 's1',
+        sourceName: '固定源S1',
+        vodId: '1',
+        episodes: const [
+          ShortDramaEpisode(
+            index: 1,
+            title: '第1集',
+            url: 'https://s1.example.com/ep9.m3u8',
+          ),
+        ],
+      );
+      final lineFast = ShortDramaResolvedLine(
+        sourceId: 's2',
+        sourceName: '健康快源S2',
+        vodId: '2',
+        episodes: const [
+          ShortDramaEpisode(
+            index: 1,
+            title: '第1集',
+            url: 'https://s2.example.com/ep1.m3u8',
+          ),
+        ],
+      );
+      final lineNormal = ShortDramaResolvedLine(
+        sourceId: 's3',
+        sourceName: '健康慢源S3',
+        vodId: '3',
+        episodes: const [
+          ShortDramaEpisode(
+            index: 1,
+            title: '第1集',
+            url: 'https://s3.example.com/ep1.m3u8',
+          ),
+        ],
+      );
+
+      repo.markLineSucceeded(
+        'https://s2.example.com/ep1.m3u8',
+        sourceId: 's2',
+        latencyMs: 120,
+      );
+      repo.markLineSucceeded(
+        'https://s3.example.com/ep1.m3u8',
+        sourceId: 's3',
+        latencyMs: 420,
+      );
+
+      // 冷却期内，即使 s1 是固定源也要临时让位给健康源，且 s2(120ms) 排在 s3(420ms) 前
+      final sortedCooling = ShortDramaSourceService.sortResolvedLines(
+        [linePinnedSlow, lineNormal, lineFast],
+        pinnedSourceId: 's1',
+        repository: repo,
+        now: t0.add(const Duration(minutes: 1)),
+      );
+      expect(sortedCooling.map((e) => e.sourceId), ['s2', 's3', 's1']);
+
+      // 冷却窗口期满后，s1 自动恢复优先
+      final sortedRecovered = ShortDramaSourceService.sortResolvedLines(
+        [lineNormal, lineFast, linePinnedSlow],
+        pinnedSourceId: 's1',
+        repository: repo,
+        now: t0.add(const Duration(minutes: 6)),
+      );
+      expect(sortedRecovered.first.sourceId, 's1');
+      expect(
+        repo.isSourceCoolingDown(
+          's1',
+          now: t0.add(const Duration(minutes: 6)),
+        ),
+        isFalse,
+      );
+    });
+
+    test('resolveLines 内存缓存命中与 forceRefresh 绕过', () async {
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+      var fetchCount = 0;
+      final service = ShortDramaSourceService(
+        repository: repo,
+        textFetcher: (url) async {
+          fetchCount++;
+          return jsonEncode({
+            'list': [
+              {
+                'vod_id': 88,
+                'vod_name': '缓存测试剧',
+                'type_id': 38,
+                'type_name': '短剧',
+                'vod_play_from': 'm3u8',
+                'vod_play_url': r'第1集$https://cdn.example.com/88/1.m3u8',
+              },
+            ],
+          });
+        },
+      );
+      addTearDown(service.dispose);
+
+      const item = ShortDramaItem(id: 'hg:cache1', title: '缓存测试剧');
+      final first = await service.resolveLines(item);
+      final afterFirst = fetchCount;
+      expect(first, isNotEmpty);
+      expect(afterFirst, greaterThan(0));
+
+      final second = await service.resolveLines(item);
+      expect(second, isNotEmpty);
+      expect(fetchCount, afterFirst);
+
+      await service.resolveLines(item, forceRefresh: true);
+      expect(fetchCount, greaterThan(afterFirst));
+    });
+
+    test('ShortDramaEndPool 同标签优先、排除自身/无封面/重复与轮换回绕', () {
+      const current = ShortDramaItem(
+        id: 'hg:cur',
+        title: '闪婚总裁宠上天',
+        coverUrl: 'https://img.example.com/cur.jpg',
+        tags: ['甜宠', '都市'],
+      );
+      final pool = ShortDramaEndPool.build(
+        current: current,
+        candidates: const [
+          current,
+          ShortDramaItem(id: 'hg:nocover', title: '无封面剧', tags: ['甜宠']),
+          ShortDramaItem(
+            id: 'hg:other',
+            title: '古装探案',
+            coverUrl: 'https://img.example.com/other.jpg',
+            tags: ['古装'],
+            rank: 1,
+          ),
+          ShortDramaItem(
+            id: 'hg:match1',
+            title: '先婚后爱',
+            coverUrl: 'https://img.example.com/m1.jpg',
+            tags: ['甜宠', '都市'],
+            rank: 5,
+          ),
+          ShortDramaItem(
+            id: 'hg:match1_dup',
+            title: '先婚后爱 AI',
+            coverUrl: 'https://img.example.com/m1b.jpg',
+            tags: ['甜宠'],
+            rank: 2,
+          ),
+          ShortDramaItem(
+            id: 'hg:match2',
+            title: '萌宝来袭',
+            coverUrl: 'https://img.example.com/m2.jpg',
+            tags: ['甜宠'],
+            rank: 3,
+          ),
+          ShortDramaItem(
+            id: 'hg:blocked',
+            title: '被屏蔽剧',
+            coverUrl: 'https://img.example.com/b.jpg',
+            tags: ['虐恋'],
+          ),
+          ShortDramaItem(
+            id: 'hg:extra',
+            title: '都市逆袭',
+            coverUrl: 'https://img.example.com/e.jpg',
+            tags: ['都市'],
+            rank: 4,
+          ),
+        ],
+        isBlocked: (item) => item.tags.contains('虐恋'),
+      );
+
+      expect(pool.items.map((e) => e.id), [
+        'hg:match1',
+        'hg:match2',
+        'hg:extra',
+        'hg:other',
+      ]);
+
+      final b1 = pool.nextBatch();
+      expect(b1.wrapped, isFalse);
+      expect(b1.items.map((e) => e.id), ['hg:match1', 'hg:match2', 'hg:extra']);
+
+      final b2 = pool.nextBatch();
+      expect(b2.items.length, 3);
+      expect(b2.items.first.id, 'hg:other');
+      expect(b2.wrapped, isTrue);
+    });
+
+    test('ShortDramaEpisodePreheater 遵守片尾窗口、省流/暂停守卫、换剧清账与种子消费', () async {
+      var now = DateTime(2026, 12, 19, 12, 0);
+      var metered = false;
+      final fetchedUrls = <String>[];
+      final cancelledTokens = <CancelToken>[];
+
+      final preheater = ShortDramaEpisodePreheater(
+        clock: () => now,
+        isMetered: () => metered,
+        fetcher: (url, {required headers, required cancelToken}) async {
+          fetchedUrls.add(url);
+          cancelToken.whenCancel.then((_) => cancelledTokens.add(cancelToken));
+          return (
+            body: '#EXTM3U\n#EXTINF:5.0,\nhttps://cdn.example.com/seg0.ts\n',
+            finalUrl: url,
+          );
+        },
+      );
+      addTearDown(preheater.dispose);
+
+      // 剩余 > 12s 不触发
+      expect(
+        preheater.maybeWarm(
+          scope: 'd1',
+          nextEpisodeUrl: 'https://cdn.example.com/ep2.m3u8',
+          headers: const {},
+          position: const Duration(seconds: 10),
+          duration: const Duration(seconds: 60),
+          isPlaying: true,
+          isBuffering: false,
+        ),
+        isFalse,
+      );
+
+      // 省流模式不触发
+      metered = true;
+      expect(
+        preheater.maybeWarm(
+          scope: 'd1',
+          nextEpisodeUrl: 'https://cdn.example.com/ep2.m3u8',
+          headers: const {},
+          position: const Duration(seconds: 52),
+          duration: const Duration(seconds: 60),
+          isPlaying: true,
+          isBuffering: false,
+        ),
+        isFalse,
+      );
+
+      // 恢复 Wi-Fi 后剩余 8s 触发并产出新鲜种子
+      metered = false;
+      expect(
+        preheater.maybeWarm(
+          scope: 'd1',
+          nextEpisodeUrl: 'https://cdn.example.com/ep2.m3u8',
+          headers: const {},
+          position: const Duration(seconds: 52),
+          duration: const Duration(seconds: 60),
+          isPlaying: true,
+          isBuffering: false,
+        ),
+        isTrue,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(fetchedUrls, ['https://cdn.example.com/ep2.m3u8']);
+
+      // 同一集不重复热
+      expect(
+        preheater.maybeWarm(
+          scope: 'd1',
+          nextEpisodeUrl: 'https://cdn.example.com/ep2.m3u8',
+          headers: const {},
+          position: const Duration(seconds: 55),
+          duration: const Duration(seconds: 60),
+          isPlaying: true,
+          isBuffering: false,
+        ),
+        isFalse,
+      );
+
+      // 消费新鲜种子
+      final seed = preheater.consumeFreshSeed('https://cdn.example.com/ep2.m3u8');
+      expect(seed, isNotNull);
+      expect(seed!.resolvedCdnGroup, isNotEmpty);
+
+      // 过期种子返回 null
+      now = now.add(const Duration(seconds: 20));
+      expect(
+        preheater.consumeFreshSeed('https://cdn.example.com/ep2.m3u8'),
+        isNull,
+      );
+
+      // 换剧清账并允许重热
+      preheater.maybeWarm(
+        scope: 'd2',
+        nextEpisodeUrl: 'https://cdn.example.com/ep2.m3u8',
+        headers: const {},
+        position: const Duration(seconds: 55),
+        duration: const Duration(seconds: 60),
+        isPlaying: true,
+        isBuffering: false,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(fetchedUrls.length, 2);
+      expect(preheater.attemptedKeys, ['https://cdn.example.com/ep2.m3u8']);
+    });
+
+    test('片尾伪时长守卫与脱敏诊断摘要不含完整链接', () async {
+      expect(
+        ShortDramaPlaybackSession.isValidCompletion(
+          duration: const Duration(milliseconds: 500),
+          position: const Duration(milliseconds: 200),
+        ),
+        isFalse,
+      );
+      expect(
+        ShortDramaPlaybackSession.isValidCompletion(
+          duration: const Duration(seconds: 60),
+          position: const Duration(seconds: 60),
+        ),
+        isTrue,
+      );
+
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+      final service = ShortDramaSourceService(repository: repo);
+      addTearDown(service.dispose);
+      final controls = PlayerControlsController(
+        shaderAssetService: ShaderAssetService(),
+        audioController: AudioController(),
+      );
+      final session = ShortDramaPlaybackSession(
+        args: const ShortDramaPlaybackArgs(
+          item: ShortDramaItem(id: 'hg:diag1', title: '诊断测试剧'),
+          lines: [
+            ShortDramaResolvedLine(
+              sourceId: 's1',
+              sourceName: '测试源',
+              vodId: '1',
+              episodes: [
+                ShortDramaEpisode(
+                  index: 1,
+                  title: '第1集',
+                  url: 'https://secret.cdn.example.com/path/ep1.m3u8?token=abc123',
+                ),
+              ],
+            ),
+          ],
+        ),
+        controls: controls,
+        sourceService: service,
+      );
+      final summary = session.buildDiagnosticSummary();
+      expect(summary, contains('诊断测试剧'));
+      expect(summary, contains('example.com'));
+      expect(summary, isNot(contains('token=abc123')));
+      expect(summary, isNot(contains('/path/ep1.m3u8')));
+      await session.close();
+      controls.dispose();
+    });
+
+    test('HongguoCatalogService 提取真实热搜词并支持静默刷新失败保留旧数据', () async {
+      var shouldFail = false;
+      final repo = ShortDramaRepository(
+        sourcesBox: sourcesBox,
+        stateBox: stateBox,
+      );
+      await repo.init(forceReinit: true);
+      final catalog = HongguoCatalogService(
+        repository: repo,
+        textFetcher: (_) async {
+          if (shouldFail) throw const SocketException('offline');
+          return jsonEncode({
+            'code': 0,
+            'data': {
+              'has_more': false,
+              'cell_view': {
+                'cell_data': [
+                  {
+                    'video_data': [
+                      {
+                        'series_id': '1',
+                        'title': '灵葫仙缘：凡夫问道',
+                        'recommend_info': '{"rank": 1}',
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          });
+        },
+      );
+      addTearDown(catalog.dispose);
+
+      await catalog.refreshBoard(HongguoBoard.hotSearch);
+      expect(catalog.hotSearchKeywords, ['灵葫仙缘']);
+      shouldFail = true;
+      await catalog.refreshBoard(HongguoBoard.hotSearch, silent: true);
+      expect(catalog.hotSearchKeywords, ['灵葫仙缘']);
+      expect(catalog.errorFor(HongguoBoard.hotSearch), isNull);
+    });
+
+    testWidgets('ShortDramaDetailPage 自动定位续播分段并展示真实延迟与冷却状态', (
+      tester,
+    ) async {
+      final repo = await tester.runAsync(() async {
+        final r = ShortDramaRepository(
+          sourcesBox: sourcesBox,
+          stateBox: stateBox,
+        );
+        await r.init(forceReinit: true);
+        const drama = ShortDramaItem(
+          id: 'hg:detail_test',
+          title: '分段测试剧',
+          coverUrl: '',
+          tags: ['甜宠'],
+        );
+        await r.saveWatchProgress(
+          item: drama,
+          episodeIndex: 64,
+          episodeTitle: '第65集',
+          positionMs: 30000,
+          durationMs: 60000,
+          preferredSourceId: 's_fast',
+        );
+        return r;
+      });
+      const drama = ShortDramaItem(
+        id: 'hg:detail_test',
+        title: '分段测试剧',
+        coverUrl: '',
+        tags: ['甜宠'],
+      );
+      repo!.markLineSucceeded(
+        'https://fast.example.com/1.m3u8',
+        sourceId: 's_fast',
+        latencyMs: 142,
+      );
+      repo.markLineFailed('https://cool.example.com/1.m3u8', sourceId: 's_cool');
+      repo.markLineFailed('https://cool.example.com/2.m3u8', sourceId: 's_cool');
+
+      final service = ShortDramaSourceService(
+        repository: repo,
+        textFetcher: (url) async {
+          if (url.contains('fast') || url.contains('mdzyapi')) {
+            return jsonEncode({
+              'list': [
+                {
+                  'vod_id': 10,
+                  'vod_name': '分段测试剧',
+                  'type_id': 38,
+                  'type_name': '短剧',
+                  'vod_play_from': 'm3u8',
+                  'vod_play_url': [
+                    for (var i = 1; i <= 70; i++)
+                      '第$i集\$https://fast.example.com/$i.m3u8',
+                  ].join('#'),
+                },
+              ],
+            });
+          }
+          return jsonEncode({'list': const []});
+        },
+      );
+      addTearDown(service.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            extensions: const [KazumiThemeTokens.dark],
+          ),
+          home: ShortDramaDetailPage(
+            item: drama,
+            sourceService: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 自动跳转到第 65 集所在分段（61–90 / 61–70）
+      expect(find.text('第65集'), findsOneWidget);
+      expect(find.textContaining('继续 · 第65集 (50%)'), findsOneWidget);
+      expect(find.text('刷新线路'), findsOneWidget);
+    });
+
+    testWidgets('ShortDramaSearchPage 展示红果热搜词与本机搜索历史', (tester) async {
+      final repo = (await tester.runAsync(() async {
+        final r = ShortDramaRepository(
+          sourcesBox: sourcesBox,
+          stateBox: stateBox,
+        );
+        await r.init(forceReinit: true);
+        await r.addSearchHistory('重生之逆袭');
+        return r;
+      }))!;
+      final catalog = HongguoCatalogService(
+        repository: repo,
+        textFetcher: (_) async => jsonEncode({
+          'code': 0,
+          'data': {
+            'has_more': false,
+            'cell_view': {
+              'cell_data': [
+                {
+                  'video_data': [
+                    {
+                      'series_id': '1',
+                      'title': '热搜测试剧：番外',
+                      'recommend_info': '{"rank": 1}',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      );
+      addTearDown(catalog.dispose);
+      await tester.runAsync(
+        () => catalog.refreshBoard(HongguoBoard.hotSearch),
+      );
+      final service = ShortDramaSourceService(repository: repo);
+      addTearDown(service.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            extensions: const [KazumiThemeTokens.dark],
+          ),
+          home: ShortDramaSearchPage(
+            sourceService: service,
+            catalogService: catalog,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('红果热搜：'), findsOneWidget);
+      expect(find.text('热搜测试剧'), findsOneWidget);
+      expect(find.text('最近搜索'), findsOneWidget);
+      expect(find.text('重生之逆袭'), findsOneWidget);
+    });
+
+    testWidgets('ShortDramaEndCard 与 ShortDramaUpcomingBanner 交互正常', (
+      tester,
+    ) async {
+      var replayed = false;
+      var refreshed = false;
+      var closed = false;
+      var playNow = false;
+      var cancelled = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            extensions: const [KazumiThemeTokens.dark],
+          ),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                ShortDramaEndCard(
+                  title: '完结测试剧',
+                  totalEpisodes: 80,
+                  recommendations: const [
+                    ShortDramaItem(id: 'hg:r1', title: '推荐剧一', episodeCount: 60),
+                    ShortDramaItem(id: 'hg:r2', title: '推荐剧二', episodeCount: 70),
+                  ],
+                  canRefresh: true,
+                  onRefreshBatch: () => refreshed = true,
+                  onSelectRecommendation: (_) {},
+                  onReplayFirst: () => replayed = true,
+                  onClose: () => closed = true,
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ShortDramaUpcomingBanner(
+                    upcoming: const ShortDramaUpcomingNext(
+                      episodeIndex: 1,
+                      episodeTitle: '第2集',
+                      remainingSeconds: 3,
+                    ),
+                    onPlayNow: () => playNow = true,
+                    onCancel: () => cancelled = true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('本剧已看完'), findsOneWidget);
+      expect(find.text('推荐剧一'), findsOneWidget);
+      await tester.tap(find.text('换一批'));
+      await tester.tap(find.text('重新看第 1 集'));
+      await tester.tap(find.text('返回继续看'));
+      await tester.tap(find.text('立即播放'));
+      await tester.tap(find.text('取消'));
+      expect(refreshed, isTrue);
+      expect(replayed, isTrue);
+      expect(closed, isTrue);
+      expect(playNow, isTrue);
+      expect(cancelled, isTrue);
+    });
+
+    testWidgets('ShortDramaBrowsePage 渲染继续追剧条与 TOP 3 领奖台', (tester) async {
+      final repo = (await tester.runAsync(() async {
+        final r = ShortDramaRepository(
+          sourcesBox: sourcesBox,
+          stateBox: stateBox,
+        );
+        await r.init(forceReinit: true);
+        await r.saveWatchProgress(
+          item: const ShortDramaItem(id: 'hg:hist1', title: '继续观看测试剧'),
+          episodeIndex: 5,
+          episodeTitle: '第6集',
+          positionMs: 20000,
+          durationMs: 60000,
+        );
+        return r;
+      }))!;
+      final catalog = HongguoCatalogService(
+        repository: repo,
+        textFetcher: (_) async => jsonEncode({
+          'code': 0,
+          'data': {
+            'has_more': false,
+            'cell_view': {
+              'cell_data': [
+                {
+                  'video_data': [
+                    for (var i = 1; i <= 5; i++)
+                      {
+                        'series_id': '$i',
+                        'title': '热榜剧$i',
+                        'rec_text': '${100 - i}万推荐',
+                        'recommend_info': '{"rank": $i}',
+                      },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+      );
+      addTearDown(catalog.dispose);
+      await tester.runAsync(
+        () => catalog.refreshBoard(HongguoBoard.hotPlay),
+      );
+      final service = ShortDramaSourceService(
+        repository: repo,
+        textFetcher: (_) async => jsonEncode({'list': const []}),
+      );
+      addTearDown(service.dispose);
+      await tester.runAsync(
+        () => service.loadLatestFeed(ShortDramaCategory.all),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            extensions: const [KazumiThemeTokens.dark],
+          ),
+          home: Scaffold(
+            body: ShortDramaBrowsePage(
+              catalogService: catalog,
+              sourceService: service,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('继续追剧'), findsOneWidget);
+      expect(find.text('继续观看测试剧'), findsOneWidget);
+      expect(find.text('TOP 1'), findsOneWidget);
+      expect(find.text('TOP 2'), findsOneWidget);
+      expect(find.text('TOP 3'), findsOneWidget);
+      await tester.drag(
+        find.byType(CustomScrollView),
+        const Offset(0, -500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('热榜剧4'), findsOneWidget);
     });
   });
 }

@@ -81,7 +81,19 @@
 
 ---
 
-## 4. 验收边界声明
+## 4. 参考 HGuoX 的体验与工程化优化（2026-12-19）
 
-- 本轮已完成：`flutter analyze --no-pub --no-fatal-infos --fatal-warnings` 零警告/零错误通过；`dbku-short-drama.json` 实网分类/目录/搜索/详情/选集解析与 `ffprobe` 首分片核验通过；单元与 Widget 回归测试（含 7 份预置短剧规则增量安装与点播隔离、独播库 XPath 规则解析、JSON/`kazumi://` 导入极简 XPath 规则、`ShortDramaPlaybackSession` 网页嗅探调用/失败容灾/资源释放、`ShortDramaSourcesPage` 统一规则视图）全部通过。
-- **未替代真机验收**：以上测试未替代 Windows / Android 手机 / Android TV / macOS / iOS 真机环境下的真实 WebView 网页嗅探起播、竖屏播放手势、播完自动连播与冷启动续播验收，须在目标构建后独立手测。
+- **合规与许可边界**：参考 [feyakit/HGuoX](https://github.com/feyakit/HGuoX) 的产品交互思路与工程方法论，以纯 Dart/Flutter 独立实现，**不引入其 `PolyForm Noncommercial 1.0.0` 代码，不接入 `huangguoai.com` 或其镜像站源，不新增任何无后端接口的假控件**（如评论、账号、发帖或会员卡）。
+- **本轮已落地优化**：
+  1. **独立健康避让与智能选线**：`ShortDramaRepository` 新增按 `sourceId` 的连续失败计数（连续失败 2 次进入 5 分钟短窗口避让，偶发单次抖动不直接拉黑固定源）与最新实测延迟记忆；`ShortDramaSourceService.sortResolvedLines` 自动降权冷却线路，并在双方均有真实测速且差距 ≥ 120ms 时按延迟优选（绝不编造未测数值）；支持域名族折叠（`shortDramaDomainFamily`）。
+  2. **下一集 HLS 静默预热（`ShortDramaEpisodePreheater`）**：在片尾 12s 内（对齐 `HlsProxyService` 默认 15s 种子 TTL）、平稳在播、页面可见且非移动数据省流模式时提前拉取下一集 `.m3u8` 播放列表种子，换剧/换线即清账并取消在途请求，记账上限 24 条；切集透传当前倍速与预热种子。
+  3. **片尾伪时长守卫、连播倒计时与结束态推荐卡**：`ShortDramaPlaybackSession` 拒绝将 `< 2s` 异常短流误判播完；多集剧播完提供 3s 可取消「即将连播」悬浮倒计时；全剧播完（含合全集）展示 `ShortDramaEndCard`（3 部同类推荐 + `ShortDramaEndPool` 游标轮换「换一批」+ 重新看第 1 集 + 返回继续看 / 右上角 × 关闭）；错误页新增一键「复制诊断」（已脱敏，不含完整直链与参数）。
+  4. **大厅、详情与搜索体验升级**：大厅新增「继续追剧」横向迷你续播条（带真实进度条）、红果热榜 TOP 3 金银铜领奖台、数据新鲜度（回前台 / 5 分钟静默刷新，失败保留旧内容）、「最新全集」触底分页与「换一批」洗牌、长按海报快捷菜单、短剧标签屏蔽偏好（独立保存于 `plus_short_drama_state_v1`、可暂停/恢复）、清空历史二次确认与追剧多选批量移除；详情页新增封面主色氛围光晕（`ResizeImage` 48px 采样 + 24 条内存缓存）、自动定位上次观看集分段、真实延迟/冷却徽标与 3 分钟应用层 `resolveLines` 缓存（不向 URL 拼 `_t=` 参数）；搜索页接入红果真实热搜词（`HongguoBoard.hotSearch`）与本机搜索历史。
+  5. **播放页细节**：选集面板分段自动跟随当前播放集；手机竖屏视窗比例放宽至最大 60% 高度（`0.62–16/9`）；底层增加柔和封面氛围背景（尊重禁用动画设置，不干预硬件视频层）。
+
+---
+
+## 5. 验收边界声明
+
+- 本轮已完成：`flutter analyze --no-pub --no-fatal-infos --fatal-warnings` 零警告/零错误通过；`dbku-short-drama.json` 实网分类/目录/搜索/详情/选集解析与 `ffprobe` 首分片核验通过；单元与 Widget 回归测试（含 7 份预置短剧规则增量安装与点播隔离、独播库 XPath 规则解析、JSON/`kazumi://` 导入极简 XPath 规则、`ShortDramaPlaybackSession` 网页嗅探调用/失败容灾/资源释放、`ShortDramaSourcesPage` 统一规则视图，以及 2026-12-19 新增的连续失败避让、预热器守卫、推荐池轮换、伪时长守卫、脱敏诊断、标签屏蔽、搜索历史、大厅/详情/搜索/结束卡 Widget 测试）全部通过。
+- **未替代真机验收**：以上测试未替代 Windows / Android 手机 / Android TV / macOS / iOS 真机环境下的真实 WebView 网页嗅探起播、下一集预热实测提速、竖屏播放手势、播完连播倒计时/结束卡与冷启动续播验收，须在目标构建后独立手测。

@@ -22,10 +22,17 @@ class ShortDramaRepository extends ChangeNotifier {
   static const String _favoritesKey = 'sd_favorites_v1';
   static const String _progressKey = 'sd_progress_v1';
   static const String _pinnedSourceKey = 'sd_pinned_source_v1';
+  static const String _searchHistoryKey = 'sd_search_history_v1';
+  static const String _blockedTagsKey = 'sd_blocked_tags_v1';
+  static const String _tagFilterPausedKey = 'sd_tag_filter_paused_v1';
   static const String _boardCachePrefix = 'sd_board_cache:';
 
   static const int maxProgressEntries = 100;
+  static const int maxSearchHistoryEntries = 15;
+  static const int maxBlockedTags = 40;
+  static const int sourceFailureThreshold = 2;
   static const Duration lineFailureCooldown = Duration(minutes: 10);
+  static const Duration sourceFailureCooldown = Duration(minutes: 5);
 
   /// 2026-12-02 实网与 ffprobe 核验通过的公开无加密短剧全集来源池。
   ///
@@ -148,9 +155,15 @@ class ShortDramaRepository extends ChangeNotifier {
   final Map<String, ShortDramaItem> _favorites = {};
   final Map<String, ShortDramaWatchProgress> _progress = {};
   final Map<String, String> _pinnedSources = {};
+  final List<String> _searchHistory = [];
+  final List<String> _blockedTags = [];
+  bool _tagFilterPaused = false;
 
   final Map<String, DateTime> _failedUrlCooldownUntil = {};
   final Map<String, int> _lineLatencyMs = {};
+  final Map<String, int> _sourceFailureStreaks = {};
+  final Map<String, DateTime> _sourceCooldownUntil = {};
+  final Map<String, int> _sourceLatencyMs = {};
 
   bool get isInitialized => _initialized;
 
@@ -351,10 +364,80 @@ class ShortDramaRepository extends ChangeNotifier {
         }
       } catch (_) {}
     }
+
+    _searchHistory.clear();
+    final rawHistory = _stateBox.get(_searchHistoryKey);
+    if (rawHistory != null && rawHistory.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawHistory);
+        if (decoded is List) {
+          final seen = <String>{};
+          for (final item in decoded) {
+            if (item is String) {
+              final trimmed = item.trim();
+              final key = trimmed.toLowerCase();
+              if (trimmed.isNotEmpty && seen.add(key)) {
+                _searchHistory.add(trimmed);
+                if (_searchHistory.length >= maxSearchHistoryEntries) break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    _blockedTags.clear();
+    final rawBlocked = _stateBox.get(_blockedTagsKey);
+    if (rawBlocked != null && rawBlocked.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawBlocked);
+        if (decoded is List) {
+          final seen = <String>{};
+          for (final item in decoded) {
+            if (item is String) {
+              final trimmed = item.trim();
+              final key = normalizeShortDramaTag(trimmed);
+              if (trimmed.isNotEmpty && seen.add(key)) {
+                _blockedTags.add(trimmed);
+                if (_blockedTags.length >= maxBlockedTags) break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    _tagFilterPaused = _stateBox.get(_tagFilterPausedKey) == '1';
   }
 
   List<ShortDramaSourceConfig> get sources => List.unmodifiable(_sources);
   List<ShortDramaItem> get favoriteItems => _favorites.values.toList();
+  List<String> get searchHistory => List.unmodifiable(_searchHistory);
+  List<String> get blockedTags => List.unmodifiable(_blockedTags);
+  bool get tagFilterPaused => _tagFilterPaused;
+  bool get isTagFilteringActive =>
+      !_tagFilterPaused && _blockedTags.isNotEmpty;
+
+  /// 若剧目标签命中已启用的屏蔽规则，返回命中的标签名；否则返回 null。
+  String? blockedTagReason(Iterable<String> tags) {
+    if (!isTagFilteringActive) return null;
+    final blockedKeys = {
+      for (final tag in _blockedTags) normalizeShortDramaTag(tag),
+    };
+    for (final tag in tags) {
+      final key = normalizeShortDramaTag(tag);
+      if (key.isNotEmpty && blockedKeys.contains(key)) {
+        return tag.trim();
+      }
+    }
+    return null;
+  }
+
+  bool isTagBlocked(String tag) {
+    final key = normalizeShortDramaTag(tag);
+    if (key.isEmpty) return false;
+    return _blockedTags.any((item) => normalizeShortDramaTag(item) == key);
+  }
 
   List<ShortDramaWatchProgress> get recentProgress {
     final list = _progress.values.toList(growable: false);
@@ -421,6 +504,27 @@ class ShortDramaRepository extends ChangeNotifier {
     notifyListeners();
   });
 
+  /// 批量取消追剧（多选管理）。
+  Future<void> removeFavorites(Iterable<String> dramaIds) =>
+      _writes.run(() async {
+        await ensureInitialized();
+        var changed = false;
+        for (final id in dramaIds) {
+          if (_favorites.remove(id) != null) {
+            changed = true;
+          }
+        }
+        if (!changed) return;
+        await _stateBox.put(
+          _favoritesKey,
+          jsonEncode({
+            for (final entry in _favorites.entries)
+              entry.key: entry.value.toJson(),
+          }),
+        );
+        notifyListeners();
+      });
+
   Future<void> saveWatchProgress({
     required ShortDramaItem item,
     required int episodeIndex,
@@ -469,6 +573,91 @@ class ShortDramaRepository extends ChangeNotifier {
         for (final entry in _progress.entries) entry.key: entry.value.toJson(),
       }),
     );
+    notifyListeners();
+  });
+
+  Future<void> clearAllProgress() => _writes.run(() async {
+    await ensureInitialized();
+    if (_progress.isEmpty) return;
+    _progress.clear();
+    await _stateBox.put(_progressKey, jsonEncode(const <String, dynamic>{}));
+    notifyListeners();
+  });
+
+  Future<void> addSearchHistory(String rawKeyword) => _writes.run(() async {
+    await ensureInitialized();
+    final trimmed = rawKeyword.trim();
+    if (trimmed.isEmpty) return;
+    final key = trimmed.toLowerCase();
+    _searchHistory.removeWhere((item) => item.toLowerCase() == key);
+    _searchHistory.insert(0, trimmed);
+    if (_searchHistory.length > maxSearchHistoryEntries) {
+      _searchHistory.removeRange(
+        maxSearchHistoryEntries,
+        _searchHistory.length,
+      );
+    }
+    await _stateBox.put(_searchHistoryKey, jsonEncode(_searchHistory));
+    notifyListeners();
+  });
+
+  Future<void> removeSearchHistory(String rawKeyword) => _writes.run(() async {
+    await ensureInitialized();
+    final key = rawKeyword.trim().toLowerCase();
+    final before = _searchHistory.length;
+    _searchHistory.removeWhere((item) => item.toLowerCase() == key);
+    if (_searchHistory.length == before) return;
+    await _stateBox.put(_searchHistoryKey, jsonEncode(_searchHistory));
+    notifyListeners();
+  });
+
+  Future<void> clearSearchHistory() => _writes.run(() async {
+    await ensureInitialized();
+    if (_searchHistory.isEmpty) return;
+    _searchHistory.clear();
+    await _stateBox.put(_searchHistoryKey, jsonEncode(const <String>[]));
+    notifyListeners();
+  });
+
+  Future<void> blockTag(String rawTag) => _writes.run(() async {
+    await ensureInitialized();
+    final trimmed = rawTag.trim();
+    final key = normalizeShortDramaTag(trimmed);
+    if (trimmed.isEmpty || key.isEmpty) return;
+    if (_blockedTags.any((item) => normalizeShortDramaTag(item) == key)) {
+      return;
+    }
+    _blockedTags.insert(0, trimmed);
+    if (_blockedTags.length > maxBlockedTags) {
+      _blockedTags.removeRange(maxBlockedTags, _blockedTags.length);
+    }
+    await _stateBox.put(_blockedTagsKey, jsonEncode(_blockedTags));
+    notifyListeners();
+  });
+
+  Future<void> unblockTag(String rawTag) => _writes.run(() async {
+    await ensureInitialized();
+    final key = normalizeShortDramaTag(rawTag);
+    final before = _blockedTags.length;
+    _blockedTags.removeWhere((item) => normalizeShortDramaTag(item) == key);
+    if (_blockedTags.length == before) return;
+    await _stateBox.put(_blockedTagsKey, jsonEncode(_blockedTags));
+    notifyListeners();
+  });
+
+  Future<void> clearBlockedTags() => _writes.run(() async {
+    await ensureInitialized();
+    if (_blockedTags.isEmpty) return;
+    _blockedTags.clear();
+    await _stateBox.put(_blockedTagsKey, jsonEncode(const <String>[]));
+    notifyListeners();
+  });
+
+  Future<void> setTagFilterPaused(bool paused) => _writes.run(() async {
+    await ensureInitialized();
+    if (_tagFilterPaused == paused) return;
+    _tagFilterPaused = paused;
+    await _stateBox.put(_tagFilterPausedKey, paused ? '1' : '0');
     notifyListeners();
   });
 
@@ -526,12 +715,18 @@ class ShortDramaRepository extends ChangeNotifier {
     );
   });
 
-  // === 线路健康与延迟遥测（内存态）===
+  // === 线路健康与延迟遥测（内存态；连续失败达阈值进入短窗口避让）===
 
-  void markLineFailed(String url, {DateTime? now}) {
-    _failedUrlCooldownUntil[url] = (now ?? DateTime.now()).add(
-      lineFailureCooldown,
-    );
+  void markLineFailed(String url, {String? sourceId, DateTime? now}) {
+    final cur = now ?? DateTime.now();
+    _failedUrlCooldownUntil[url] = cur.add(lineFailureCooldown);
+    if (sourceId != null && sourceId.isNotEmpty) {
+      final streak = (_sourceFailureStreaks[sourceId] ?? 0) + 1;
+      _sourceFailureStreaks[sourceId] = streak;
+      if (streak >= sourceFailureThreshold) {
+        _sourceCooldownUntil[sourceId] = cur.add(sourceFailureCooldown);
+      }
+    }
   }
 
   bool isLineCoolingDown(String url, {DateTime? now}) {
@@ -545,12 +740,53 @@ class ShortDramaRepository extends ChangeNotifier {
     return true;
   }
 
-  void markLineSucceeded(String url, {int? latencyMs}) {
+  bool isSourceCoolingDown(String sourceId, {DateTime? now}) {
+    if (sourceId.isEmpty) return false;
+    final until = _sourceCooldownUntil[sourceId];
+    if (until == null) return false;
+    final cur = now ?? DateTime.now();
+    if (!cur.isBefore(until)) {
+      _sourceCooldownUntil.remove(sourceId);
+      _sourceFailureStreaks.remove(sourceId);
+      return false;
+    }
+    return true;
+  }
+
+  int sourceFailureStreak(String sourceId) =>
+      _sourceFailureStreaks[sourceId] ?? 0;
+
+  void markLineSucceeded(String url, {String? sourceId, int? latencyMs}) {
     _failedUrlCooldownUntil.remove(url);
     if (latencyMs != null && latencyMs >= 0) {
       _lineLatencyMs[url] = latencyMs;
     }
+    if (sourceId != null && sourceId.isNotEmpty) {
+      _sourceFailureStreaks.remove(sourceId);
+      _sourceCooldownUntil.remove(sourceId);
+      if (latencyMs != null && latencyMs >= 0) {
+        _sourceLatencyMs[sourceId] = latencyMs;
+      }
+    }
   }
 
   int? lineLatencyMs(String url) => _lineLatencyMs[url];
+  int? sourceLatencyMs(String sourceId) => _sourceLatencyMs[sourceId];
+
+  /// 优先返回单集 URL 实测延迟，未测时回退同来源站最新实测延迟（无记录返回 null，不伪造数值）。
+  int? bestMeasuredLatencyMs({required String url, required String sourceId}) =>
+      _lineLatencyMs[url] ?? _sourceLatencyMs[sourceId];
+
+  /// 仅当该线路或来源站处于冷却避让期时返回 true。
+  bool isResolvedLineCoolingDown(
+    ShortDramaResolvedLine line, {
+    DateTime? now,
+  }) {
+    if (isSourceCoolingDown(line.sourceId, now: now)) return true;
+    if (line.episodes.isNotEmpty &&
+        isLineCoolingDown(line.episodes.first.url, now: now)) {
+      return true;
+    }
+    return false;
+  }
 }
