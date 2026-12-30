@@ -5,7 +5,7 @@ class ApiEndpoints {
   static const String version = appBuildName ?? '0.0.0';
 
   /// 规则API级别。9 支持搜索来源模板 sourceTemplate。
-  static const int apiLevel = 9;
+  static const int apiLevel = 10;
 
   /// Kazumi Plus 仓库与当前发行版本所在的源码分支。
   static const String _githubRepository = 'wy32428011/kazumi-plus';
