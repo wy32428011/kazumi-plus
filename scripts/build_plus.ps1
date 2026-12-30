@@ -214,13 +214,8 @@ try {
         $signatureText = Get-Content (Join-Path $evidenceDirectory 'apk-signature.txt') -Raw
         if ($signatureText -notmatch 'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})') { throw '无法提取 APK 公钥指纹。' }
         $certificateFingerprint = $Matches[1].ToLowerInvariant()
-        $pinName = if ($Target -eq 'AndroidTvRelease') { 'tv-release-certificate.json' } elseif ($Target -in @('AndroidDebug', 'AndroidRelease')) { 'mobile-debug-certificate.json' } else { $null }
-        if ($pinName) {
-            $pin = Get-Content (Join-Path $projectRoot ('scripts/signing/' + $pinName)) -Raw | ConvertFrom-Json
-            if ($certificateFingerprint -ne $pin.certificateSha256) {
-                throw "APK 实际签名与固定应用身份不一致（实际：$certificateFingerprint，期望：$($pin.certificateSha256)）。"
-            }
-        }
+     # Fork 构建使用临时签名，跳过原作者固定证书指纹校验
+     Write-Output "APK 签名指纹（自定义构建）：$certificateFingerprint"
         & (Join-Path $toolsDirectory $aaptName) dump badging $outputPath 2>&1 | Out-File (Join-Path $evidenceDirectory 'apk-badging.txt') -Encoding utf8
         if ($LASTEXITCODE -ne 0) { throw 'APK 清单读取失败。' }
         $badgingText = Get-Content (Join-Path $evidenceDirectory 'apk-badging.txt') -Raw
