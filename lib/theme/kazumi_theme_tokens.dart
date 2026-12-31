@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/utils/constants.dart';
 
-/// 现代圆角柔和主题令牌（参考 Animeko / Material 3 风格）。
+/// 现代圆角柔和主题令牌（樱花淡粉 + 暖调暗色层阶）。
 ///
-/// 采用柔和深灰蓝层阶（`#101218` -> `#181B24` -> `#202430` -> `#2A2F3E`）
-/// 与清新蓝紫强调色（`#6C9EFF`），大幅弱化生硬描边并提升圆角质感。
+/// 暗色模式采用深莓果暖灰层阶（`#171118` -> `#211823` -> `#2B202E` -> `#37293B`）
+/// 与樱花粉强调色（`#FF7CA3`），大幅弱化生硬描边并提升圆角质感。
 @immutable
 class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   const KazumiThemeTokens({
@@ -39,14 +39,14 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   final Color warning;
   final Color danger;
 
-  /// 默认主强调色：清新蓝紫（保留 [tungstenGold] 标识符向后兼容）。
-  static const Color tungstenGold = Color(0xFF6C9EFF);
+  /// 默认主强调色：樱花粉（保留 [tungstenGold] 标识符向后兼容）。
+  static const Color tungstenGold = Color(0xFFFF7CA3);
 
   /// 语义别名。
   static const Color obsidianAmber = tungstenGold;
 
-  /// 浅色模式主强调色：沉稳蔚蓝（白底高对比度）。
-  static const Color warmBronze = Color(0xFF3B6FD4);
+  /// 浅色模式主强调色：深莓果玫红（白底高对比度）。
+  static const Color warmBronze = Color(0xFFC94A76);
 
   /// 当前令牌是否处于深色基底。
   bool get isDark =>
@@ -54,23 +54,23 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
 
   /// 高层级弹窗、悬停卡片与浮层使用的柔和描边。
   Color get hairlineStrong => isDark
-      ? Color.lerp(hairline, Colors.white, 0.10)!
+      ? Color.lerp(hairline, Colors.white, 0.12)!
       : Color.lerp(hairline, Colors.black, 0.08)!;
 
   /// 选中胶囊、激活卡片使用的半透明强调色描边。
-  Color get accentBorder => accent.withValues(alpha: isDark ? 0.48 : 0.36);
+  Color get accentBorder => accent.withValues(alpha: isDark ? 0.52 : 0.38);
 
   /// 顶部 1px 微光高光边线色值。
   Color get topSheen =>
-      isDark ? const Color(0x14FFFFFF) : const Color(0xB3FFFFFF);
+      isDark ? const Color(0x18FFF1F6) : const Color(0xCCFFFFFF);
 
   /// 卡片微光分层渐变（零模糊开销）。
   LinearGradient get cardSheenGradient => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? [Color.lerp(surface1, surface2, 0.38)!, surface1]
-        : [surface1, Color.lerp(surface1, surface2, 0.22)!],
+        ? [Color.lerp(surface1, surface2, 0.42)!, surface1]
+        : [surface1, Color.lerp(surface1, surface2, 0.28)!],
   );
 
   /// 悬浮控制面板/抽屉柔和渐变。
@@ -89,64 +89,64 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   );
 
   /// 海报底部柔和暗角渐变遮罩。
-  LinearGradient get posterScrimGradient => const LinearGradient(
+  LinearGradient get posterScrimGradient => LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    stops: [0.0, 0.50, 0.80, 1.0],
+    stops: const [0.0, 0.50, 0.80, 1.0],
     colors: [
-      Color(0x00101218),
-      Color(0x14101218),
-      Color(0x88101218),
-      Color(0xD9101218),
+      canvas.withValues(alpha: 0.0),
+      canvas.withValues(alpha: 0.12),
+      canvas.withValues(alpha: 0.58),
+      canvas.withValues(alpha: 0.90),
     ],
   );
 
   static const KazumiThemeTokens dark = KazumiThemeTokens(
-    canvas: Color(0xFF101218),
-    surface1: Color(0xFF181B24),
-    surface2: Color(0xFF202430),
-    surface3: Color(0xFF2A2F3E),
-    hairline: Color(0xFF2B3142),
+    canvas: Color(0xFF171118),
+    surface1: Color(0xFF211823),
+    surface2: Color(0xFF2B202E),
+    surface3: Color(0xFF37293B),
+    hairline: Color(0xFF3E2F42),
     accent: tungstenGold,
-    accentSoft: Color(0x266C9EFF),
-    onAccent: Color(0xFF0A1426),
-    textPrimary: Color(0xFFF2F4F8),
-    textSecondary: Color(0xFFA2ABB9),
-    textMuted: Color(0xFF6B7487),
-    healthy: Color(0xFF34D399),
+    accentSoft: Color(0x28FF7CA3),
+    onAccent: Color(0xFF290B17),
+    textPrimary: Color(0xFFF8F2F5),
+    textSecondary: Color(0xFFC2B2BE),
+    textMuted: Color(0xFF887685),
+    healthy: Color(0xFF4ADE80),
     warning: Color(0xFFFBBF24),
-    danger: Color(0xFFF87171),
+    danger: Color(0xFFFB7185),
   );
 
   static const KazumiThemeTokens oled = KazumiThemeTokens(
     canvas: Color(0xFF000000),
-    surface1: Color(0xFF0E1016),
-    surface2: Color(0xFF161922),
-    surface3: Color(0xFF202532),
-    hairline: Color(0xFF232836),
+    surface1: Color(0xFF140F16),
+    surface2: Color(0xFF1E1621),
+    surface3: Color(0xFF2A1F2E),
+    hairline: Color(0xFF332538),
     accent: tungstenGold,
-    accentSoft: Color(0x266C9EFF),
-    onAccent: Color(0xFF0A1426),
-    textPrimary: Color(0xFFF4F6FA),
-    textSecondary: Color(0xFFA2ABB9),
-    textMuted: Color(0xFF6B7487),
-    healthy: Color(0xFF34D399),
+    accentSoft: Color(0x28FF7CA3),
+    onAccent: Color(0xFF290B17),
+    textPrimary: Color(0xFFFAF4F7),
+    textSecondary: Color(0xFFC2B2BE),
+    textMuted: Color(0xFF887685),
+    healthy: Color(0xFF4ADE80),
     warning: Color(0xFFFBBF24),
-    danger: Color(0xFFF87171),
+    danger: Color(0xFFFB7185),
   );
 
   static const KazumiThemeTokens light = KazumiThemeTokens(
-    canvas: Color(0xFFF5F7FA),
+    canvas: Color(0xFFFDF7F9),
     surface1: Color(0xFFFFFFFF),
-    surface2: Color(0xFFEDF1F7),
-    surface3: Color(0xFFE1E7F0),
-    hairline: Color(0xFFDDE3EE),
+    surface2: Color(0xFFF8EFF3),
+    surface3: Color(0xFFF0E2E9),
+    hairline: Color(0xFFE8D8E0),
     accent: warmBronze,
-    accentSoft: Color(0x1C3B6FD4),
+    accentSoft: Color(0x1EC94A76),
     onAccent: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFF141821),
-    textSecondary: Color(0xFF525C6E),
-    textMuted: Color(0xFF7D8799),
+    textPrimary: Color(0xFF22171D),
+    textSecondary: Color(0xFF6B5661),
+    textMuted: Color(0xFF967F8B),
     healthy: Color(0xFF15803D),
     warning: Color(0xFFB45309),
     danger: Color(0xFFDC2626),
@@ -233,11 +233,11 @@ ThemeData buildSilverSaltTheme({
   final effectiveOnAccent =
       ThemeData.estimateBrightnessForColor(effectiveAccent) == Brightness.dark
       ? Colors.white
-      : const Color(0xFF0A1426);
+      : const Color(0xFF290B17);
 
   final tokens = baseTokens.copyWith(
     accent: effectiveAccent,
-    accentSoft: effectiveAccent.withValues(alpha: isDark ? 0.16 : 0.12),
+    accentSoft: effectiveAccent.withValues(alpha: isDark ? 0.18 : 0.12),
     onAccent: effectiveOnAccent,
   );
 
@@ -276,11 +276,11 @@ ThemeData buildSilverSaltTheme({
             errorContainer: errorContainer,
             onErrorContainer: onErrorContainer,
             inverseSurface: isDark
-                ? const Color(0xFFF2F4F8)
-                : const Color(0xFF202430),
+                ? const Color(0xFFF8F2F5)
+                : const Color(0xFF2B202E),
             onInverseSurface: isDark
-                ? const Color(0xFF181B24)
-                : const Color(0xFFF2F4F8),
+                ? const Color(0xFF211823)
+                : const Color(0xFFF8F2F5),
           );
 
   return ThemeData(
@@ -348,7 +348,10 @@ ThemeData buildSilverSaltTheme({
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
+        side: BorderSide(
+          color: tokens.hairlineStrong.withValues(alpha: 0.6),
+          width: 0.8,
+        ),
       ),
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
@@ -370,7 +373,10 @@ ThemeData buildSilverSaltTheme({
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.5), width: 0.8),
+        side: BorderSide(
+          color: tokens.hairlineStrong.withValues(alpha: 0.5),
+          width: 0.8,
+        ),
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(
@@ -380,7 +386,10 @@ ThemeData buildSilverSaltTheme({
       shadowColor: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
+        side: BorderSide(
+          color: tokens.hairlineStrong.withValues(alpha: 0.6),
+          width: 0.8,
+        ),
       ),
       textStyle: TextStyle(
         fontFamily: fontFamily,
@@ -422,22 +431,25 @@ ThemeData buildSilverSaltTheme({
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
+        side: BorderSide(
+          color: tokens.hairlineStrong.withValues(alpha: 0.6),
+          width: 0.8,
+        ),
       ),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
-        color: isDark ? tokens.surface3 : const Color(0xF0202430),
+        color: isDark ? tokens.surface3 : const Color(0xF02B202E),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isDark
               ? tokens.hairlineStrong.withValues(alpha: 0.6)
-              : const Color(0xFF31384A),
+              : const Color(0xFF47354C),
         ),
       ),
       textStyle: TextStyle(
         fontFamily: fontFamily,
-        color: const Color(0xFFF2F4F8),
+        color: const Color(0xFFF8F2F5),
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
@@ -574,7 +586,10 @@ ThemeData buildSilverSaltTheme({
           if (states.contains(WidgetState.selected)) {
             return BorderSide(color: tokens.accentBorder, width: 1);
           }
-          return BorderSide(color: tokens.hairline.withValues(alpha: 0.6), width: 0.8);
+          return BorderSide(
+            color: tokens.hairline.withValues(alpha: 0.6),
+            width: 0.8,
+          );
         }),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
