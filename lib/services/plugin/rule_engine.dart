@@ -25,15 +25,21 @@ class RuleEngine {
     ApiRuleStrategy apiStrategy = const ApiRuleStrategy(),
     XPathRuleStrategy xpathStrategy = const XPathRuleStrategy(),
     bool logFailures = true,
-  })  : _requestExecutor = requestExecutor ?? _DefaultRuleRequestExecutor(),
-        _apiStrategy = apiStrategy,
-        _xpathStrategy = xpathStrategy,
-        _logFailures = logFailures;
+  }) : _requestExecutor = requestExecutor ?? _DefaultRuleRequestExecutor(),
+       _apiStrategy = apiStrategy,
+       _xpathStrategy = xpathStrategy,
+       _logFailures = logFailures;
 
   final RuleRequestExecutor _requestExecutor;
   final ApiRuleStrategy _apiStrategy;
   final XPathRuleStrategy _xpathStrategy;
   final bool _logFailures;
+
+  static const int _maxTransientRetries = 2;
+  static const List<Duration> _retryDelays = [
+    Duration(milliseconds: 400),
+    Duration(milliseconds: 900),
+  ];
 
   /// 资料请求沿用规则请求执行器；API 与 XPath 仅在响应提取阶段分流。
   Future<String> requestCatalog(
@@ -45,9 +51,10 @@ class RuleEngine {
   }) async {
     try {
       final request = _apiStrategy.prepareRequest(operation.request, variables);
-      final raw = await _requestExecutor.execute(
+      final raw = await _executeWithRetry(
         request,
         config,
+        phase: phase,
         cancelToken: cancelToken,
       );
       if (config.antiCrawlerConfig.enabled &&
@@ -138,18 +145,11 @@ class RuleEngine {
     }
   }
 
-  /// Parses HTML harvested from the captcha webview as a search result,
-  /// skipping one network round trip after verification. Returns null when
-  /// not applicable (API/POST rules) or when the page does not parse into
-  /// results (still a challenge page, redirect page, or empty list) — the
-  /// caller then falls back to a regular re-search.
   PluginSearchResponse? tryParseHarvestedSearch(
     RuleExecutionConfig config,
     String raw,
   ) {
     if (raw.trim().isEmpty) return null;
-    // The webview loads the search URL with GET; API-mode and POST-mode
-    // rules may render a different page than the real search response.
     if (config.searchMode == RuleMode.api || config.usePost) return null;
     try {
       final parsed = _xpathStrategy.parseSearch(raw, config);
@@ -231,9 +231,10 @@ class RuleEngine {
     CancelToken? cancelToken,
   }) async {
     try {
-      return await _requestExecutor.execute(
+      return await _executeWithRetry(
         request,
         config,
+        phase: phase,
         cancelToken: cancelToken,
       );
     } catch (error, stackTrace) {
@@ -243,20 +244,74 @@ class RuleEngine {
     }
   }
 
+  /// 对临时性网络超时/抖动与 502/503/504 进行指数退避重试，避免偶发失败直接丢源。
+  Future<String> _executeWithRetry(
+    PreparedRuleRequest request,
+    RuleExecutionConfig config, {
+    required String phase,
+    CancelToken? cancelToken,
+  }) async {
+    var attempt = 0;
+    while (true) {
+      try {
+        return await _requestExecutor.execute(
+          request,
+          config,
+          cancelToken: cancelToken,
+        );
+      } catch (error) {
+        if (_isCancellation(error) ||
+            attempt >= _maxTransientRetries ||
+            !_isTransientError(error, config)) {
+          rethrow;
+        }
+        final delay = _retryDelays[attempt];
+        attempt++;
+        if (_logFailures) {
+          KazumiLogger().i(
+            'Plugin: ${config.pluginName} $phase transient failure, '
+            'retrying ($attempt/$_maxTransientRetries) in ${delay.inMilliseconds}ms',
+          );
+        }
+        await Future<void>.delayed(delay);
+        if (cancelToken?.isCancelled == true) rethrow;
+      }
+    }
+  }
+
+  bool _isTransientError(Object error, RuleExecutionConfig config) {
+    if (error is NetworkException) {
+      if (error.type == NetworkExceptionType.connectionTimeout ||
+          error.type == NetworkExceptionType.sendTimeout ||
+          error.type == NetworkExceptionType.receiveTimeout ||
+          error.type == NetworkExceptionType.connectionError) {
+        return true;
+      }
+      if (error.type == NetworkExceptionType.badResponse &&
+          error.rawError is DioException) {
+        final dioError = error.rawError as DioException;
+        final status = dioError.response?.statusCode;
+        // 403/429/503 若带 Cloudflare 验证头，交由反爬流程处理，不盲目重试。
+        final cfMitigated = dioError.response?.headers.value('cf-mitigated');
+        if (cfMitigated?.toLowerCase() == 'challenge') return false;
+        return status == 502 || status == 504;
+      }
+    }
+    if (error is DioException) {
+      return error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.connectionError;
+    }
+    return false;
+  }
+
   bool _isCancellation(Object error) {
     return (error is NetworkException &&
             error.type == NetworkExceptionType.cancel) ||
         (error is DioException && CancelToken.isCancel(error));
   }
 
-  /// Checks whether a failed XPath search request actually returned an
-  /// anti-crawler challenge page.
-  ///
-  /// Dio rejects non-2xx responses before [XPathRuleStrategy.parseSearch]
-  /// gets a chance to inspect the response body. Protected sites commonly
-  /// return challenge HTML with HTTP 403/429/503, so reuse the configured
-  /// captcha detector against the preserved Dio response body and hand the
-  /// request over to the existing captcha flow when it matches.
   bool _isCaptchaChallengeResponse(
     SearchErrorException error,
     RuleExecutionConfig config, {
@@ -277,10 +332,6 @@ class RuleEngine {
     if (rawError is! DioException) return false;
 
     final response = rawError.response;
-
-    // Cloudflare marks managed challenge responses with this header.
-    // This is useful when the body is empty, compressed unexpectedly, or
-    // otherwise unavailable to Dio on a specific platform.
     final cfMitigated = response?.headers.value('cf-mitigated');
     if (cfMitigated?.toLowerCase() == 'challenge') {
       return true;
@@ -306,8 +357,6 @@ class RuleEngine {
     }
   }
 
-  /// Surfaces partially-skipped nodes so incomplete results are traceable
-  /// from logs even when the rule succeeds overall.
   void _logDiagnostics(
     RuleExecutionConfig config,
     String phase,
@@ -343,26 +392,28 @@ class _DefaultRuleRequestExecutor implements RuleRequestExecutor {
     RuleExecutionConfig config, {
     CancelToken? cancelToken,
   }) async {
-    final cookieHeader = request.includeCookies
+    final method = request.method.toUpperCase();
+    // 即使 XPath 章节请求未显式开启 includeCookies，若规则开启反爬或已存有 Cookie，
+    // 也自动携带，避免过验证后拉取选集列表失败。
+    final shouldLoadCookies =
+        request.includeCookies || config.antiCrawlerConfig.enabled;
+    final cookieHeader = shouldLoadCookies
         ? await _cookieHeaderFor(config.pluginName, request.url)
         : '';
     final verifiedUserAgent = cookieHeader.isNotEmpty
         ? PluginCookieManager.instance.userAgentFor(config.pluginName)
         : null;
-    // Header names are lowercased so a rule-supplied 'User-Agent' collides
-    // with ours instead of being sent as a second, conflicting header.
+    final normalizedReferer = _normalizeReferer(config.baseUrl);
     final headers = <String, dynamic>{
-      'referer': '${config.baseUrl}/',
+      if (normalizedReferer.isNotEmpty) 'referer': normalizedReferer,
       if (config.userAgent.isNotEmpty) 'user-agent': config.userAgent,
       if (cookieHeader.isNotEmpty) 'cookie': cookieHeader,
       for (final entry in request.headers.entries)
         entry.key.toLowerCase(): entry.value,
-      // Clearance cookies are bound to the User-Agent they were issued to,
-      // so the verified UA overrides the rule's own; sending a different one
-      // would make the site serve the challenge page again.
-      'user-agent': ?verifiedUserAgent,
+      if (verifiedUserAgent != null && verifiedUserAgent.isNotEmpty)
+        'user-agent': verifiedUserAgent,
     };
-    if (request.method == 'POST') {
+    if (method == 'POST') {
       switch (request.bodyType) {
         case ApiBodyType.json:
           headers.putIfAbsent('content-type', () => 'application/json');
@@ -377,27 +428,34 @@ class _DefaultRuleRequestExecutor implements RuleRequestExecutor {
     }
     return SourceTrafficGuard.instance.run<String>(
       url: request.url,
-      method: request.method,
+      method: method,
       query: request.query,
       cancelToken: cancelToken,
-      deduplicate: request.method == 'GET',
+      deduplicate: method == 'GET',
       action: (innerToken) => PluginSiteClient.instance.requestText(
         request.url,
-        method: request.method,
+        method: method,
         headers: headers,
         queryParameters: request.query,
-        data: request.method == 'POST' ? request.body : null,
+        data: method == 'POST' ? request.body : null,
         cancelToken: innerToken,
       ),
     );
+  }
+
+  String _normalizeReferer(String baseUrl) {
+    final trimmed = baseUrl.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.endsWith('/') ? trimmed : '$trimmed/';
   }
 
   Future<String> _cookieHeaderFor(String pluginName, String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return '';
     try {
-      final cookies =
-          await PluginCookieManager.instance.loadForRequest(pluginName, uri,
+      final cookies = await PluginCookieManager.instance.loadForRequest(
+        pluginName,
+        uri,
       );
       return cookies
           .map((cookie) => '${cookie.name}=${cookie.value}')
