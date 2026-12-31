@@ -47,9 +47,21 @@ class PluginImportParser {
     }
 
     if (decodedAsJson) {
-      if (jsonValue is List) {
+      if (jsonValue is Map && jsonValue['mediaSources'] is List) {
+        final sources = jsonValue['mediaSources'] as List;
+        for (var index = 0; index < sources.length; index++) {
+          _parseAnimekoSource(sources[index], index + 1, parsed, failures);
+        }
+      } else if (jsonValue is List) {
         for (var index = 0; index < jsonValue.length; index++) {
-          _parseEntry(jsonValue[index], index + 1, parsed, failures);
+          final item = jsonValue[index];
+          if (item is Map &&
+              item.containsKey('factoryId') &&
+              item['arguments'] is Map) {
+            _parseAnimekoSource(item, index + 1, parsed, failures);
+          } else {
+            _parseEntry(item, index + 1, parsed, failures);
+          }
         }
       } else {
         _parseEntry(jsonValue, 1, parsed, failures);
@@ -87,6 +99,265 @@ class PluginImportParser {
       failures: List.unmodifiable(failures),
       duplicateCount: duplicateCount,
     );
+  }
+
+  static void _parseAnimekoSource(
+    Object? rawSource,
+    int index,
+    List<Plugin> plugins,
+    List<String> failures,
+  ) {
+    try {
+      if (rawSource is! Map) {
+        throw const FormatException('Animeko 数据源项必须是 JSON object');
+      }
+      final factoryId = (rawSource['factoryId'] ?? '').toString().trim();
+      final args = rawSource['arguments'];
+      if (args is! Map) {
+        throw const FormatException('缺少 arguments 字段');
+      }
+      final name = (args['name'] ?? '').toString().trim();
+      if (name.isEmpty) {
+        throw const FormatException('Animeko 数据源名称不能为空');
+      }
+      final searchConfig = args['searchConfig'] is Map
+          ? Map<String, dynamic>.from(args['searchConfig'] as Map)
+          : const <String, dynamic>{};
+
+      final Map<String, dynamic> converted;
+      if (factoryId == 'json-api') {
+        converted = _convertAnimekoJsonApi(
+          rawSource,
+          name,
+          searchConfig,
+        );
+      } else {
+        converted = _convertAnimekoWebSelector(
+          rawSource,
+          name,
+          searchConfig,
+        );
+      }
+
+      _parseEntry(converted, index, plugins, failures);
+    } catch (error) {
+      failures.add('第 $index 条 (Animeko)：$error');
+    }
+  }
+
+  static Map<String, dynamic> _convertAnimekoJsonApi(
+    Map rawSource,
+    String name,
+    Map<String, dynamic> searchConfig,
+  ) {
+    final search = searchConfig['search'] is Map
+        ? Map<String, dynamic>.from(searchConfig['search'] as Map)
+        : const <String, dynamic>{};
+    final searchReq = search['request'] is Map
+        ? Map<String, dynamic>.from(search['request'] as Map)
+        : const <String, dynamic>{};
+    final subject = searchConfig['subject'] is Map
+        ? Map<String, dynamic>.from(searchConfig['subject'] as Map)
+        : const <String, dynamic>{};
+    final subjectReq = subject['request'] is Map
+        ? Map<String, dynamic>.from(subject['request'] as Map)
+        : const <String, dynamic>{};
+
+    final rawBaseUrl = (searchConfig['baseUrl'] ?? '').toString().trim();
+    final searchUrl = (searchReq['url'] ?? '')
+        .toString()
+        .replaceAll('{keyword}', '@keyword')
+        .replaceAll('{page}', '1')
+        .replaceAll('{pageSize}', (search['pageSize'] ?? 20).toString());
+    final baseUrl = _deriveBaseUrl(rawBaseUrl, searchUrl);
+    final usePost = (searchReq['method'] ?? 'GET')
+            .toString()
+            .trim()
+            .toUpperCase() ==
+        'POST';
+    final play = searchConfig['play'] is Map
+        ? Map<String, dynamic>.from(searchConfig['play'] as Map)
+        : const <String, dynamic>{};
+
+    return {
+      'api': '1',
+      'type': 'anime',
+      'name': name,
+      'version': '1.0.0',
+      'muliSources': true,
+      'useWebview': true,
+      'useNativePlayer': true,
+      'usePost': usePost,
+      'userAgent': (searchConfig['userAgent'] ?? '').toString(),
+      'baseURL': baseUrl,
+      'searchURL': searchUrl,
+      'searchList': (search['selectItems'] ?? r'$[*]').toString(),
+      'searchName': (search['selectName'] ?? r'$.title').toString(),
+      'searchResult': (search['selectId'] ?? r'$.id').toString(),
+      'chapterRoads': (subject['channelFormatGrouped'] is Map
+              ? (subject['channelFormatGrouped'] as Map)['selectChannels']
+              : '')
+          .toString(),
+      'chapterResult': (subject['episodes'] is Map
+              ? (subject['episodes'] as Map)['selectEpisodes']
+              : '')
+          .toString(),
+      'referer': (play['referer'] ?? baseUrl).toString(),
+      'enabled': true,
+      if (subjectReq.isNotEmpty) 'chapterURL': (subjectReq['url'] ?? '').toString(),
+    };
+  }
+
+  static Map<String, dynamic> _convertAnimekoWebSelector(
+    Map rawSource,
+    String name,
+    Map<String, dynamic> searchConfig,
+  ) {
+    final rawSearchUrl = (searchConfig['searchUrl'] ?? '').toString().trim();
+    final searchUrl = rawSearchUrl.replaceAll('{keyword}', '@keyword');
+    final rawBaseUrl = (searchConfig['rawBaseUrl'] ?? '').toString().trim();
+    final baseUrl = _deriveBaseUrl(rawBaseUrl, rawSearchUrl);
+
+    final matchVideo = searchConfig['matchVideo'] is Map
+        ? Map<String, dynamic>.from(searchConfig['matchVideo'] as Map)
+        : const <String, dynamic>{};
+    final addHeaders = matchVideo['addHeadersToVideo'] is Map
+        ? Map<String, dynamic>.from(matchVideo['addHeadersToVideo'] as Map)
+        : const <String, dynamic>{};
+
+    final subjectFormat = (searchConfig['subjectFormatId'] ?? '').toString();
+    String searchList = '';
+    String searchName = '.';
+    String searchResult = '.';
+
+    if (subjectFormat == 'a' && searchConfig['selectorSubjectFormatA'] is Map) {
+      final selA = searchConfig['selectorSubjectFormatA'] as Map;
+      searchList = _cssToXPath((selA['selectLists'] ?? '').toString());
+    } else if (subjectFormat == 'indexed' &&
+        searchConfig['selectorSubjectFormatIndexed'] is Map) {
+      final selIdx = searchConfig['selectorSubjectFormatIndexed'] as Map;
+      searchList = _cssToXPath((selIdx['selectLinks'] ?? '').toString());
+      final nameXPath = _cssToXPath((selIdx['selectNames'] ?? '').toString());
+      if (nameXPath.isNotEmpty) searchName = nameXPath;
+    } else if (subjectFormat == 'json-path-indexed' &&
+        searchConfig['selectorSubjectFormatJsonPathIndexed'] is Map) {
+      final selJp = searchConfig['selectorSubjectFormatJsonPathIndexed'] as Map;
+      searchList = (selJp['selectLinks'] ?? '').toString();
+      searchName = (selJp['selectNames'] ?? '').toString();
+    }
+
+    String chapterRoads = '';
+    String chapterResult = '';
+    final channelFormat = (searchConfig['channelFormatId'] ?? '').toString();
+    if (channelFormat == 'index-grouped' &&
+        searchConfig['selectorChannelFormatFlattened'] is Map) {
+      final ch = searchConfig['selectorChannelFormatFlattened'] as Map;
+      chapterRoads =
+          _cssToXPath((ch['selectEpisodeLists'] ?? '').toString());
+      final epSel = (ch['selectEpisodesFromList'] ?? 'a').toString();
+      chapterResult = _cssToXPath(epSel, relative: true);
+    } else if (searchConfig['selectorChannelFormatNoChannel'] is Map) {
+      final ch = searchConfig['selectorChannelFormatNoChannel'] as Map;
+      final epSel = (ch['selectEpisodes'] ?? 'a').toString();
+      chapterRoads = _cssToXPath(epSel);
+      chapterResult = '.';
+    }
+
+    return {
+      'api': '1',
+      'type': 'anime',
+      'name': name,
+      'version': '1.0.0',
+      'muliSources': true,
+      'useWebview': true,
+      'useNativePlayer': true,
+      'usePost': false,
+      'userAgent': (addHeaders['userAgent'] ?? searchConfig['userAgent'] ?? '')
+          .toString(),
+      'referer': (addHeaders['referer'] ?? baseUrl).toString(),
+      'baseURL': baseUrl,
+      'searchURL': searchUrl,
+      'searchList': searchList,
+      'searchName': searchName,
+      'searchResult': searchResult,
+      'chapterRoads': chapterRoads,
+      'chapterResult': chapterResult,
+      'enabled': true,
+    };
+  }
+
+  static String _deriveBaseUrl(String rawBaseUrl, String fallbackUrl) {
+    if (rawBaseUrl.isNotEmpty) {
+      return rawBaseUrl.endsWith('/') ? rawBaseUrl : '$rawBaseUrl/';
+    }
+    final uri = Uri.tryParse(fallbackUrl);
+    if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
+      return '${uri.scheme}://${uri.authority}/';
+    }
+    return fallbackUrl;
+  }
+
+  /// 轻量 CSS 选择器转 XPath，用于兼容导入 Animeko web-selector 规则。
+  static String _cssToXPath(String css, {bool relative = false}) {
+    final trimmed = css.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('//') || trimmed.startsWith('.//')) return trimmed;
+
+    final prefix = relative ? './/' : '//';
+    final parts = trimmed.split(RegExp(r'\s+'));
+    final buffer = StringBuffer();
+    for (var i = 0; i < parts.length; i++) {
+      final part = parts[i].trim();
+      if (part.isEmpty) continue;
+      if (part == '>') {
+        buffer.write('/');
+        continue;
+      }
+      if (i > 0 && parts[i - 1] != '>') {
+        buffer.write('//');
+      } else if (i == 0) {
+        buffer.write(prefix);
+      }
+      buffer.write(_convertSimpleCssToken(part));
+    }
+    return buffer.toString();
+  }
+
+  static String _convertSimpleCssToken(String token) {
+    var remaining = token;
+    String tag = '*';
+    final tagMatch = RegExp(r'^[a-zA-Z][a-zA-Z0-9]*').firstMatch(remaining);
+    if (tagMatch != null) {
+      tag = tagMatch.group(0)!;
+      remaining = remaining.substring(tag.length);
+    }
+
+    final predicates = <String>[];
+    final idMatches = RegExp(r'#([a-zA-Z0-9_-]+)').allMatches(remaining);
+    for (final m in idMatches) {
+      predicates.add('@id="${m.group(1)}"');
+    }
+    final classMatches = RegExp(r'\.([a-zA-Z0-9_-]+)').allMatches(remaining);
+    for (final m in classMatches) {
+      predicates.add('contains(@class, "${m.group(1)}")');
+    }
+    final attrMatches = RegExp(r'\[([a-zA-Z0-9_-]+)(\^=|\*=|=)"?([^"\]]*)"?\]')
+        .allMatches(remaining);
+    for (final m in attrMatches) {
+      final attr = m.group(1)!;
+      final op = m.group(2)!;
+      final val = m.group(3)!;
+      if (op == '^=') {
+        predicates.add('starts-with(@$attr, "$val")');
+      } else if (op == '*=') {
+        predicates.add('contains(@$attr, "$val")');
+      } else {
+        predicates.add('@$attr="$val"');
+      }
+    }
+
+    if (predicates.isEmpty) return tag;
+    return '$tag[${predicates.join(' and ')}]';
   }
 
   static void _parseRuleLinkSegment(
@@ -132,8 +403,7 @@ class PluginImportParser {
         if (decoded is Map) {
           return Map<String, dynamic>.from(decoded);
         }
-        firstError ??=
-            const FormatException('规则链接内容必须是 JSON object');
+        firstError ??= const FormatException('规则链接内容必须是 JSON object');
       } on FormatException catch (error) {
         firstError ??= error;
         // Try a shorter prefix in case prose follows the rule link.
