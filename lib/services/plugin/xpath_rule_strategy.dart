@@ -370,11 +370,3 @@ class XPathRuleStrategy {
     return node is Element ? node.outerHtml : node.text ?? '';
   }
 }
-chaButton => '验证按钮',
-    };
-  }
-
-  String _fragment(Node node) {
-    return node is Element ? node.outerHtml : node.text ?? '';
-  }
-}
