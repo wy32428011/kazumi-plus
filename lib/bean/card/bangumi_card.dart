@@ -7,7 +7,7 @@ import 'package:kazumi/services/platform/platform_environment_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
-/// 视频海报卡片 - 垂直电影级流媒体布局（支持桌面悬停、TV 锐利焦点环与右上角评分胶囊）
+/// 视频海报卡片 - 现代圆角柔和流媒体布局（适配 Animeko 风格令牌）
 class BangumiCardV extends StatefulWidget {
   const BangumiCardV({
     super.key,
@@ -35,11 +35,12 @@ class _BangumiCardVState extends State<BangumiCardV> {
     final hasScore = item.ratingScore > 0;
     final hasRank = item.rank > 0 && item.rank <= 500;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final isDark = tokens.isDark;
 
     return TvAction(
       key: ValueKey('anime-${item.id}'),
       label: displayTitle,
-      radius: 14,
+      radius: 18,
       onPressed: widget.canTap
           ? () => context.pushNamed('/info/', arguments: item)
           : null,
@@ -60,16 +61,18 @@ class _BangumiCardVState extends State<BangumiCardV> {
                     colors: [tokens.surface2, tokens.surface1],
                   )
                 : tokens.cardSheenGradient,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: _hovered ? tokens.accentBorder : tokens.hairline,
-              width: 1,
+              color: _hovered
+                  ? tokens.accentBorder
+                  : tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+              width: _hovered ? 1.0 : 0.8,
             ),
           ),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(18),
               canRequestFocus: !PlatformEnvironmentService.isTelevision,
               onTap: () {
                 if (!widget.canTap) {
@@ -82,7 +85,7 @@ class _BangumiCardVState extends State<BangumiCardV> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   AspectRatio(
-                    aspectRatio: 0.65,
+                    aspectRatio: 0.68,
                     child: LayoutBuilder(
                       builder: (context, boxConstraints) {
                         final double maxWidth = boxConstraints.maxWidth;
@@ -114,32 +117,34 @@ class _BangumiCardVState extends State<BangumiCardV> {
                             ),
                             if (hasScore)
                               Positioned(
-                                top: 7,
-                                right: 7,
+                                top: 8,
+                                right: 8,
                                 child: IgnorePointer(
                                   child: ExcludeSemantics(
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2.5,
+                                        horizontal: 7.5,
+                                        vertical: 3,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xD90A0D14),
+                                        color: const Color(0xC7101218),
                                         borderRadius: BorderRadius.circular(
                                           999,
                                         ),
                                         border: Border.all(
-                                          color: const Color(0x66E5B45B),
-                                          width: 1,
+                                          color: tokens.accent.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                          width: 0.8,
                                         ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(
+                                          Icon(
                                             Icons.star_rounded,
-                                            size: 11,
-                                            color: KazumiThemeTokens.tungstenGold,
+                                            size: 11.5,
+                                            color: tokens.accent,
                                           ),
                                           const SizedBox(width: 2.5),
                                           Text(
@@ -162,27 +167,27 @@ class _BangumiCardVState extends State<BangumiCardV> {
                               ),
                             if (hasRank)
                               Positioned(
-                                left: 7,
-                                bottom: 6,
+                                left: 8,
+                                bottom: 7,
                                 child: IgnorePointer(
                                   child: ExcludeSemantics(
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
+                                        horizontal: 6.5,
+                                        vertical: 2.5,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xBF0A0D14),
-                                        borderRadius: BorderRadius.circular(6),
+                                        color: const Color(0xBF101218),
+                                        borderRadius: BorderRadius.circular(8),
                                         border: Border.all(
-                                          color: const Color(0x3DFFFFFF),
+                                          color: const Color(0x2EFFFFFF),
                                           width: 0.8,
                                         ),
                                       ),
                                       child: Text(
                                         'TOP ${item.rank}',
-                                        style: const TextStyle(
-                                          color: Color(0xFFE5B45B),
+                                        style: TextStyle(
+                                          color: tokens.accent,
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: 0.3,
@@ -226,7 +231,7 @@ class BangumiContent extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final tight = constraints.maxHeight < 30;
-          final verticalPad = tight ? 2.0 : 5.0;
+          final verticalPad = tight ? 3.0 : 6.0;
           final innerHeight = (constraints.maxHeight - verticalPad * 2).clamp(
             1.0,
             double.infinity,
@@ -234,7 +239,7 @@ class BangumiContent extends StatelessWidget {
           final style = DefaultTextStyle.of(context).style.copyWith(
             color: tokens.textPrimary,
             fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
+            letterSpacing: 0.15,
             height: 1.25,
           );
           final textScaler = ts.clamp(maxScaleFactor: 1.1);
@@ -248,7 +253,7 @@ class BangumiContent extends StatelessWidget {
               .clamp(1, 2);
           painter.dispose();
           return Padding(
-            padding: EdgeInsets.fromLTRB(7, verticalPad, 7, verticalPad),
+            padding: EdgeInsets.fromLTRB(9, verticalPad, 9, verticalPad),
             child: Text(
               title,
               textAlign: TextAlign.start,
