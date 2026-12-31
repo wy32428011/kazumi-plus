@@ -61,6 +61,7 @@ class _CollectPosterCard extends StatelessWidget {
     final type = CollectType.fromValue(entry.type);
     final statusColor = _collectStatusColor(type, tokens);
     final hasRating = showRating && item.ratingScore > 0;
+    final isDark = tokens.isDark;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -70,8 +71,11 @@ class _CollectPosterCard extends StatelessWidget {
         final card = Container(
           decoration: BoxDecoration(
             color: tokens.surface1,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tokens.hairline),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+              width: 0.8,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Material(
@@ -85,6 +89,7 @@ class _CollectPosterCard extends StatelessWidget {
                 if (hasRating) '${item.ratingScore.toStringAsFixed(1)} 分',
               ].join('，'),
               child: InkWell(
+                borderRadius: BorderRadius.circular(18),
                 onTap: onOpen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,39 +101,28 @@ class _CollectPosterCard extends StatelessWidget {
                           fit: StackFit.expand,
                           children: [
                             _CollectCover(item: item),
-                            const Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              height: 48,
+                            IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.transparent,
-                                      Color(0xD90B0C0E),
-                                    ],
-                                  ),
+                                  gradient: tokens.posterScrimGradient,
                                 ),
                               ),
                             ),
                             if (showStatus)
                               Positioned(
-                                top: 6,
-                                left: 6,
+                                top: 7,
+                                left: 7,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
+                                    horizontal: 7.5,
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xD90B0C0E),
-                                    borderRadius: BorderRadius.circular(6),
+                                    color: const Color(0xC7101218),
+                                    borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
                                       color: statusColor.withValues(
-                                        alpha: 0.55,
+                                        alpha: 0.48,
                                       ),
                                       width: 0.8,
                                     ),
@@ -145,28 +139,29 @@ class _CollectPosterCard extends StatelessWidget {
                               ),
                             if (hasRating)
                               Positioned(
-                                top: 6,
-                                right: 6,
+                                top: 7,
+                                right: 7,
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2.5,
+                                    horizontal: 7,
+                                    vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xD90B0C0E),
-                                    borderRadius: BorderRadius.circular(6),
+                                    color: const Color(0xC7101218),
+                                    borderRadius: BorderRadius.circular(999),
                                     border: Border.all(
-                                      color: KazumiThemeTokens.tungstenGold
-                                          .withValues(alpha: 0.45),
+                                      color: tokens.accent.withValues(
+                                        alpha: 0.45,
+                                      ),
                                       width: 0.8,
                                     ),
                                   ),
                                   child: Text(
                                     '★ ${item.ratingScore.toStringAsFixed(1)}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
-                                      color: KazumiThemeTokens.tungstenGold,
+                                      color: tokens.accent,
                                     ),
                                   ),
                                 ),
@@ -178,7 +173,7 @@ class _CollectPosterCard extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(
-                          compact ? 8 : 10,
+                          compact ? 9 : 11,
                           6,
                           2,
                           4,
@@ -236,7 +231,7 @@ class _CollectPosterCard extends StatelessWidget {
           ),
         );
 
-        return TvFocusFrame(radius: 14, child: card);
+        return TvFocusFrame(radius: 18, child: card);
       },
     );
   }
@@ -263,6 +258,7 @@ class _CollectListTile extends StatelessWidget {
     final item = entry.bangumiItem;
     final title = CollectLibraryQuery.titleOf(entry);
     final airDate = DateTime.tryParse(item.airDate);
+    final isDark = tokens.isDark;
     final metadata = [
       if (airDate != null) '${airDate.year} 年',
       if (showRating && item.ratingScore > 0)
@@ -270,12 +266,15 @@ class _CollectListTile extends StatelessWidget {
     ];
 
     return TvFocusFrame(
-      radius: 16,
+      radius: 18,
       child: Container(
         decoration: BoxDecoration(
           color: tokens.surface1,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tokens.hairline),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+            width: 0.8,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: Material(
@@ -286,7 +285,10 @@ class _CollectListTile extends StatelessWidget {
                 child: Semantics(
                   button: true,
                   label: [title, ...metadata].join('，'),
-                  child: InkWell(onTap: onOpen),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: onOpen,
+                  ),
                 ),
               ),
               Padding(
@@ -301,7 +303,7 @@ class _CollectListTile extends StatelessWidget {
                           height: 108,
                           child: _CollectCover(
                             item: item,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                       ),
@@ -422,7 +424,7 @@ class _CollectEntryMenu extends StatelessWidget {
       style: MenuStyle(
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),
@@ -453,7 +455,10 @@ class _CollectEntryMenu extends StatelessWidget {
             child: Material(
               color: statusColor.withValues(alpha: 0.14),
               shape: StadiumBorder(
-                side: BorderSide(color: statusColor.withValues(alpha: 0.40)),
+                side: BorderSide(
+                  color: statusColor.withValues(alpha: 0.36),
+                  width: 0.8,
+                ),
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
