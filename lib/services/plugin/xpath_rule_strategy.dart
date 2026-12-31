@@ -91,9 +91,11 @@ class XPathRuleStrategy {
         kind: XPathRuleFormatKind.invalidUrl,
       );
     }
-    // XPath chapter requests historically go out without stored cookies;
-    // only search requests attach them.
-    return PreparedRuleRequest(method: 'GET', url: url);
+    return PreparedRuleRequest(
+      method: 'GET',
+      url: url,
+      includeCookies: config.antiCrawlerConfig.enabled,
+    );
   }
 
   RuleSearchParseResult parseSearch(
@@ -120,22 +122,24 @@ class XPathRuleStrategy {
     for (var index = 0; index < nodes.length; index++) {
       final node = nodes[index];
       try {
-        final name = _runSelector(
+        final rawName = _runSelector(
               XPathRuleField.searchName,
               config.searchName,
               () => node.queryXPath(config.searchName).node,
-            )?.text?.trim() ??
+            )?.text ??
             '';
-        final source = _runSelector(
-              XPathRuleField.searchResult,
-              config.searchResult,
-              () => node.queryXPath(config.searchResult).node,
-            )?.attributes['href']?.trim() ??
-            '';
-        if (name.isEmpty || source.isEmpty) {
+        final name = _cleanText(rawName);
+        final sourceNode = _runSelector(
+          XPathRuleField.searchResult,
+          config.searchResult,
+          () => node.queryXPath(config.searchResult).node,
+        );
+        final rawSource = _extractLink(sourceNode?.node);
+        if (name.isEmpty || rawSource.isEmpty) {
           diagnostics.add('搜索节点 $index 缺少名称或来源，已跳过');
           continue;
         }
+        final source = normalizeEpisodeUrl(config.baseUrl, rawSource);
         items.add(SearchItem(name: name, src: source));
         fragments.add(_fragment(node.node));
       } on XPathRuleFormatException {
@@ -179,12 +183,10 @@ class XPathRuleStrategy {
             episodeIndex++) {
           try {
             final episode = episodeNodes[episodeIndex].node;
-            final source =
-                (episode.attributes['href'] ?? episode.attributes['src'] ?? '')
-                    .trim();
+            final source = _extractLink(episode);
             if (source.isEmpty) {
               diagnostics.add(
-                '线路 $roadIndex 的剧集节点 $episodeIndex 缺少 URL，已跳过',
+                '线路 $roadIndex 的剧集节点 $episodeIndex 缺少有效 URL，已跳过',
               );
               continue;
             }
@@ -202,12 +204,15 @@ class XPathRuleStrategy {
           diagnostics.add('线路 $roadIndex 没有有效剧集，已跳过');
           continue;
         }
-        // 新规则可保留源站线路名称，旧规则继续使用原来的展示回退。
-        final roadName = config.chapterRoadName.isEmpty ? '' : _runSelector(
-          XPathRuleField.chapterRoadName,
-          config.chapterRoadName,
-          () => roadNode.queryXPath(config.chapterRoadName).node,
-        )?.text?.trim() ?? '';
+        final rawRoadName = config.chapterRoadName.isEmpty
+            ? ''
+            : _runSelector(
+                  XPathRuleField.chapterRoadName,
+                  config.chapterRoadName,
+                  () => roadNode.queryXPath(config.chapterRoadName).node,
+                )?.text ??
+                '';
+        final roadName = _cleanText(rawRoadName);
         roads.add(
           Road(
             name: roadName.isEmpty ? '播放线路${roads.length + 1}' : roadName,
@@ -278,6 +283,27 @@ class XPathRuleStrategy {
     return false;
   }
 
+  String _extractLink(Node? node) {
+    if (node == null) return '';
+    final attrs = node.attributes;
+    final raw = (attrs['href'] ??
+            attrs['data-href'] ??
+            attrs['src'] ??
+            attrs['data-url'] ??
+            '')
+        .trim();
+    if (raw.isEmpty ||
+        raw == '#' ||
+        raw.toLowerCase().startsWith('javascript:')) {
+      return '';
+    }
+    return raw;
+  }
+
+  String _cleanText(String value) {
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
   Element _documentElement(String raw) {
     try {
       final element = parse(raw).documentElement;
@@ -337,6 +363,14 @@ class XPathRuleStrategy {
       XPathRuleField.captchaDetectValue => '验证页检测',
       XPathRuleField.captchaImage => '验证码图片',
       XPathRuleField.captchaButton => '验证按钮',
+    };
+  }
+
+  String _fragment(Node node) {
+    return node is Element ? node.outerHtml : node.text ?? '';
+  }
+}
+chaButton => '验证按钮',
     };
   }
 
