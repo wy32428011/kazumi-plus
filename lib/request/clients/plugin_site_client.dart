@@ -17,14 +17,20 @@ class PluginSiteClient {
     CancelToken? cancelToken,
   }) async {
     try {
+      final cleanedQuery = <String, dynamic>{
+        for (final entry in queryParameters.entries)
+          if (entry.value != null) entry.key: entry.value,
+      };
       final response = await DioFactory.pluginDio.request<String>(
         url,
-        queryParameters: queryParameters,
+        queryParameters: cleanedQuery.isEmpty ? null : cleanedQuery,
         data: data,
         options: Options(
-          method: method,
+          method: method.toUpperCase(),
           responseType: ResponseType.plain,
           headers: _headers(headers),
+          sendTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 18),
         ),
         cancelToken: cancelToken,
       );
@@ -35,11 +41,21 @@ class PluginSiteClient {
   }
 
   Map<String, dynamic> _headers(Map<String, dynamic> headers) {
-    return {
-      'user-agent': getRandomUA(),
+    final normalized = <String, dynamic>{
+      'User-Agent': getRandomUA(),
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7',
       'Accept-Language': getRandomAcceptedLanguage(),
       'Connection': 'keep-alive',
-      ...headers,
     };
+
+    // 合并自定义请求头，按大小写不敏感覆盖默认项，避免出现重复头。
+    for (final entry in headers.entries) {
+      if (entry.value == null) continue;
+      final lowerKey = entry.key.toLowerCase();
+      normalized.removeWhere((k, _) => k.toLowerCase() == lowerKey);
+      normalized[entry.key] = entry.value;
+    }
+    return normalized;
   }
 }
