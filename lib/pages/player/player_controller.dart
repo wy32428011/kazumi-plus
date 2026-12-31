@@ -102,19 +102,29 @@ class PlayerController implements Disposable {
     currentEpisode = params.episode;
     currentDanmakuEpisodeNumber = params.danmakuEpisodeNumber;
     currentRoad = params.currentRoad;
-    final initialized = await controls.initialize(
-      PlayerMediaInitParams(
-        videoUrl: params.videoUrl,
-        offset: params.offset,
-        isLocalPlayback: params.isLocalPlayback,
-        httpHeaders: params.httpHeaders,
-        adBlockerEnabled: params.adBlockerEnabled,
-        referer: params.referer,
-        mediaKind: MediaKind.anime,
-        videoSourceFormat: params.videoSourceFormat,
-        coverUrl: params.coverUrl,
-      ),
-    );
+    bool initialized = false;
+    try {
+      initialized = await controls.initialize(
+        PlayerMediaInitParams(
+          videoUrl: params.videoUrl,
+          offset: params.offset,
+          isLocalPlayback: params.isLocalPlayback,
+          httpHeaders: params.httpHeaders,
+          adBlockerEnabled: params.adBlockerEnabled,
+          referer: params.referer,
+          mediaKind: MediaKind.anime,
+          videoSourceFormat: params.videoSourceFormat,
+          coverUrl: params.coverUrl,
+        ),
+      );
+    } catch (error, stackTrace) {
+      KazumiLogger().e(
+        'PlayerController: 播放器初始化失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
     if (!initialized || _shutdownStarted) return false;
     if (syncplay.syncplayController?.isConnected ?? false) {
       if (syncplay.syncplayController!.currentFileName !=
@@ -158,13 +168,13 @@ class PlayerController implements Disposable {
   Future<void> launchExternalPlayer() => controls.launchExternalPlayer();
 
   Future<void> _onSeekCompleted(bool enableSync) async {
-    if (!syncplay.hasSession) return;
+    if (_shutdownStarted || !syncplay.hasSession) return;
     setSyncPlayCurrentPosition();
     if (enableSync) await requestSyncPlaySync(doSeek: true);
   }
 
   Future<void> _syncPlayingState(bool enableSync) async {
-    if (!syncplay.hasSession) return;
+    if (_shutdownStarted || !syncplay.hasSession) return;
     setSyncPlayCurrentPosition();
     if (enableSync) await requestSyncPlaySync();
   }
