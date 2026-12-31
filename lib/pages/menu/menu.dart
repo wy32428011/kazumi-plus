@@ -205,9 +205,10 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     );
   }
 
-  /// 电视使用固定曜石流光侧栏（188dp），初始落在放映室入口，右键进入内容区。
+  /// 电视使用固定柔和圆角侧栏（188dp），初始落在放映室入口，右键进入内容区。
   Widget _televisionMenu(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
+    final isDark = tokens.isDark;
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: SafeArea(
@@ -224,11 +225,16 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                     end: Alignment.bottomCenter,
                     colors: [
                       tokens.surface1,
-                      Color.lerp(tokens.surface1, tokens.canvas, 0.38)!,
+                      Color.lerp(tokens.surface1, tokens.canvas, 0.35)!,
                     ],
                   ),
                   border: Border(
-                    right: BorderSide(color: tokens.hairline, width: 1),
+                    right: BorderSide(
+                      color: tokens.hairline.withValues(
+                        alpha: isDark ? 0.35 : 0.65,
+                      ),
+                      width: 0.7,
+                    ),
                   ),
                 ),
                 child: Padding(
@@ -239,19 +245,24 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                       Row(
                         children: [
                           Container(
-                            width: 28,
-                            height: 28,
+                            width: 30,
+                            height: 30,
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                                 colors: [
-                                  tokens.accent.withValues(alpha: 0.28),
+                                  tokens.accent.withValues(alpha: 0.24),
                                   tokens.accentSoft,
                                 ],
                               ),
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(color: tokens.accentBorder),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: tokens.accentBorder.withValues(
+                                  alpha: 0.65,
+                                ),
+                                width: 0.8,
+                              ),
                             ),
                             child: Icon(
                               Icons.play_arrow_rounded,
@@ -306,7 +317,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                                     autofocus: index == _selectedIndex,
                                     label: _kShellDestinations[index].label,
                                     selected: index == _selectedIndex,
-                                    radius: 14,
+                                    radius: 16,
                                     onPressed: () => _selectDestination(index),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
@@ -377,9 +388,12 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.surface2.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: tokens.hairline),
+                          color: tokens.surface2.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: tokens.hairline.withValues(alpha: 0.4),
+                            width: 0.7,
+                          ),
                         ),
                         child: Text(
                           '方向键导航\n确认选择 · 返回上一级',
@@ -430,31 +444,30 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     return ColoredBox(color: tokens.canvas, child: child);
   }
 
-  /// 移动端竖屏低栏高胶囊指示底栏（零模糊、高响应触控）。
+  /// 移动端竖屏柔和圆润胶囊底栏（低开销、高响应触控）。
   Widget _bottomMenu(BuildContext context, int selectedIndex) {
     final tokens = KazumiThemeTokens.of(context);
+    final isDark = tokens.isDark;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: _outlet(context),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color.lerp(tokens.surface1, tokens.surface2, 0.25)!,
-              tokens.surface1,
-            ],
+          color: Color.lerp(tokens.surface1, tokens.surface2, 0.18),
+          border: Border(
+            top: BorderSide(
+              color: tokens.hairline.withValues(alpha: isDark ? 0.35 : 0.65),
+              width: 0.6,
+            ),
           ),
-          border: Border(top: BorderSide(color: tokens.hairline, width: 1)),
         ),
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 58,
+            height: 62,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
                 children: [
                   for (
@@ -501,9 +514,10 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     }
   }
 
-  /// 桌面端与宽屏侧边悬浮胶囊导航栏（带精致品牌顶标与左侧流光指示条）。
+  /// 桌面端与宽屏侧边悬浮胶囊导航栏（带精致品牌顶标与柔和左侧指示条）。
   Widget _sideMenu(BuildContext context, int selectedIndex) {
     final tokens = KazumiThemeTokens.of(context);
+    final isDark = tokens.isDark;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       backgroundColor: tokens.canvas,
@@ -517,11 +531,14 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                 end: Alignment.bottomCenter,
                 colors: [
                   tokens.surface1,
-                  Color.lerp(tokens.surface1, tokens.canvas, 0.32)!,
+                  Color.lerp(tokens.surface1, tokens.canvas, 0.30)!,
                 ],
               ),
               border: Border(
-                right: BorderSide(color: tokens.hairline, width: 1),
+                right: BorderSide(
+                  color: tokens.hairline.withValues(alpha: isDark ? 0.35 : 0.65),
+                  width: 0.7,
+                ),
               ),
             ),
             child: SafeArea(
@@ -554,8 +571,8 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Container(
                                 width: 28,
-                                height: 1,
-                                color: tokens.hairline,
+                                height: 0.8,
+                                color: tokens.hairline.withValues(alpha: 0.5),
                               ),
                             ),
                             for (
@@ -608,12 +625,15 @@ class _DesktopBrandCrest extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  tokens.accent.withValues(alpha: 0.24),
+                  tokens.accent.withValues(alpha: 0.22),
                   tokens.surface2,
                 ],
               ),
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: tokens.accentBorder, width: 1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: tokens.accentBorder.withValues(alpha: 0.65),
+                width: 0.8,
+              ),
             ),
             child: Icon(
               Icons.play_arrow_rounded,
@@ -662,7 +682,7 @@ class _DesktopSearchButtonState extends State<_DesktopSearchButton> {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(14),
             onTap: widget.onTap,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 140),
@@ -670,10 +690,12 @@ class _DesktopSearchButtonState extends State<_DesktopSearchButton> {
               height: 42,
               decoration: BoxDecoration(
                 color: _hovered ? tokens.accentSoft : tokens.surface2,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: _hovered ? tokens.accentBorder : tokens.hairlineStrong,
-                  width: 1,
+                  color: _hovered
+                      ? tokens.accentBorder
+                      : tokens.hairlineStrong.withValues(alpha: 0.45),
+                  width: 0.8,
                 ),
               ),
               child: Icon(
@@ -742,10 +764,10 @@ class _DesktopSideNavItemState extends State<_DesktopSideNavItem> {
                       end: Alignment.bottomRight,
                       colors: [
                         tokens.accent.withValues(
-                          alpha: tokens.isDark ? 0.20 : 0.15,
+                          alpha: tokens.isDark ? 0.18 : 0.13,
                         ),
                         tokens.accentSoft.withValues(
-                          alpha: tokens.isDark ? 0.10 : 0.08,
+                          alpha: tokens.isDark ? 0.08 : 0.06,
                         ),
                       ],
                     )
@@ -753,12 +775,14 @@ class _DesktopSideNavItemState extends State<_DesktopSideNavItem> {
               color: selected
                   ? null
                   : (_hovered ? tokens.surface2 : Colors.transparent),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: selected
-                    ? tokens.accentBorder
-                    : (_hovered ? tokens.hairline : Colors.transparent),
-                width: 1,
+                    ? tokens.accentBorder.withValues(alpha: 0.65)
+                    : (_hovered
+                          ? tokens.hairline.withValues(alpha: 0.5)
+                          : Colors.transparent),
+                width: 0.8,
               ),
             ),
             child: Stack(
@@ -770,7 +794,7 @@ class _DesktopSideNavItemState extends State<_DesktopSideNavItem> {
                     duration: duration,
                     curve: Curves.easeOutCubic,
                     width: 3,
-                    height: selected ? 20 : 0,
+                    height: selected ? 18 : 0,
                     decoration: BoxDecoration(
                       color: tokens.accent,
                       borderRadius: BorderRadius.circular(999),
@@ -846,7 +870,7 @@ class _MobileBottomNavItem extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -854,34 +878,26 @@ class _MobileBottomNavItem extends StatelessWidget {
               AnimatedContainer(
                 duration: duration,
                 curve: Curves.easeOutCubic,
-                width: selected ? 18 : 0,
-                height: 2.5,
-                decoration: BoxDecoration(
-                  color: tokens.accent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-              const SizedBox(height: 4),
-              AnimatedContainer(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                width: 48,
-                height: 27,
+                width: selected ? 56 : 44,
+                height: 30,
                 decoration: BoxDecoration(
                   color: selected ? tokens.accentSoft : Colors.transparent,
                   borderRadius: BorderRadius.circular(999),
                   border: selected
-                      ? Border.all(color: tokens.accentBorder, width: 1)
+                      ? Border.all(
+                          color: tokens.accentBorder.withValues(alpha: 0.55),
+                          width: 0.8,
+                        )
                       : null,
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   selected ? spec.selectedIcon : spec.icon,
-                  size: 20,
+                  size: 21,
                   color: selected ? tokens.accent : tokens.textSecondary,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 spec.label,
                 maxLines: 1,
