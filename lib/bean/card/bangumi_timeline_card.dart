@@ -27,8 +27,8 @@ class BangumiTimelineCard extends StatefulWidget {
   );
 
   static const _contentPadding = 12.0;
-  static const _cornerRadius = 16.0;
-  static const _coverRadius = 11.0;
+  static const _cornerRadius = 18.0;
+  static const _coverRadius = 13.0;
   static const _titleFontSize = 15.5;
   static const _titleLineHeight = 1.45;
   static const _labelFontSize = 12.0;
@@ -87,6 +87,7 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
     final tokens = KazumiThemeTokens.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final highlightBorder = _hovered || widget.isWatching;
+    final isDark = tokens.isDark;
 
     return TvFocusFrame(
       radius: BangumiTimelineCard._cornerRadius,
@@ -113,8 +114,10 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
                 Radius.circular(BangumiTimelineCard._cornerRadius),
               ),
               border: Border.all(
-                color: highlightBorder ? tokens.accentBorder : tokens.hairline,
-                width: 1,
+                color: highlightBorder
+                    ? tokens.accentBorder
+                    : tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+                width: highlightBorder ? 1.0 : 0.8,
               ),
             ),
             child: Material(
@@ -206,17 +209,20 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
                   message: '正在追',
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 4,
+                      horizontal: 8,
+                      vertical: 4.5,
                     ),
                     decoration: BoxDecoration(
                       color: tokens.accentSoft,
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: tokens.accentBorder, width: 1),
+                      border: Border.all(
+                        color: tokens.accentBorder.withValues(alpha: 0.7),
+                        width: 0.8,
+                      ),
                     ),
                     child: Icon(
                       Icons.bookmark_rounded,
-                      size: 15,
+                      size: 14.5,
                       color: tokens.accent,
                     ),
                   ),
@@ -231,6 +237,7 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
 
   Widget _buildCover(BuildContext context, KazumiThemeTokens tokens) {
     final imageUrl = widget.bangumiItem.images['large'] ?? '';
+    final isDark = tokens.isDark;
     return ExcludeSemantics(
       child: SizedBox(
         width: widget.compact ? 80 : 88,
@@ -239,7 +246,10 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
             borderRadius: const BorderRadius.all(
               Radius.circular(BangumiTimelineCard._coverRadius),
             ),
-            border: Border.all(color: tokens.hairline, width: 1),
+            border: Border.all(
+              color: tokens.hairline.withValues(alpha: isDark ? 0.35 : 0.55),
+              width: 0.8,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: LayoutBuilder(
@@ -304,7 +314,10 @@ class _BangumiTimelineCardState extends State<BangumiTimelineCard> {
         decoration: BoxDecoration(
           color: tokens.accentSoft,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: tokens.accentBorder, width: 1),
+          border: Border.all(
+            color: tokens.accentBorder.withValues(alpha: 0.7),
+            width: 0.8,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
