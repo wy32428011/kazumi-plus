@@ -37,6 +37,7 @@ class _RuleCardState extends State<RuleCard> {
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
     final text = Theme.of(context).textTheme;
+    final isDark = tokens.isDark;
     // Keep menu focus from activating the enclosing InkWell's highlight.
     final actions = widget.trailing == null
         ? null
@@ -52,7 +53,7 @@ class _RuleCardState extends State<RuleCard> {
 
     final selected = widget.selected;
     final installed = widget.installed;
-    const radius = 16.0;
+    const radius = 18.0;
 
     final card = Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -71,7 +72,7 @@ class _RuleCardState extends State<RuleCard> {
                       end: Alignment.bottomRight,
                       colors: [
                         tokens.accent.withValues(
-                          alpha: tokens.isDark ? 0.20 : 0.14,
+                          alpha: isDark ? 0.18 : 0.12,
                         ),
                         tokens.surface1,
                       ],
@@ -87,8 +88,12 @@ class _RuleCardState extends State<RuleCard> {
               border: Border.all(
                 color: selected
                     ? tokens.accent
-                    : (_hovered ? tokens.accentBorder : tokens.hairline),
-                width: selected ? 1.5 : 1.0,
+                    : (_hovered
+                          ? tokens.accentBorder
+                          : tokens.hairline.withValues(
+                              alpha: isDark ? 0.38 : 0.65,
+                            )),
+                width: selected ? 1.4 : (_hovered ? 1.0 : 0.8),
               ),
             ),
             child: Material(
@@ -100,7 +105,7 @@ class _RuleCardState extends State<RuleCard> {
                 onTap: widget.onTap,
                 onLongPress: widget.onLongPress,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(15),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final stacked =
@@ -117,12 +122,14 @@ class _RuleCardState extends State<RuleCard> {
                               color: selected || installed
                                   ? tokens.accentSoft
                                   : tokens.surface2,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: selected || installed
-                                    ? tokens.accentBorder
-                                    : tokens.hairlineStrong,
-                                width: 1,
+                                    ? tokens.accentBorder.withValues(alpha: 0.7)
+                                    : tokens.hairlineStrong.withValues(
+                                        alpha: 0.5,
+                                      ),
+                                width: 0.8,
                               ),
                             ),
                             child: Icon(
@@ -137,7 +144,7 @@ class _RuleCardState extends State<RuleCard> {
                                   : tokens.textSecondary,
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 13),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -236,12 +243,12 @@ class RuleTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
     decoration: BoxDecoration(
       color: background,
       borderRadius: BorderRadius.circular(999),
       border: Border.all(
-        color: foreground.withValues(alpha: 0.24),
+        color: foreground.withValues(alpha: 0.16),
         width: 0.8,
       ),
     ),
