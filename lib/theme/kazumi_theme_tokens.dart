@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:kazumi/utils/constants.dart';
 
-/// 「曜石流光」（Obsidian Cinema v2）全站设计令牌。
+/// 现代圆角柔和主题令牌（参考 Animeko / Material 3 风格）。
 ///
-/// 采用深邃影院曜石层阶（`#080A0F` -> `#10131A` -> `#171B24` -> `#202634`）、
-/// 精密微光描边（`#262E3D`）与流光琥珀金（`#E5B45B`），提供曜石暗房、OLED 纯黑、
-/// 暖羊皮纸与墨石浅色三套语义令牌，全站零重度模糊满帧复用。
+/// 采用柔和深灰蓝层阶（`#101218` -> `#181B24` -> `#202430` -> `#2A2F3E`）
+/// 与清新蓝紫强调色（`#6C9EFF`），大幅弱化生硬描边并提升圆角质感。
 @immutable
 class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   const KazumiThemeTokens({
@@ -40,42 +39,41 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   final Color warning;
   final Color danger;
 
-  /// 默认主强调色：流光琥珀金（曜石暗房高对比、温润影院质感）。
-  /// 保留 [tungstenGold] 标识符以确保全仓向后兼容。
-  static const Color tungstenGold = Color(0xFFE5B45B);
+  /// 默认主强调色：清新蓝紫（保留 [tungstenGold] 标识符向后兼容）。
+  static const Color tungstenGold = Color(0xFF6C9EFF);
 
-  /// 曜石流光琥珀金语义别名。
+  /// 语义别名。
   static const Color obsidianAmber = tungstenGold;
 
-  /// 浅色模式主强调色：深琥珀古铜（暖羊皮纸底高可读对比度 > 4.6:1）。
-  static const Color warmBronze = Color(0xFF9A6718);
+  /// 浅色模式主强调色：沉稳蔚蓝（白底高对比度）。
+  static const Color warmBronze = Color(0xFF3B6FD4);
 
   /// 当前令牌是否处于深色基底。
   bool get isDark =>
       ThemeData.estimateBrightnessForColor(canvas) == Brightness.dark;
 
-  /// 高层级弹窗、悬停卡片与浮层使用的强化微光描边。
+  /// 高层级弹窗、悬停卡片与浮层使用的柔和描边。
   Color get hairlineStrong => isDark
-      ? Color.lerp(hairline, Colors.white, 0.12)!
-      : Color.lerp(hairline, Colors.black, 0.10)!;
+      ? Color.lerp(hairline, Colors.white, 0.10)!
+      : Color.lerp(hairline, Colors.black, 0.08)!;
 
-  /// 选中胶囊、激活卡片使用的琥珀金半透明描边。
-  Color get accentBorder => accent.withValues(alpha: isDark ? 0.52 : 0.40);
+  /// 选中胶囊、激活卡片使用的半透明强调色描边。
+  Color get accentBorder => accent.withValues(alpha: isDark ? 0.48 : 0.36);
 
-  /// 顶部 1px 微光高光边线色值（替代高开销高斯模糊营造通透感）。
+  /// 顶部 1px 微光高光边线色值。
   Color get topSheen =>
-      isDark ? const Color(0x16FFFFFF) : const Color(0xB3FFFFFF);
+      isDark ? const Color(0x14FFFFFF) : const Color(0xB3FFFFFF);
 
-  /// 曜石卡片微光分层渐变（零模糊开销）。
+  /// 卡片微光分层渐变（零模糊开销）。
   LinearGradient get cardSheenGradient => LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: isDark
-        ? [Color.lerp(surface1, surface2, 0.42)!, surface1]
-        : [surface1, Color.lerp(surface1, surface2, 0.32)!],
+        ? [Color.lerp(surface1, surface2, 0.38)!, surface1]
+        : [surface1, Color.lerp(surface1, surface2, 0.22)!],
   );
 
-  /// 悬浮控制面板/抽屉不透明深曜石渐变。
+  /// 悬浮控制面板/抽屉柔和渐变。
   LinearGradient get elevatedPanelGradient => LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -90,65 +88,65 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
           ],
   );
 
-  /// 海报底部电影级暗角渐变遮罩。
+  /// 海报底部柔和暗角渐变遮罩。
   LinearGradient get posterScrimGradient => const LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    stops: [0.0, 0.48, 0.78, 1.0],
+    stops: [0.0, 0.50, 0.80, 1.0],
     colors: [
-      Color(0x00080A0F),
-      Color(0x14080A0F),
-      Color(0x8C080A0F),
-      Color(0xE0080A0F),
+      Color(0x00101218),
+      Color(0x14101218),
+      Color(0x88101218),
+      Color(0xD9101218),
     ],
   );
 
   static const KazumiThemeTokens dark = KazumiThemeTokens(
-    canvas: Color(0xFF080A0F),
-    surface1: Color(0xFF10131A),
-    surface2: Color(0xFF171B24),
-    surface3: Color(0xFF202634),
-    hairline: Color(0xFF262E3D),
+    canvas: Color(0xFF101218),
+    surface1: Color(0xFF181B24),
+    surface2: Color(0xFF202430),
+    surface3: Color(0xFF2A2F3E),
+    hairline: Color(0xFF2B3142),
     accent: tungstenGold,
-    accentSoft: Color(0x29E5B45B),
-    onAccent: Color(0xFF120E07),
-    textPrimary: Color(0xFFF3F5F8),
-    textSecondary: Color(0xFF9CA5B5),
-    textMuted: Color(0xFF667084),
+    accentSoft: Color(0x266C9EFF),
+    onAccent: Color(0xFF0A1426),
+    textPrimary: Color(0xFFF2F4F8),
+    textSecondary: Color(0xFFA2ABB9),
+    textMuted: Color(0xFF6B7487),
     healthy: Color(0xFF34D399),
-    warning: Color(0xFFF59E0B),
+    warning: Color(0xFFFBBF24),
     danger: Color(0xFFF87171),
   );
 
   static const KazumiThemeTokens oled = KazumiThemeTokens(
     canvas: Color(0xFF000000),
-    surface1: Color(0xFF0A0C12),
-    surface2: Color(0xFF12161F),
-    surface3: Color(0xFF1B212E),
-    hairline: Color(0xFF232B3A),
+    surface1: Color(0xFF0E1016),
+    surface2: Color(0xFF161922),
+    surface3: Color(0xFF202532),
+    hairline: Color(0xFF232836),
     accent: tungstenGold,
-    accentSoft: Color(0x29E5B45B),
-    onAccent: Color(0xFF120E07),
-    textPrimary: Color(0xFFF4F6F9),
-    textSecondary: Color(0xFF9CA5B5),
-    textMuted: Color(0xFF667084),
+    accentSoft: Color(0x266C9EFF),
+    onAccent: Color(0xFF0A1426),
+    textPrimary: Color(0xFFF4F6FA),
+    textSecondary: Color(0xFFA2ABB9),
+    textMuted: Color(0xFF6B7487),
     healthy: Color(0xFF34D399),
-    warning: Color(0xFFF59E0B),
+    warning: Color(0xFFFBBF24),
     danger: Color(0xFFF87171),
   );
 
   static const KazumiThemeTokens light = KazumiThemeTokens(
-    canvas: Color(0xFFF6F5F2),
+    canvas: Color(0xFFF5F7FA),
     surface1: Color(0xFFFFFFFF),
-    surface2: Color(0xFFEEECE6),
-    surface3: Color(0xFFE3DFD6),
-    hairline: Color(0xFFD9D4C9),
+    surface2: Color(0xFFEDF1F7),
+    surface3: Color(0xFFE1E7F0),
+    hairline: Color(0xFFDDE3EE),
     accent: warmBronze,
-    accentSoft: Color(0x1F9A6718),
+    accentSoft: Color(0x1C3B6FD4),
     onAccent: Color(0xFFFFFFFF),
-    textPrimary: Color(0xFF12151C),
-    textSecondary: Color(0xFF4C5363),
-    textMuted: Color(0xFF788091),
+    textPrimary: Color(0xFF141821),
+    textSecondary: Color(0xFF525C6E),
+    textMuted: Color(0xFF7D8799),
     healthy: Color(0xFF15803D),
     warning: Color(0xFFB45309),
     danger: Color(0xFFDC2626),
@@ -217,10 +215,7 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   }
 }
 
-/// 构建「曜石流光（Obsidian Cinema v2）」全局 [ThemeData]（保留原入口名向后兼容）。
-///
-/// - 当 [customAccent] 为空且 [dynamicScheme] 为空时，采用完整曜石流光色阶 + 流光琥珀金；
-/// - 当用户主动选择自定义色或开启动态取色时，仅替换强调色，维持深曜石/暖羊皮纸基底不染泥色。
+/// 构建全局 [ThemeData]（保留原入口名向后兼容）。
 ThemeData buildSilverSaltTheme({
   required Brightness brightness,
   String? fontFamily,
@@ -238,11 +233,11 @@ ThemeData buildSilverSaltTheme({
   final effectiveOnAccent =
       ThemeData.estimateBrightnessForColor(effectiveAccent) == Brightness.dark
       ? Colors.white
-      : const Color(0xFF120E07);
+      : const Color(0xFF0A1426);
 
   final tokens = baseTokens.copyWith(
     accent: effectiveAccent,
-    accentSoft: effectiveAccent.withValues(alpha: isDark ? 0.16 : 0.13),
+    accentSoft: effectiveAccent.withValues(alpha: isDark ? 0.16 : 0.12),
     onAccent: effectiveOnAccent,
   );
 
@@ -280,8 +275,12 @@ ThemeData buildSilverSaltTheme({
             error: tokens.danger,
             errorContainer: errorContainer,
             onErrorContainer: onErrorContainer,
-            inverseSurface: isDark ? const Color(0xFFF3F5F8) : const Color(0xFF171B24),
-            onInverseSurface: isDark ? const Color(0xFF10131A) : const Color(0xFFF3F5F8),
+            inverseSurface: isDark
+                ? const Color(0xFFF2F4F8)
+                : const Color(0xFF202430),
+            onInverseSurface: isDark
+                ? const Color(0xFF181B24)
+                : const Color(0xFFF2F4F8),
           );
 
   return ThemeData(
@@ -292,7 +291,7 @@ ThemeData buildSilverSaltTheme({
     scaffoldBackgroundColor: tokens.canvas,
     canvasColor: tokens.canvas,
     cardColor: tokens.surface1,
-    dividerColor: tokens.hairline,
+    dividerColor: tokens.hairline.withValues(alpha: 0.65),
     splashFactory: InkSparkle.constantTurbulenceSeedSplashFactory,
     extensions: [tokens],
     progressIndicatorTheme: progressIndicatorTheme2024.copyWith(
@@ -323,9 +322,9 @@ ThemeData buildSilverSaltTheme({
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textPrimary,
-        fontSize: 18,
+        fontSize: 19,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.15,
+        letterSpacing: 0.1,
       ),
       iconTheme: IconThemeData(color: tokens.textPrimary, size: 22),
     ),
@@ -336,8 +335,11 @@ ThemeData buildSilverSaltTheme({
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: tokens.hairline, width: 1),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: tokens.hairline.withValues(alpha: isDark ? 0.50 : 0.70),
+          width: 0.8,
+        ),
       ),
     ),
     dialogTheme: DialogThemeData(
@@ -345,8 +347,8 @@ ThemeData buildSilverSaltTheme({
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
       ),
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
@@ -358,7 +360,7 @@ ThemeData buildSilverSaltTheme({
         fontFamily: fontFamily,
         color: tokens.textSecondary,
         fontSize: 14,
-        height: 1.5,
+        height: 1.55,
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -367,40 +369,43 @@ ThemeData buildSilverSaltTheme({
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.5), width: 0.8),
       ),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: tokens.surface2,
       surfaceTintColor: Colors.transparent,
-      elevation: 6,
-      shadowColor: Colors.black.withValues(alpha: isDark ? 0.55 : 0.16),
+      elevation: 8,
+      shadowColor: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
       ),
       textStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textPrimary,
-        fontSize: 13,
+        fontSize: 13.5,
       ),
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(tokens.surface2),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(6),
+        elevation: const WidgetStatePropertyAll(8),
         shadowColor: WidgetStatePropertyAll(
-          Colors.black.withValues(alpha: isDark ? 0.55 : 0.16),
+          Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
         ),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(vertical: 6),
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: tokens.hairlineStrong, width: 1),
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: tokens.hairlineStrong.withValues(alpha: 0.6),
+              width: 0.8,
+            ),
           ),
         ),
       ),
@@ -410,33 +415,35 @@ ThemeData buildSilverSaltTheme({
       contentTextStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textPrimary,
-        fontSize: 13,
+        fontSize: 13.5,
         fontWeight: FontWeight.w500,
       ),
       actionTextColor: tokens.accent,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: tokens.hairlineStrong, width: 1),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.6), width: 0.8),
       ),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
-        color: isDark ? tokens.surface3 : const Color(0xF0171B24),
-        borderRadius: BorderRadius.circular(8),
+        color: isDark ? tokens.surface3 : const Color(0xF0202430),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isDark ? tokens.hairlineStrong : const Color(0xFF2B3446),
+          color: isDark
+              ? tokens.hairlineStrong.withValues(alpha: 0.6)
+              : const Color(0xFF31384A),
         ),
       ),
       textStyle: TextStyle(
         fontFamily: fontFamily,
-        color: const Color(0xFFF3F5F8),
+        color: const Color(0xFFF2F4F8),
         fontSize: 12,
         fontWeight: FontWeight.w500,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      height: 60,
+      height: 64,
       backgroundColor: tokens.surface1,
       surfaceTintColor: Colors.transparent,
       indicatorColor: tokens.accentSoft,
@@ -452,9 +459,9 @@ ThemeData buildSilverSaltTheme({
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
           fontFamily: fontFamily,
-          fontSize: 11,
+          fontSize: 11.5,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          letterSpacing: 0.2,
+          letterSpacing: 0.15,
           color: selected ? tokens.accent : tokens.textSecondary,
         );
       }),
@@ -463,25 +470,25 @@ ThemeData buildSilverSaltTheme({
       backgroundColor: tokens.surface1,
       indicatorColor: tokens.accentSoft,
       indicatorShape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       selectedIconTheme: IconThemeData(color: tokens.accent, size: 22),
       unselectedIconTheme: IconThemeData(color: tokens.textSecondary, size: 22),
       selectedLabelTextStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.accent,
-        fontSize: 11,
+        fontSize: 11.5,
         fontWeight: FontWeight.w700,
       ),
       unselectedLabelTextStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textSecondary,
-        fontSize: 11,
+        fontSize: 11.5,
         fontWeight: FontWeight.w500,
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: tokens.surface1,
+      backgroundColor: tokens.surface2,
       selectedColor: tokens.accentSoft,
       disabledColor: tokens.surface1.withValues(alpha: 0.6),
       surfaceTintColor: Colors.transparent,
@@ -490,22 +497,22 @@ ThemeData buildSilverSaltTheme({
         if (states.contains(WidgetState.selected)) {
           return BorderSide(color: tokens.accentBorder, width: 1);
         }
-        return BorderSide(color: tokens.hairline, width: 1);
+        return BorderSide(color: Colors.transparent, width: 0);
       }),
       shape: const StadiumBorder(),
       labelStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textPrimary,
-        fontSize: 12,
+        fontSize: 12.5,
         fontWeight: FontWeight.w500,
       ),
       secondaryLabelStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.accent,
-        fontSize: 12,
+        fontSize: 12.5,
         fontWeight: FontWeight.w600,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
@@ -534,7 +541,7 @@ ThemeData buildSilverSaltTheme({
       }),
     ),
     checkboxTheme: CheckboxThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       side: BorderSide(color: tokens.hairlineStrong, width: 1.4),
       fillColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
@@ -567,10 +574,10 @@ ThemeData buildSilverSaltTheme({
           if (states.contains(WidgetState.selected)) {
             return BorderSide(color: tokens.accentBorder, width: 1);
           }
-          return BorderSide(color: tokens.hairline, width: 1);
+          return BorderSide(color: tokens.hairline.withValues(alpha: 0.6), width: 0.8);
         }),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
         textStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -587,8 +594,8 @@ ThemeData buildSilverSaltTheme({
         backgroundColor: tokens.accent,
         foregroundColor: tokens.onAccent,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         textStyle: TextStyle(
           fontFamily: fontFamily,
           fontWeight: FontWeight.w600,
@@ -599,9 +606,9 @@ ThemeData buildSilverSaltTheme({
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: tokens.textPrimary,
-        side: BorderSide(color: tokens.hairlineStrong),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        side: BorderSide(color: tokens.hairlineStrong.withValues(alpha: 0.8)),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         textStyle: TextStyle(
           fontFamily: fontFamily,
           fontWeight: FontWeight.w600,
@@ -612,7 +619,7 @@ ThemeData buildSilverSaltTheme({
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: tokens.accent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: TextStyle(
           fontFamily: fontFamily,
           fontWeight: FontWeight.w600,
@@ -622,36 +629,36 @@ ThemeData buildSilverSaltTheme({
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: tokens.surface1,
+      fillColor: tokens.surface2,
       hintStyle: TextStyle(color: tokens.textMuted, fontSize: 13.5),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: tokens.hairline),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: tokens.hairline),
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide(color: tokens.accent, width: 1.5),
       ),
     ),
     listTileTheme: ListTileThemeData(
       iconColor: tokens.textSecondary,
       textColor: tokens.textPrimary,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     dividerTheme: DividerThemeData(
-      color: tokens.hairline,
-      thickness: 1,
+      color: tokens.hairline.withValues(alpha: 0.55),
+      thickness: 0.8,
       space: 1,
     ),
   );
 }
 
-/// 「曜石流光（Obsidian Cinema v2）」全局主题构建器语义别名。
+/// 全局主题构建器语义别名。
 ThemeData buildObsidianCinemaTheme({
   required Brightness brightness,
   String? fontFamily,
@@ -666,9 +673,7 @@ ThemeData buildObsidianCinemaTheme({
   oledEnhance: oledEnhance,
 );
 
-/// 观影暗房锁定（Cinema Dark Lock）：
-/// 无论全局处于画廊浅色还是暗房深色模式，进入播放路由后局部强制锁定暗房主题
-/// （若已处于深色则原样保留当前主题与用户自定义强调色/OLED 设置）。
+/// 观影暗房锁定。
 ThemeData buildCinemaDarkTheme(
   BuildContext context, {
   bool oledEnhance = false,
