@@ -8,7 +8,7 @@ import 'package:kazumi/bean/card/network_img_layer.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
-/// 视频详情概览卡片 - 水平曜石影院布局
+/// 视频详情概览卡片 - 现代圆角柔和布局（适配 Animeko 风格令牌）
 class BangumiInfoCardV extends StatefulWidget {
   const BangumiInfoCardV({
     super.key,
@@ -29,19 +29,23 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
   int touchedIndex = -1;
 
   Widget _buildVoteBarChart(KazumiThemeTokens tokens) {
+    final isDark = tokens.isDark;
     return Flexible(
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
         decoration: BoxDecoration(
           color: tokens.surface1,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: tokens.hairline),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+            width: 0.8,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '  评分透视:',
+              '评分透视',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -53,7 +57,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
               child: AspectRatio(
                 aspectRatio: 2,
                 child: BarChart(
-                  duration: const Duration(milliseconds: 80),
+                  duration: const Duration(milliseconds: 100),
                   BarChartData(
                     borderData: FlBorderData(show: false),
                     gridData: const FlGridData(show: false),
@@ -72,7 +76,10 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                       },
                       touchTooltipData: BarTouchTooltipData(
                         getTooltipColor: (_) => tokens.surface3,
-                        tooltipBorder: BorderSide(color: tokens.hairlineStrong),
+                        tooltipBorder: BorderSide(
+                          color: tokens.hairlineStrong.withValues(alpha: 0.6),
+                          width: 0.8,
+                        ),
                         getTooltipItem: (group, groupIndex, rod, rodIndex) {
                           final totalVotes = widget.bangumiItem.votes;
                           final percentage = totalVotes > 0
@@ -102,10 +109,12 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                 : 0,
                             color: touchedIndex == i
                                 ? tokens.accent
-                                : tokens.surface3,
+                                : tokens.accent.withValues(
+                                    alpha: isDark ? 0.28 : 0.22,
+                                  ),
                             width: 16,
                             borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(6),
+                              top: Radius.circular(8),
                             ),
                           ),
                         ],
@@ -149,6 +158,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
   @override
   Widget build(BuildContext context) {
     final tokens = KazumiThemeTokens.of(context);
+    final isDark = tokens.isDark;
     final labelStyle = TextStyle(
       fontSize: 12.5,
       color: tokens.textSecondary,
@@ -176,7 +186,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               color: tokens.textPrimary,
               fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
+              letterSpacing: 0.1,
             ),
           ),
           const SizedBox(height: 16),
@@ -189,10 +199,12 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                     aspectRatio: 0.65,
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: tokens.hairlineStrong,
-                          width: 1,
+                          color: tokens.hairline.withValues(
+                            alpha: isDark ? 0.38 : 0.65,
+                          ),
+                          width: 0.8,
                         ),
                       ),
                       clipBehavior: Clip.antiAlias,
@@ -227,8 +239,6 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Shrink under large system font so the collect button
-                        // stays inside the fixed-height card.
                         Flexible(
                           child: Container(
                             width: double.infinity,
@@ -239,19 +249,19 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('放送开始:', style: labelStyle),
+                                  Text('放送开始', style: labelStyle),
                                   const SizedBox(height: 2),
                                   Text(
                                     widget.bangumiItem.airDate == ''
-                                        ? '2000-11-11' // Skeleton Loader 占位符
+                                        ? '2000-11-11'
                                         : widget.bangumiItem.airDate,
                                     style: accentValueStyle,
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
                                     widget.showRating
-                                        ? '${widget.bangumiItem.votes} 人评分:'
-                                        : '*** 人评分:',
+                                        ? '${widget.bangumiItem.votes} 人评分'
+                                        : '*** 人评分',
                                     style: labelStyle,
                                   ),
                                   const SizedBox(height: 2),
@@ -294,7 +304,7 @@ class _BangumiInfoCardVState extends State<BangumiInfoCardV> {
                                       ],
                                     ),
                                   const SizedBox(height: 10),
-                                  Text('Bangumi Ranked:', style: labelStyle),
+                                  Text('Bangumi Ranked', style: labelStyle),
                                   const SizedBox(height: 2),
                                   Text(
                                     widget.showRating
