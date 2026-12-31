@@ -20,6 +20,17 @@ class RestrictedJsonPath {
   const RestrictedJsonPath._();
 
   static void validate(String expression) {
+    final trimmed = expression.trim();
+    if (trimmed.isEmpty) {
+      throw ApiRuleFormatException('JSONPath 不能为空: $expression');
+    }
+    // 支持使用 `|` 分隔多个备选路径，例如 `$.title|$.name`
+    for (final part in _splitAlternatives(trimmed)) {
+      _validateSingle(part);
+    }
+  }
+
+  static void _validateSingle(String expression) {
     if (expression.isEmpty || !expression.startsWith(r'$')) {
       throw ApiRuleFormatException('JSONPath 必须以 \$ 开头: $expression');
     }
@@ -56,6 +67,14 @@ class RestrictedJsonPath {
     }
   }
 
+  static List<String> _splitAlternatives(String expression) {
+    return expression
+        .split('|')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   static int _findBracketEnd(String expression, int start) {
     String? quote;
     var escaped = false;
@@ -84,11 +103,20 @@ class RestrictedJsonPath {
 
   static List<Object?> read(dynamic document, String expression) {
     validate(expression);
-    try {
-      return JsonPath(expression).readValues(document).toList();
-    } catch (error) {
-      throw ApiRuleFormatException('JSONPath 解析失败 $expression: $error');
+    final alternatives = _splitAlternatives(expression.trim());
+    Object? lastError;
+    for (final alt in alternatives) {
+      try {
+        final values = JsonPath(alt).readValues(document).toList();
+        if (values.isNotEmpty) return values;
+      } catch (error) {
+        lastError = error;
+      }
     }
+    if (lastError != null && alternatives.length == 1) {
+      throw ApiRuleFormatException('JSONPath 解析失败 $expression: $lastError');
+    }
+    return const [];
   }
 
   static Object? readFirst(dynamic document, String expression) {
@@ -102,8 +130,27 @@ class ApiRuleStrategy {
   const ApiRuleStrategy();
 
   dynamic decodeResponse(String raw) {
+    var cleaned = raw.trim();
+    // 剥离可能存在的 UTF-8 BOM
+    if (cleaned.startsWith('\uFEFF')) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    if (cleaned.isEmpty) {
+      throw const ApiRuleFormatException('API 响应为空');
+    }
+    // 若返回的是 HTML 页面（如防火墙拦截页/404 页），给出更友好的错误提示
+    if (cleaned.startsWith('<')) {
+      throw const ApiRuleFormatException('API 返回了 HTML 页面而非 JSON（可能被拦截或接口失效）');
+    }
+    // 自动剥离常见 JSONP 包裹，例如 callback({...});
+    final jsonpMatch = RegExp(
+      r'^[A-Za-z_$][A-Za-z0-9_$.]*\s*\(([\s\S]*)\)\s*;?$',
+    ).firstMatch(cleaned);
+    if (jsonpMatch != null) {
+      cleaned = jsonpMatch.group(1)!.trim();
+    }
     try {
-      return jsonDecode(raw);
+      return jsonDecode(cleaned);
     } on FormatException catch (error) {
       throw ApiRuleFormatException('API 响应不是有效 JSON: ${error.message}');
     }
@@ -142,8 +189,6 @@ class ApiRuleStrategy {
     );
   }
 
-  /// Validates all JSONPath expressions in a search rule. Also used by the
-  /// plugin editor to reject invalid rules before saving.
   void validateSearchConfig(ApiSearchConfig config) {
     RestrictedJsonPath.validate(config.listPath);
     RestrictedJsonPath.validate(config.namePath);
@@ -175,7 +220,6 @@ class ApiRuleStrategy {
           diagnostics.add('搜索节点 $index 缺少名称或来源，已跳过');
           continue;
         }
-        // 普通替换，允许模板在字母后直接写 @source，例如 /GV@source。
         final src = template.isEmpty
             ? source
             : template.replaceAll('@source', Uri.encodeComponent(source));
@@ -427,9 +471,6 @@ class ApiRuleStrategy {
     if (page.url.trim().isEmpty) {
       throw const ApiRuleFormatException('播放页地址模板不能为空');
     }
-    // The template language has no arithmetic, so both 0-based and 1-based
-    // indices must be provided; @episodeUrl carries the raw value extracted
-    // by episodeUrlPath and has no substitute.
     final variables = <String, Object?>{
       ...rootVariables,
       'episodeUrl': rawUrl,
@@ -456,9 +497,6 @@ class ApiRuleStrategy {
     );
   }
 
-  /// Validates the JSONPath expressions and format-specific invariants of a
-  /// chapter rule. Also used by the plugin editor to reject invalid rules
-  /// before saving.
   void validateChapterConfig(ApiChapterConfig config) {
     for (final path in config.variables.values) {
       RestrictedJsonPath.validate(path);
