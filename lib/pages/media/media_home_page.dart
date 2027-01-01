@@ -24,6 +24,9 @@ import 'package:kazumi/services/sports_live/sports_live_source_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
+/// 底部「分类」面板向首页发送的频道切换请求。
+final ValueNotifier<MediaKind?> homeChannelRequest = ValueNotifier(null);
+
 /// 银盐放映室首页，提供频道切换和当前频道的搜索入口。
 ///
 /// 保留原动漫页面及控制器，影视频道仅在首次打开时懒加载。
@@ -53,10 +56,17 @@ class _MediaHomePageState extends State<MediaHomePage> {
     _unregisterMemoryTrim = AppMemoryGovernor.instance.registerTrimCallback(
       _onMemoryTrimRequested,
     );
+    homeChannelRequest.addListener(_onChannelRequested);
+  }
+
+  void _onChannelRequested() {
+    final kind = homeChannelRequest.value;
+    if (kind != null && mounted) _select(kind);
   }
 
   @override
   void dispose() {
+    homeChannelRequest.removeListener(_onChannelRequested);
     _unregisterMemoryTrim?.call();
     _unregisterMemoryTrim = null;
     super.dispose();
@@ -156,6 +166,10 @@ class _MediaHomePageState extends State<MediaHomePage> {
             selected: _kind,
             onSelected: _select,
             onSearch: _openSearch,
+            // 手机竖屏的频道切换移到底部「分类」，顶部只保留标题和搜索。
+            showTabs:
+                PlatformEnvironmentService.isTelevision ||
+                MediaQuery.orientationOf(context) != Orientation.portrait,
           ),
           Expanded(
             // 频道栏已经避开状态栏，内页不再重复预留顶部安全区。
@@ -204,13 +218,15 @@ class MediaChannelBar extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     required this.onSearch,
+    this.showTabs = true,
   });
 
+  final bool showTabs;
   final MediaKind selected;
   final ValueChanged<MediaKind> onSelected;
   final VoidCallback onSearch;
 
-  static IconData _iconFor(MediaKind kind) => switch (kind) {
+  static IconData iconFor(MediaKind kind) => switch (kind) {
     MediaKind.anime => Icons.auto_awesome_motion_rounded,
     MediaKind.tv => Icons.live_tv_rounded,
     MediaKind.movie => Icons.movie_creation_outlined,
@@ -389,7 +405,7 @@ class MediaChannelBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              _iconFor(kind),
+              iconFor(kind),
               size: 16,
               color: active ? tokens.accent : tokens.textSecondary,
             ),
@@ -541,7 +557,17 @@ class MediaChannelBar extends StatelessWidget {
 
     return Row(
       children: [
-        if (compact)
+        if (!showTabs)
+          Expanded(
+            child: Text(
+              selected.label,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: tokens.textPrimary,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          )
+        else if (compact)
           Expanded(child: switcher)
         else
           Expanded(
@@ -643,7 +669,7 @@ class MediaChannelBar extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          _iconFor(kind),
+                          iconFor(kind),
                           size: 14.5,
                           color: active ? tokens.accent : tokens.textMuted,
                         ),
