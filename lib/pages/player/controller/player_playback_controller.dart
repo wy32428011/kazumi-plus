@@ -423,7 +423,6 @@ abstract class _PlayerPlaybackController with Store {
         constrained: cachePolicy.isConstrained,
         prefetchSuspended: _prefetchSuspendWanted,
         findProxy: proxyFinder,
-        allowBadCertificates: ProxyRoutingService.readSnapshot().isActive,
         preFetchedSeed: hlsPreFetchedSeed,
         failoverAware: failoverAware,
         onPrioritySegmentFailure: onPrioritySegmentFailure,

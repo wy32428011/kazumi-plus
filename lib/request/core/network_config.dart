@@ -12,7 +12,6 @@ class NetworkConfig {
     this.proxyHost,
     this.proxyPort,
     this.useAppProxyRouting = false,
-    this.allowBadCertificates = false,
     this.enableLog = true,
   });
 
@@ -24,7 +23,6 @@ class NetworkConfig {
 
   /// 当未指定显式 [proxyHost]/[proxyPort] 时，遵循全应用代理分流与本地转发网关。
   final bool useAppProxyRouting;
-  final bool allowBadCertificates;
   final bool enableLog;
 
   bool get hasProxy => proxyHost != null && proxyPort != null;
@@ -54,9 +52,6 @@ class NetworkConfig {
         } else if (Platform.isWindows) {
           client.findProxy = SystemProxyService.findProxy;
         }
-        if (allowBadCertificates) {
-          client.badCertificateCallback = (cert, host, port) => true;
-        }
         return client;
       },
     );
@@ -70,7 +65,6 @@ class NetworkConfig {
     int? proxyPort,
     bool? clearProxy,
     bool? useAppProxyRouting,
-    bool? allowBadCertificates,
     bool? enableLog,
   }) {
     final shouldClearProxy = clearProxy ?? false;
@@ -84,7 +78,6 @@ class NetworkConfig {
           shouldClearProxy
               ? false
               : (useAppProxyRouting ?? this.useAppProxyRouting),
-      allowBadCertificates: allowBadCertificates ?? this.allowBadCertificates,
       enableLog: enableLog ?? this.enableLog,
     );
   }
@@ -94,13 +87,11 @@ class NetworkConfig {
     Duration receiveTimeout = const Duration(seconds: 12),
     Duration? sendTimeout,
   }) {
-    final snapshot = ProxyRoutingService.readSnapshot();
     return NetworkConfig(
       connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
       sendTimeout: sendTimeout,
       useAppProxyRouting: true,
-      allowBadCertificates: snapshot.isActive,
     );
   }
 }

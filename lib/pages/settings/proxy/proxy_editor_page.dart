@@ -99,7 +99,6 @@ class _ProxyEditorPageState extends State<ProxyEditorPage> {
           sendTimeout: const Duration(seconds: 10),
           proxyHost: connectHost,
           proxyPort: connectPort,
-          allowBadCertificates: true,
           enableLog: false,
         ),
       );
