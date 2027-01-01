@@ -620,7 +620,7 @@ void main() {
       );
       expect(
         lightTheme.extension<KazumiThemeTokens>()!.canvas,
-        const Color(0xFFFDF7F9),
+        const Color(0xFFFFFEFF),
       );
       expect(
         darkTheme.extension<KazumiThemeTokens>()!.accent,
