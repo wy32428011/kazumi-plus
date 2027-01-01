@@ -742,7 +742,7 @@ class _PluginEditorPageState extends State<PluginEditorPage> {
             label: '资料配置 JSON（catalog）',
             maxLines: 20,
             helper:
-                '留空可保留原动漫规则或极简 XPath 嗅探短剧规则（勾选「红果短剧」后按剧名回源播放）。channels 按 ${MediaKind.ruleSupportedValues.map((kind) => kind.name).join('/')} 区分频道。'
+                '留空可保留原动漫规则。channels 按 ${MediaKind.ruleSupportedValues.map((kind) => kind.name).join('/')} 区分频道。'
                 '每个频道需配置分类白名单、默认分类及 categories/discover/search/detail。各操作支持 api 或 xpath，可参考预置「魔都短剧」「暴风影视」的配置。',
           ),
         ],

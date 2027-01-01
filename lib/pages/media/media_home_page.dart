@@ -2,25 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:kazumi/modules/media/media_models.dart';
-import 'package:kazumi/pages/f1/f1_browse_page.dart';
-import 'package:kazumi/pages/live/live_browse_page.dart';
 import 'package:kazumi/pages/media/source_browse_page.dart';
 import 'package:kazumi/pages/popular/popular_controller.dart';
 import 'package:kazumi/pages/popular/popular_page.dart';
-import 'package:kazumi/pages/short_drama/short_drama_browse_page.dart';
-import 'package:kazumi/pages/sports_live/sports_live_browse_page.dart';
-import 'package:kazumi/services/f1/f1_live_service.dart';
-import 'package:kazumi/services/f1/f1_replay_service.dart';
-import 'package:kazumi/services/f1/f1_schedule_service.dart';
-import 'package:kazumi/services/live/live_epg_service.dart';
-import 'package:kazumi/services/live/live_source_service.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/services/memory/app_memory_governor.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
-import 'package:kazumi/services/short_drama/hongguo_catalog_service.dart';
-import 'package:kazumi/services/short_drama/short_drama_source_service.dart';
-import 'package:kazumi/services/sports_live/sports_live_schedule_service.dart';
-import 'package:kazumi/services/sports_live/sports_live_source_service.dart';
 import 'package:kazumi/television/tv_focus.dart';
 import 'package:kazumi/theme/kazumi_theme_tokens.dart';
 
@@ -41,7 +28,7 @@ class MediaHomePage extends StatefulWidget {
 class _MediaHomePageState extends State<MediaHomePage> {
   late MediaKind _kind;
   // 按平台内存预算采用 LRU 限制同时挂载的频道大厅数量（TV/移动端最多 2 个，桌面端最多 3 个），
-  // 防止切换一圈后 8 个完整流媒体大厅同时驻留内存。
+  // 防止多个完整内容大厅同时驻留内存。
   final List<MediaKind> _retainedTabs = [];
   final PageStorageBucket _pageStorageBucket = PageStorageBucket();
   VoidCallback? _unregisterMemoryTrim;
@@ -113,41 +100,12 @@ class _MediaHomePageState extends State<MediaHomePage> {
   }
 
   void _trimChannelMemory(MediaKind kind) {
-    try {
-      if (kind.isLive) {
-        inject<LiveSourceService>().trimMemory();
-        if (!_retainedTabs.any((k) => k.isF1 || k.isSportsLive)) {
-          inject<LiveEpgService>().trimMemory();
-        }
-      } else if (kind.isSportsLive) {
-        inject<SportsLiveSourceService>().trimMemory();
-        inject<SportsLiveScheduleService>().trimMemory();
-      } else if (kind.isF1) {
-        inject<F1LiveService>().trimMemory();
-        inject<F1ReplayService>().trimMemory();
-        inject<F1ScheduleService>().trimMemory();
-      } else if (kind.isShortDrama) {
-        inject<HongguoCatalogService>().trimMemory();
-        inject<ShortDramaSourceService>().trimMemory();
-      } else if (kind != MediaKind.anime) {
-        SourceBrowsePage.evictCachedSnapshot(kind);
-      }
-    } catch (_) {
-      // 允许未注入完整根模块的独立 Widget 测试环境静默跳过。
-    }
+    if (kind != MediaKind.anime) SourceBrowsePage.evictCachedSnapshot(kind);
   }
 
   void _openSearch() {
     if (_kind == MediaKind.anime) {
       context.pushNamed('/search/');
-    } else if (_kind.isLive) {
-      context.pushNamed('/live/search');
-    } else if (_kind.isF1) {
-      context.pushNamed('/f1/search');
-    } else if (_kind.isSportsLive) {
-      context.pushNamed('/sports-live/search');
-    } else if (_kind.isShortDrama) {
-      context.pushNamed('/short-drama/search');
     } else {
       context.pushNamed(
         '/media/search',
@@ -181,21 +139,13 @@ class _MediaHomePageState extends State<MediaHomePage> {
                 child: IndexedStack(
                   index: _kind.index,
                   children: [
-                    for (final kind in MediaKind.values)
+                    for (final kind in MediaKind.channelValues)
                       ExcludeFocus(
                         excluding: kind != _kind,
                         child: !_retainedTabs.contains(kind)
                             ? const SizedBox.shrink()
                             : kind == MediaKind.anime
                             ? PopularPage(controller: widget.animeController)
-                            : kind.isLive
-                            ? const LiveBrowsePage()
-                            : kind.isF1
-                            ? const F1BrowsePage()
-                            : kind.isSportsLive
-                            ? const SportsLiveBrowsePage()
-                            : kind.isShortDrama
-                            ? const ShortDramaBrowsePage()
                             : SourceBrowsePage(
                                 key: ValueKey(kind),
                                 kind: kind,
@@ -230,23 +180,15 @@ class MediaChannelBar extends StatelessWidget {
     MediaKind.anime => Icons.auto_awesome_motion_rounded,
     MediaKind.tv => Icons.live_tv_rounded,
     MediaKind.movie => Icons.movie_creation_outlined,
-    MediaKind.sports => Icons.emoji_events_outlined,
-    MediaKind.sportsLive => Icons.sports_soccer_rounded,
-    MediaKind.live => Icons.sensors_rounded,
-    MediaKind.f1 => Icons.speed_rounded,
-    MediaKind.shortDrama => Icons.smart_display_outlined,
+    MediaKind.sports => Icons.movie_outlined,
+    MediaKind.sportsLive => Icons.movie_outlined,
+    MediaKind.live => Icons.movie_outlined,
+    MediaKind.f1 => Icons.movie_outlined,
+    MediaKind.shortDrama => Icons.movie_outlined,
   };
 
   String get _searchPlaceholder => selected == MediaKind.anime
       ? '搜索番剧名称…'
-      : selected.isLive
-      ? '搜索电视频道或节目…'
-      : selected.isF1
-      ? '搜索 F1 直播、分站或回放…'
-      : selected.isSportsLive
-      ? '搜索体育频道、联赛或实时赛事…'
-      : selected.isShortDrama
-      ? '搜索红果短剧片名…'
       : '全源聚合搜索${selected.label}…';
 
   @override
@@ -305,12 +247,12 @@ class MediaChannelBar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (var i = 0; i < MediaKind.values.length; i++) ...[
+                    for (var i = 0; i < MediaKind.channelValues.length; i++) ...[
                       if (i > 0) const SizedBox(width: 6),
                       _buildTvChannelPill(
                         context,
                         tokens,
-                        MediaKind.values[i],
+                        MediaKind.channelValues[i],
                       ),
                     ],
                   ],
@@ -430,7 +372,7 @@ class MediaChannelBar extends StatelessWidget {
     required bool compact,
   }) {
     final tabs = [
-      for (final kind in MediaKind.values)
+      for (final kind in MediaKind.channelValues)
         _channelTab(context, tokens, kind, compact: compact),
     ];
     final switcher = Container(
@@ -559,11 +501,33 @@ class MediaChannelBar extends StatelessWidget {
       children: [
         if (!showTabs)
           Expanded(
-            child: Text(
-              selected.label,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w800,
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8C8DC).withValues(alpha: 0.48),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.local_florist_rounded,
+                      size: 18,
+                      color: Color(0xFFD85F91),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Kazumi Plus',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.35,
+                    ),
+                  ),
+                ],
               ),
             ),
           )

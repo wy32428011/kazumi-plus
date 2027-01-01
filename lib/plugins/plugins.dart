@@ -180,37 +180,6 @@ class Plugin {
     );
   }
 
-  /// 红果短剧 XPath + 网页嗅探播放规则模板（与动漫规则结构一致，可直接按剧名回源并自动通过 WebView 嗅探播放页流地址）。
-  factory Plugin.fromShortDramaXPathTemplate() {
-    return Plugin(
-      api: ApiEndpoints.apiLevel.toString(),
-      type: MediaKind.shortDrama.name,
-      name: '',
-      version: '1.0.0',
-      supportedMediaTypes: [MediaKind.shortDrama.name],
-      muliSources: true,
-      useWebview: true,
-      useNativePlayer: true,
-      usePost: false,
-      useLegacyParser: false,
-      adBlocker: true,
-      userAgent: '',
-      baseUrl: 'https://example.com',
-      searchURL: 'https://example.com/vodsearch/-------------.html?wd=@keyword',
-      searchList: "//div[contains(@class,'module-search-item')]",
-      searchName: './/h3/a',
-      searchResult: './/h3/a',
-      chapterRoads: "//div[contains(@class,'module-play-list')]",
-      chapterRoadName: '',
-      chapterResult: './/a',
-      referer: 'https://example.com/',
-      searchMode: RuleMode.xpath,
-      chapterMode: RuleMode.xpath,
-      searchApiConfig: ApiSearchConfig(),
-      chapterApiConfig: ApiChapterConfig(),
-      antiCrawlerConfig: AntiCrawlerConfig.empty(),
-    );
-  }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{

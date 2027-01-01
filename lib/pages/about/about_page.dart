@@ -198,7 +198,7 @@ class _ProjectHeader extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            '覆盖动漫、影视点播、体育赛事、电视直播、F1 专区与红果短剧的多平台开源客户端。',
+            '覆盖动漫、电影与电视剧的多平台开源客户端。',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: tokens.textSecondary,
               height: 1.45,

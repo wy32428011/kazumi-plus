@@ -219,7 +219,6 @@ class _PluginViewPageState extends State<PluginViewPage> {
         'tv' => const Color(0xFF38BDF8),
         'movie' => const Color(0xFFA78BFA),
         'sports' => tokens.healthy,
-        'shortDrama' => const Color(0xFFF472B6),
         _ => tokens.textSecondary,
       };
 

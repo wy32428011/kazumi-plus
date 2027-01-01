@@ -1,6 +1,6 @@
 # Kazumi Plus
 
-基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi) 的独立 Flutter 客户端，提供动漫、电视剧、电影、体育四个频道。开发基线为 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`，当前版本见 [pubspec.yaml](pubspec.yaml)。
+基于 [Predidit/Kazumi](https://github.com/Predidit/Kazumi) 的独立 Flutter 客户端，提供动漫、电视剧、电影三个频道。开发基线为 `4960f9c04246eb52e1f36728f0f5c60ae6fa54dc`，当前版本见 [pubspec.yaml](pubspec.yaml)。
 
 ![Kazumi Plus](assets/images/logo/logo_rounded.png)
 
@@ -111,10 +111,6 @@ Kazumi Plus 目前未上架 App Store 或 TestFlight，官方发布的 iOS 安�
   - 应用可能按需申请「本地网络」（用于局域网 DLNA 投屏设备发现）及「相册 / 相机」（用于保存视频截图或以图搜番），按实际需求允许即可。
 
 ## 使用与数据隔离
-
-在放映室顶部选择**体育**，可按「F1 赛车」「篮球 / NBA」「足球」「网球」或「综合体育」浏览，也可搜索人物或片名。七个预置来源共收录 53 项，包括《疾速争胜》第七、八季、两部不同的舒马赫纪录片、《先发五虎》第二季和《比尔·拉塞尔：传奇中锋》。从详情页选择正片或剧集即可在线播放，体育片单、历史和续播进度保存在本机。[预置片目与逐片画质抽样](docs/media-rules.md#体育纪录片精选)
-
-已安装 v0.2.8 的手机和桌面端可在「设置 → 规则管理 → 添加规则 → 从文件导入」分别导入两份新增规则，然后在体育频道按片名搜索。[爱奇艺影视体育纪录片](assets/plugins/iqiyi-sports.json) · [红牛影视体育纪录片](assets/plugins/hongniu-sports.json)
 
 - Android 包名为 `app.kazumiplus.client`，Windows 程序为 `kazumi_plus.exe`，可以与原版并存。
 - 独立版使用新数据目录，不扫描或搬移原版库。原规则仍可导入；原版完整数据迁移工具暂未提供。

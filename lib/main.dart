@@ -83,8 +83,6 @@ void main() async {
     );
     return;
   }
-  // 直播、F1、赛事直播与红果短剧四大独立频道存储已改为进入对应频道时按需懒加载，
-  // 避免冷启动阶段串行打开全部 Hive 文件与唤醒非首屏组件。
   if (Platform.isWindows) {
     SystemProxyService.init();
   }

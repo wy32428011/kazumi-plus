@@ -47,7 +47,7 @@ class DownloadTarget {
     return -(hash == 0 ? 1 : hash);
   }
 
-  /// 旧离线入口只保存数值 ID，无法还原体育作品的 MediaRef；体育纪录、赛事直播、直播、F1 与红果短剧仅开放在线播放。
+  /// 旧离线入口只保存数值 ID，无法还原非动漫作品的 MediaRef。
   static bool supportsSource(MediaKind kind) =>
       kind == MediaKind.anime || kind == MediaKind.tv || kind == MediaKind.movie;
 

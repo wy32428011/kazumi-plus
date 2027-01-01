@@ -103,31 +103,10 @@ abstract class _PluginsController with Store {
     'kazumi-plus.iqiyi': 'assets/plugins/iqiyi.json',
     'kazumi-plus.zy360': 'assets/plugins/zy360.json',
     'kazumi-plus.4kav': 'assets/plugins/4kav.json',
-    'kazumi-plus.modu-sports': 'assets/plugins/modu-sports.json',
-    'kazumi-plus.zy360-sports': 'assets/plugins/zy360-sports.json',
-    'kazumi-plus.iqiyi-sports': 'assets/plugins/iqiyi-sports.json',
-    'kazumi-plus.hongniu-sports': 'assets/plugins/hongniu-sports.json',
-    'kazumi-plus.ikun-sports': 'assets/plugins/ikun-sports.json',
-    'kazumi-plus.jinying-sports': 'assets/plugins/jinying-sports.json',
-    'kazumi-plus.ruyi-sports': 'assets/plugins/ruyi-sports.json',
-    'kazumi-plus.zuida-sports': 'assets/plugins/zuida-sports.json',
-    'kazumi-plus.short-drama.modu': 'assets/plugins/modu-short-drama.json',
-    'kazumi-plus.short-drama.zy360': 'assets/plugins/zy360-short-drama.json',
-    'kazumi-plus.short-drama.ruyi': 'assets/plugins/ruyi-short-drama.json',
-    'kazumi-plus.short-drama.hongniu': 'assets/plugins/hongniu-short-drama.json',
-    'kazumi-plus.short-drama.jinying': 'assets/plugins/jinying-short-drama.json',
-    'kazumi-plus.short-drama.iqiyi': 'assets/plugins/iqiyi-short-drama.json',
-    'kazumi-plus.short-drama.dbku': 'assets/plugins/dbku-short-drama.json',
   };
 
   // 精选目录有独立的启停/删除决定。首次提供时先尊重同站原规则的选择。
   static const _presetOrigins = {
-    'kazumi-plus.modu-sports': 'kazumi-plus.modu',
-    'kazumi-plus.zy360-sports': 'kazumi-plus.zy360',
-    'kazumi-plus.iqiyi-sports': 'kazumi-plus.iqiyi',
-    'kazumi-plus.hongniu-sports': 'kazumi-plus.hongniu',
-    'kazumi-plus.ikun-sports': 'kazumi-plus.ikun',
-    'kazumi-plus.jinying-sports': 'kazumi-plus.jinying',
   };
 
   @observable

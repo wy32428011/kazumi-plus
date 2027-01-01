@@ -46,7 +46,10 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   static const Color obsidianAmber = tungstenGold;
 
   /// 浅色模式主强调色：深莓果玫红（白底高对比度）。
-  static const Color warmBronze = Color(0xFFC94A76);
+  static const Color warmBronze = Color(0xFFD85F91);
+
+  /// Kazumi Plus 樱花粉品牌色（用于柔和底色与装饰）。
+  static const Color sakuraPink = Color(0xFFF8C8DC);
 
   /// 当前令牌是否处于深色基底。
   bool get isDark =>
@@ -136,13 +139,13 @@ class KazumiThemeTokens extends ThemeExtension<KazumiThemeTokens> {
   );
 
   static const KazumiThemeTokens light = KazumiThemeTokens(
-    canvas: Color(0xFFFDF7F9),
+    canvas: Color(0xFFFFFEFF),
     surface1: Color(0xFFFFFFFF),
-    surface2: Color(0xFFF8EFF3),
-    surface3: Color(0xFFF0E2E9),
-    hairline: Color(0xFFF1E5EB),
+    surface2: Color(0xFFFFF5F9),
+    surface3: Color(0xFFFFEAF2),
+    hairline: Color(0xFFF6DDE7),
     accent: warmBronze,
-    accentSoft: Color(0x1EC94A76),
+    accentSoft: Color(0x40F8C8DC),
     onAccent: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF22171D),
     textSecondary: Color(0xFF6B5661),
@@ -322,9 +325,9 @@ ThemeData buildSilverSaltTheme({
       titleTextStyle: TextStyle(
         fontFamily: fontFamily,
         color: tokens.textPrimary,
-        fontSize: 21,
-        fontWeight: FontWeight.w800,
-        letterSpacing: 0.1,
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.25,
       ),
       iconTheme: IconThemeData(color: tokens.textPrimary, size: 22),
     ),
@@ -335,7 +338,7 @@ ThemeData buildSilverSaltTheme({
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(
           color: tokens.hairline.withValues(alpha: isDark ? 0.30 : 0.50),
           width: 0.8,

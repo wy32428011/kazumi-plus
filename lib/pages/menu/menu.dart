@@ -28,24 +28,24 @@ class _ShellDestinationSpec {
 
 const List<_ShellDestinationSpec> _kShellDestinations = [
   _ShellDestinationSpec(
-    label: '放映室',
-    icon: Icons.local_movies_outlined,
-    selectedIcon: Icons.local_movies_rounded,
+    label: '首页',
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home_rounded,
   ),
   _ShellDestinationSpec(
-    label: '时间表',
-    icon: Icons.calendar_month_outlined,
-    selectedIcon: Icons.calendar_month_rounded,
+    label: '追番',
+    icon: Icons.auto_awesome_outlined,
+    selectedIcon: Icons.auto_awesome_rounded,
   ),
   _ShellDestinationSpec(
-    label: '片单',
-    icon: Icons.bookmarks_outlined,
-    selectedIcon: Icons.bookmarks_rounded,
+    label: '收藏',
+    icon: Icons.favorite_border_rounded,
+    selectedIcon: Icons.favorite_rounded,
   ),
   _ShellDestinationSpec(
     label: '我的',
-    icon: Icons.tune_outlined,
-    selectedIcon: Icons.tune_rounded,
+    icon: Icons.person_outline_rounded,
+    selectedIcon: Icons.person_rounded,
   ),
 ];
 
@@ -448,7 +448,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
   /// 弹出频道分类面板，选中后回到首页并切换频道。
   Future<void> _showCategories() async {
     final library = SourceMediaLibrary.instance;
-    final current = MediaKind.parse(library.preference('home.kind'));
+    final current = MediaKind.parseChannel(library.preference('home.kind'));
     final tokens = KazumiThemeTokens.of(context);
     final kind = await showModalBottomSheet<MediaKind>(
       context: context,
@@ -463,7 +463,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
               spacing: 12,
               runSpacing: 12,
               children: [
-                for (final kind in MediaKind.values)
+                for (final kind in MediaKind.channelValues)
                   SizedBox(
                     width: (constraints.maxWidth - 36) / 4,
                     child: Material(
@@ -536,7 +536,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 62,
+            height: 66,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
@@ -581,17 +581,9 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
 
   void _openUnifiedSearch(BuildContext context) {
     final library = SourceMediaLibrary.instance;
-    final kind = MediaKind.parse(library.preference('home.kind'));
+    final kind = MediaKind.parseChannel(library.preference('home.kind'));
     if (kind == MediaKind.anime) {
       context.pushNamed('/search/');
-    } else if (kind.isLive) {
-      context.pushNamed('/live/search');
-    } else if (kind.isF1) {
-      context.pushNamed('/f1/search');
-    } else if (kind.isSportsLive) {
-      context.pushNamed('/sports-live/search');
-    } else if (kind.isShortDrama) {
-      context.pushNamed('/short-drama/search');
     } else {
       context.pushNamed(
         '/media/search',
@@ -956,7 +948,7 @@ class _MobileBottomNavItem extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap: onTap,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

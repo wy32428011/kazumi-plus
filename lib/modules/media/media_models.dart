@@ -15,14 +15,13 @@ enum MediaKind {
   const MediaKind(this.label);
   final String label;
 
-  /// 点播频道集合（不含直播、赛事直播、F1 与红果短剧）；追番片单、下载与点播健康页只消费此集合。
-  static const List<MediaKind> vodValues = [anime, tv, movie, sports];
+  /// 当前保留的点播频道集合；旧频道枚举值仅用于兼容历史数据读取。
+  static const List<MediaKind> channelValues = [anime, tv, movie];
 
-  /// 统一规则系统支持的内容频道（点播四频道 + 红果短剧）；规则校验、管理与编辑器消费此集合。
-  static const List<MediaKind> ruleSupportedValues = [
-    ...vodValues,
-    shortDrama,
-  ];
+  static const List<MediaKind> vodValues = [anime, tv, movie];
+
+  /// 统一规则系统支持的内容频道。
+  static const List<MediaKind> ruleSupportedValues = vodValues;
 
   static final names = Set<String>.unmodifiable(
     values.map((kind) => kind.name),
@@ -43,6 +42,9 @@ enum MediaKind {
 
   static MediaKind parse(Object? value) =>
       values.firstWhere((kind) => kind.name == value, orElse: () => anime);
+
+  static MediaKind parseChannel(Object? value) =>
+      channelValues.firstWhere((kind) => kind.name == value, orElse: () => anime);
 }
 
 /// 来源目录支持的排序方式。
