@@ -65,7 +65,7 @@ class _BangumiCardVState extends State<BangumiCardV> {
             border: Border.all(
               color: _hovered
                   ? tokens.accentBorder
-                  : tokens.hairline.withValues(alpha: isDark ? 0.38 : 0.65),
+                  : tokens.hairline.withValues(alpha: isDark ? 0.16 : 0.30),
               width: _hovered ? 1.0 : 0.8,
             ),
           ),
