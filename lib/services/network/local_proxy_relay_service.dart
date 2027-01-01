@@ -371,7 +371,6 @@ class LocalProxyRelayService {
         proxy.host,
         proxy.port,
         timeout: connectTimeout,
-        onBadCertificate: (_) => true,
       );
       _configureTcpSocket(socket);
       return socket;

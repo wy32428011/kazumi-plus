@@ -38,9 +38,6 @@ class ProxyAwareImageCacheManager extends CacheManager with ImageCacheManager {
   static IOClient _createHttpClient() {
     final client = HttpClient();
     client.findProxy = ProxyRoutingService.findProxyForUri;
-    if (ProxyRoutingService.readSnapshot().isActive) {
-      client.badCertificateCallback = (cert, host, port) => true;
-    }
     return IOClient(client);
   }
 }

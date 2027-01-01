@@ -859,9 +859,6 @@ class CandidateProbeOrchestrator {
     client.findProxy = ProxyRoutingService.buildSessionProxyFinder(
       initialUrl: url,
     );
-    if (ProxyRoutingService.readSnapshot().isActive) {
-      client.badCertificateCallback = (cert, host, port) => true;
-    }
     final sw = Stopwatch()..start();
     try {
       final uri = Uri.parse(url);

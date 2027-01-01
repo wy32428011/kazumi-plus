@@ -647,9 +647,6 @@ class LiveStreamProber {
     client.findProxy = ProxyRoutingService.buildSessionProxyFinder(
       initialUrl: initialUrl,
     );
-    if (ProxyRoutingService.readSnapshot().isActive) {
-      client.badCertificateCallback = (cert, host, port) => true;
-    }
     return client;
   }
 }
