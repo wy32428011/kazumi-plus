@@ -54,7 +54,7 @@ final coreModule = createModule(
       ..addSingleton<CollectController>(CollectController.new)
       ..addSingleton<HistoryController>(HistoryController.new)
       ..addSingleton<MyController>(MyController.new)
-      ..addSingleton<DownloadController>(DownloadController.new)
+      ..addSingleton<DownloadController>(DownloadController.new);
 
   },
 );
