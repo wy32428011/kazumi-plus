@@ -7,6 +7,7 @@ import 'package:kazumi/navigation.dart';
 import 'package:kazumi/pages/menu/route_visibility.dart';
 import 'package:kazumi/pages/router.dart';
 import 'package:kazumi/modules/media/media_models.dart';
+import 'package:kazumi/pages/media/media_home_page.dart';
 import 'package:kazumi/pages/media/source_browse_page.dart';
 import 'package:kazumi/services/media/source_media_library.dart';
 import 'package:kazumi/services/platform/platform_environment_service.dart';
@@ -444,6 +445,76 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
     return ColoredBox(color: tokens.canvas, child: child);
   }
 
+  /// 弹出频道分类面板，选中后回到首页并切换频道。
+  Future<void> _showCategories() async {
+    final library = SourceMediaLibrary.instance;
+    final current = MediaKind.parse(library.preference('home.kind'));
+    final tokens = KazumiThemeTokens.of(context);
+    final kind = await showModalBottomSheet<MediaKind>(
+      context: context,
+      backgroundColor: tokens.surface1,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final kind in MediaKind.values)
+                  SizedBox(
+                    width: (constraints.maxWidth - 36) / 4,
+                    child: Material(
+                      color: kind == current
+                          ? tokens.accentSoft
+                          : tokens.surface2,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.of(sheetContext).pop(kind),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 4,
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                MediaChannelBar.iconFor(kind),
+                                color: tokens.accent,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                kind.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (kind == null || !mounted) return;
+    await library.setPreference('home.kind', kind.name);
+    if (!mounted) return;
+    homeChannelRequest.value = null;
+    homeChannelRequest.value = kind;
+    _selectDestination(0);
+  }
+
   /// 移动端竖屏柔和圆润胶囊底栏（低开销、高响应触控）。
   Widget _bottomMenu(BuildContext context, int selectedIndex) {
     final tokens = KazumiThemeTokens.of(context);
@@ -474,7 +545,21 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                     var index = 0;
                     index < _kShellDestinations.length;
                     index++
-                  )
+                  ) ...[
+                    if (index == 1)
+                      Expanded(
+                        child: _MobileBottomNavItem(
+                          spec: const _ShellDestinationSpec(
+                            label: '分类',
+                            icon: Icons.grid_view_outlined,
+                            selectedIcon: Icons.grid_view_rounded,
+                          ),
+                          selected: false,
+                          tokens: tokens,
+                          disableAnimations: disableAnimations,
+                          onTap: _showCategories,
+                        ),
+                      ),
                     Expanded(
                       child: _MobileBottomNavItem(
                         spec: _kShellDestinations[index],
@@ -484,6 +569,7 @@ class _ScaffoldMenu extends State<ScaffoldMenu> with RouteAware {
                         onTap: () => _selectDestination(index),
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
